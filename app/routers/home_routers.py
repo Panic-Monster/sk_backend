@@ -1,0 +1,868 @@
+from datetime import datetime
+from io import BytesIO
+import json
+import os
+from pathlib import Path
+import time
+from PIL import Image
+from urllib.parse import urljoin
+import uuid
+from flask import Blueprint, Response, request, jsonify, current_app, stream_with_context
+import pandas as pd
+import requests
+from app.extensions.process_pool_extension import process_request_model
+from app.services.message_service import MessageService
+from app.services.user_service import UserService
+from app.utils.baseUtil import bimports, bpath
+from app.utils.docx2html import word_to_html
+from app.utils.exceptions import handle_error
+import logging
+
+from app.utils.html2docx import html_to_word
+from app.utils.jsonUtil import CustomJSONEncoder
+from app.utils.requestProxy import request_proxy
+from app.utils.sankuaUtil import count_set, yitu_worker
+from app.utils.tplUtil import content2tpl_data, get_tpl_config, tpl_jisuan, tpl_tiqu, tpl_tuili, tpl_tuili_prompts
+from app.utils.uploadUtil import upload_json2xlsx, upload_markdown
+from app.utils.workflow_scripts import dict_merge, extract_intention_data, get_request_data, strs2dict
+from configs.index import get_sankua_config
+
+bp = Blueprint('home', __name__, url_prefix='/')
+
+# 获取logger，可以选择使用蓝图的名字作为logger的名字
+logger = logging.getLogger(__name__)
+
+@bp.route('/', methods=['GET'])
+@handle_error
+def home():
+    logger.info('home')
+    return 'hello flask'
+
+@bp.route('/config', methods=['GET'])
+@handle_error
+def config():
+    logger.info('config')
+    env = os.getenv('FLASK_DEBUG', 'dev')
+    if env == 'dev':
+        res = json.dumps(dict(current_app.config), cls=CustomJSONEncoder, ensure_ascii=False, indent=4)
+        return Response(res, mimetype='application/json; charset=UTF-8')
+    else:
+        return jsonify({'message': 'not dev environment'})
+    
+# 人工智能平台_通用接口测试
+@bp.route('/test/tongyi', methods=['GET', 'POST'])
+def test_tongyi():
+    params = request.args.to_dict()
+    data = request.get_json()
+    result = {
+        "params": params,
+        "data": data,
+    }
+    return jsonify({ "result": result })
+
+"""
+http://localhost:5000/markdown
+施工方案更新
+"""
+@bp.route('/v6/markdown', methods=['POST'])
+def app_markdown():
+    params = request.args.to_dict()
+
+    # 检查是否上传了文件
+    if 'file' not in request.files:
+        return jsonify({'msg': 'No file part', 'status': 400})
+    file = request.files['file']
+
+    # 检查文件名是否为空
+    if file.filename == '':
+        return jsonify({'msg': 'No selected file', 'status': 400})
+
+    # 确保上传的是 markdown 文件
+    if not file.filename.endswith(('.md')):
+        return jsonify({'msg': 'File is not an Markdown file', 'status': 400})
+
+    # 接收普通参数
+    intention_data = extract_intention_data(request.form.get('intention_data', ''))
+    filename = request.form.get('filename', '施工方案_%s.md' % str(uuid.uuid4()))
+    scheme_type = intention_data.get('方案类型')
+    if not scheme_type:
+        # raise Exception('方案类型不能为空')
+        return '方案类型不能为空'
+
+    try:
+        tpl_content = file.read().decode('utf-8')
+        res = upload_markdown(filename, tpl_content)
+        return res
+    except Exception as e:
+        print('[app_markdown] error')
+        return jsonify({'msg': f'An error occurred: {str(e)}', 'status': 500 })
+
+
+
+@bp.route('/save_plane_section_file', methods=['POST'])
+def save_plane_section_file():
+    # 平断面图
+    if 'file' in request.files :
+        plane_section_file = request.files['file']
+        if plane_section_file.filename != '':
+            filename_without_suffix, suffix = os.path.splitext(plane_section_file.filename)
+            new_filename = filename_without_suffix + '_' + str(uuid.uuid4()) + '.png'
+            plane_section_file_path = Path(f'/data/draw/{new_filename}').resolve()
+            image_data = plane_section_file.read()
+            image = Image.open(BytesIO(image_data))
+            if image.mode != 'RGB':
+                image = image.convert('RGB')
+
+            try:
+                image.save(plane_section_file_path, format='PNG')
+            except Exception as e:
+                print('[save_plane_section_file] No such file or directory')
+
+            result = {'平断面图': f'{current_app.config.get("DRAW_IMAGE_PREFIX")}/{new_filename}'}
+            return Response(
+                response=json.dumps(result, ensure_ascii=False),
+                status=200,
+                mimetype='application/json; charset=utf-8'
+            )
+    return Response(
+        response='',
+        status=400,
+        mimetype='application/json; charset=utf-8'
+    )
+
+@bp.route('/v6/tiqu', methods=['POST'])
+def v6_tiqu():
+    params = request.args.to_dict()
+    req_json = request.get_json()
+    if req_json is None:
+        raise Exception("请求参数不能为空")
+
+    file_contents = req_json.get("fileContents", [])
+    data = req_json.get("data", {})
+    intention_data = extract_intention_data(req_json.get("intention_data", ''))
+    scheme_type = intention_data.get('方案类型')
+    # sleep(1200) 测试dify网关超时
+    if not scheme_type:
+        # raise Exception('方案类型不能为空')
+        return '方案类型不能为空'
+
+    tpl_filename = f'{scheme_type}.html'
+    config_filename = f'{scheme_type}.xlsx'
+    tpl_path = Path(f'app/static/{tpl_filename}').resolve()
+    # file_contents = [
+    #     "跨越线路名称=测试跨越线路,跨越线路电压等级=测试跨越线路电压等级,封网宽度='8米',导线风偏值='2.2米',导线直径='10nm',被跨越线路停电及封网日期='2025年9月13日-2025年9月14日',被跨越线路停电及拆除绝缘网日期='2025年9月18日-2025年9月19日'"
+    # ]
+    with open(tpl_path, "r", encoding="utf-8") as f:
+        tpl_content = f.read()
+        # qkData = query_knowledge('施工特点及难点')
+        # content = qkData[0].get('content')
+
+        key_map, all_data = tpl_tiqu(tpl_content, file_contents, data, config_filename, current_app.extensions["process_pool_extension"].process_pool)
+        # return '![scene.jpg](https://img1.baidu.com/it/u=1097951435,212878480&fm=253&fmt=auto&app=138&f=JPEG?w=800&h=1428)'
+        # return f'![{new_file_name}](/download/{new_file_name})'
+        # with open('带电跨越110kV牌林线专项施工方案1.html', mode='w', encoding='utf-8') as f:
+        #     f.write(tpl_content)
+        params = request.args.to_dict()
+        # datetime.now().strftime("%Y%m%d_%H%M%S")
+        filename = params.get('filename', '%s参数_提取_%s.xlsx' % (scheme_type, str(uuid.uuid4())))
+        file_path = upload_json2xlsx(filename, all_data)
+        return file_path
+
+@bp.route('/v6/tuili', methods=['POST'])
+def v6_tuili():
+    params = request.args.to_dict()
+    req_json = request.get_json()
+    if req_json is None:
+        raise Exception("请求参数不能为空")
+    data = req_json.get("data", {})
+    intention_data = extract_intention_data(req_json.get("intention_data", ''))
+    scheme_type = intention_data.get('方案类型')
+    if not scheme_type:
+        # raise Exception('方案类型不能为空')
+        return '方案类型不能为空'
+
+    tpl_filename = f'{scheme_type}.html'
+    config_filename = f'{scheme_type}.xlsx'
+    tpl_path = Path(f'app/static/{tpl_filename}').resolve()
+    # file_contents = [
+    #     "跨越线路名称=测试跨越线路,跨越线路电压等级=测试跨越线路电压等级,封网宽度='8米',导线风偏值='2.2米',导线直径='10nm',被跨越线路停电及封网日期='2025年9月13日-2025年9月14日',被跨越线路停电及拆除绝缘网日期='2025年9月18日-2025年9月19日'"
+    # ]
+    with open(tpl_path, "r", encoding="utf-8") as f:
+        tpl_content = f.read()
+        # qkData = query_knowledge('施工特点及难点')
+        # content = qkData[0].get('content')
+        key_map, all_data = tpl_tuili(tpl_content, data, config_filename, current_app.extensions["process_pool_extension"].process_pool,scheme_type)
+        # return '![scene.jpg](https://img1.baidu.com/it/u=1097951435,212878480&fm=253&fmt=auto&app=138&f=JPEG?w=800&h=1428)'
+        # return f'![{new_file_name}](/download/{new_file_name})'
+        # with open('带电跨越110kV牌林线专项施工方案1.html', mode='w', encoding='utf-8') as f:
+        #     f.write(tpl_content)
+        params = request.args.to_dict()
+        # datetime.now().strftime("%Y%m%d_%H%M%S")
+        filename = params.get('filename', '%s参数_推理_%s.xlsx' % (scheme_type, str(uuid.uuid4())))
+        file_path = upload_json2xlsx(filename, all_data)
+        return file_path
+
+"""
+http://localhost:5000/xlsx2markdown
+施工方案生成
+"""
+@bp.route('/v6/xlsx2markdown', methods=['POST'])
+def app_xlsx2markdown():
+    # params = request.args.to_dict()
+    # 检查是否上传了文件
+    if 'file' not in request.files:
+        return jsonify({'msg': 'No file part', 'status': 400})
+    file = request.files['file']
+
+    # 检查文件名是否为空
+    if file.filename == '':
+        return jsonify({'msg': 'No selected file', 'status': 400})
+
+    # 确保上传的是 Excel 文件
+    if not file.filename.endswith(('.xls', '.xlsx')):
+        return jsonify({'msg': 'File is not an Excel file', 'status': 400})
+
+    # 使用 pandas 读取 Excel 文件，自动识别标题行
+    df = pd.read_excel(file)
+
+    # 检查是否有至少两列
+    if df.shape[1] < 2:
+        return jsonify({'msg': 'Excel file must contain at least two columns', 'status': 400})
+
+    data = {}
+    for index, row in df.iterrows():
+        key = str(row[0])  # 第一列作为 key
+        value = str(row[1]) if pd.notna(row[1]) else None  # 第二列作为 value
+
+        # 如果 value 不为空，则添加到结果中
+        if value:
+            data[key] = value
+
+    # 接收普通参数
+    intention_data = extract_intention_data(request.form.get('intention_data', ''))
+    scheme_type = intention_data.get('方案类型')
+    if not scheme_type:
+        # raise Exception('方案类型不能为空')
+        return '方案类型不能为空'
+    filename = request.form.get('filename', '%s施工方案_%s.md' % (scheme_type, str(uuid.uuid4())))
+    tpl_filename = f'{scheme_type}.html'
+    tpl_path = Path(f'app/static/{tpl_filename}').resolve()
+
+    with open(tpl_path, "r", encoding="utf-8") as f:
+        tpl_content = f.read()
+        key_map, default_data = content2tpl_data(tpl_content)
+        for k,v in default_data.items():
+            v = data.get(k, v)
+            origin_keys = key_map.get(k)
+            for origin_key in origin_keys:
+                tpl_content = tpl_content.replace(origin_key, str(v))
+        res = upload_markdown(filename, tpl_content)
+    return res
+
+@bp.route('/v6/html_word', methods=['POST'])
+def app_download():
+    req_json = request.get_json()
+    if 'html_data' not in req_json:
+        raise Exception("html_data 不能为空")
+    html_data = req_json.get('html_data')
+    if not isinstance(html_data, str):
+        raise Exception("html_data 必须是字符串")
+
+    intention_data = extract_intention_data(req_json.get('intention_data', ''))
+    scheme_type = intention_data.get('方案类型')
+    if not scheme_type:
+        # raise Exception('方案类型不能为空')
+        return '方案类型不能为空'
+
+    docx_name = '%s施工方案_%s.docx' % (scheme_type, str(uuid.uuid4()))
+    docx_path = Path(f'app/static/{docx_name}').resolve()
+    os.makedirs(os.path.dirname(docx_path), exist_ok=True)
+
+    images_dir = Path(f'app/static/images/{scheme_type}').resolve()
+    img_dict = {
+        "static":images_dir,
+        "draw": current_app.config.get('DRAW_IMAGE_SERVICE')
+    }
+
+    html_to_word(docx_path, html_data, img_dict)
+    return f'/static/{docx_name}'
+
+@bp.route('/tpl_config', methods=['GET'])
+def app_tpl_config():
+    params = request.args.to_dict()
+    tpl_filename = params.get('tpl_filename', '带电跨越110kV牌林线专项施工方案.html')
+    # file_contents = req_json.get("fileContents", [])
+
+    tpl_content, key_map_origin_key, tpl_default_data, sankua_config = get_tpl_config(tpl_filename)
+
+    # 默认值
+    default_data = {a.get('参数名称'): a.get('默认值') for a in sankua_config if a.get('默认值')}
+
+    # 提取config
+    tiqu_config = {a.get('参数名称'): a.get('提取') for a in sankua_config if a.get('提取')}
+
+    # 计算config
+    jisuan_config = {a.get('参数名称'): a.get('计算') for a in sankua_config if a.get('计算')}
+
+    # 推理config
+    tuili_config = {a.get('参数名称'): (a.get('推理'), a.get('推理规则')) for a in sankua_config if a.get('推理')}
+
+    # 绘图config
+    huitu_config = {a.get('参数名称'): a.get('绘图') for a in sankua_config if a.get('绘图')}
+
+    return {
+        "default_data": default_data,
+        "tiqu_config": tiqu_config,
+        "jisuan_config": jisuan_config,
+        "tuili_config": tuili_config,
+        "huitu_config": huitu_config,
+    }
+
+@bp.route('/v6/tpl_config', methods=['POST'])
+def v6_tpl_config():
+    # params = request.args.to_dict()
+    req_json = request.get_json()
+    if req_json is None:
+        raise Exception("请求参数不能为空")
+    # data = req_json.get("data", {})
+    intention_data = extract_intention_data(req_json.get("intention_data", ''))
+    scheme_type = intention_data.get('方案类型')
+    config_type = req_json.get('config_type')
+    if not scheme_type:
+        # raise Exception('方案类型不能为空')
+        return 'intention_data.方案类型 不能为空'
+    if not scheme_type:
+        # raise Exception('方案类型不能为空')
+        return 'config_type 不能为空'
+
+    tpl_filename = f'{scheme_type}.html'
+    config_filename = f'{scheme_type}.xlsx'
+    tpl_path = Path(f'app/static/{tpl_filename}').resolve()
+    # file_contents = [
+    #     "跨越线路名称=测试跨越线路,跨越线路电压等级=测试跨越线路电压等级,封网宽度='8米',导线风偏值='2.2米',导线直径='10nm',被跨越线路停电及封网日期='2025年9月13日-2025年9月14日',被跨越线路停电及拆除绝缘网日期='2025年9月18日-2025年9月19日'"
+    # ]
+    with open(tpl_path, "r", encoding="utf-8") as f:
+        tpl_content = f.read()
+        key_map_origin_key, tpl_default_data = content2tpl_data(tpl_content)
+        sankua_config = get_sankua_config(config_filename, *key_map_origin_key.keys())
+
+        # 默认值
+        config = {a.get('参数名称'): a.get(config_type) for a in sankua_config if a.get(config_type)}
+
+        return json.dumps(config, ensure_ascii=False)
+
+# 提取
+# @bp.route('/tiqu_prompts', methods=['POST'])
+# def app_tiqu_prompts():
+#     # params = request.args.to_dict()
+#     req_json = request.get_json()
+#     if not isinstance(file_contents, dict):
+#         raise Exception("请求参数不能为空")
+#     file_contents = req_json.get("fileContents", [])
+#     config = req_json.get("config", [])
+#
+#     prompts = tpl_tiqu_prompts(config, file_contents)
+#     return prompts
+
+# 生成提取xlsx
+@bp.route('/tiqu_xlsx', methods=['POST'])
+def app_tiqu_xlsx():
+    req_json = request.get_json()
+    if not isinstance(req_json, dict) or not req_json:
+        raise Exception("请求参数不能为空")
+
+    data = req_json.get("data", {})
+    tiqu_config = req_json.get("tiqu_config", {})
+    default_data = req_json.get("default_data", {})
+    tiqu_res = req_json.get("tiqu_res", [])
+    tiqu_res1 = [strs2dict(a) for a in tiqu_res]
+    tiqu_data1, tiqu_data = dict_merge(*tiqu_res1)
+    # tiqu_data1 = fmt_param_data(tiqu_data1, fmt_config)
+    # tiqu_data = fmt_param_data(tiqu_data, fmt_config)
+
+    # print('tiqu_data =')
+    # print(json.dumps(tiqu_data, ensure_ascii=False, indent=4))
+    filename = '参数_提取_%s.xlsx' % datetime.now().strftime("%Y%m%d_%H%M%S")
+    all_data = {
+        "填空": data,
+        # "绘图": huitu_data,
+        # "计算": jisuan_data,
+        # "推理": tuili_data,
+        "提取": tiqu_data,
+        "默认": default_data,
+    }
+    file_path = upload_json2xlsx(filename, all_data)
+    return file_path
+
+@bp.route('/jisuan', methods=['POST'])
+def app_jisuan():
+    # params = request.args.to_dict()
+    req_json = request.get_json()
+    if not isinstance(req_json, dict):
+        raise Exception("请求参数不能为空")
+    data = req_json.get("data", {})
+    config = req_json.get("config", {})
+    jisuan_data = tpl_jisuan(config, data)
+    return jisuan_data
+
+@bp.route('/tuili_prompts', methods=['POST'])
+def app_tuili_prompts():
+    # params = request.args.to_dict()
+    req_json = request.get_json()
+    if not isinstance(req_json, dict):
+        raise Exception("请求参数不能为空")
+    # file_contents = req_json.get("fileContents", [])
+    config = req_json.get('config', {})
+    data = req_json.get('data', {})
+    # 排除需要推理的数据
+    data = {k:v for k,v in data.items() if k not in config}
+    prompts = tpl_tuili_prompts(config, data)
+    return prompts
+
+
+@bp.route('/dict2xlsx', methods=['POST'])
+def app_dict2xlsx():
+    params = request.args.to_dict()
+    req_json = request.get_json()
+    if not isinstance(req_json, dict):
+        raise Exception("请求参数不能为空")
+
+    filename = params.get('filename', '参数_提取_%s.xlsx')
+    if '%s' in filename:
+        filename = filename % datetime.now().strftime("%Y%m%d_%H%M%S")
+    # req_json = {
+    #     "填空": tiankong_data,
+    #     "绘图": huitu_data,
+    #     "计算": jisuan_data,
+    #     "推理": tuili_data,
+    #     "提取": tiqu_data,
+    #     "默认": default_data,
+    # }
+    file_path = upload_json2xlsx(filename, req_json)
+    return file_path
+
+@bp.route('/v6/yitu', methods=['POST'])
+def v6_yitu():
+    req_json = request.get_json()
+    if not isinstance(req_json, dict):
+        return json.dumps({ "result": "[v6_yitu] 请求参数不能为空" }, ensure_ascii=False, indent=4)
+    query = req_json.get('query')
+    if not query:
+        return json.dumps({ "result": "[v6_yitu] query 请求参数不能为空" }, ensure_ascii=False, indent=4)
+    if not isinstance(query, str):
+        return json.dumps({ "result": "[v6_yitu] query 参数必须是字符串" }, ensure_ascii=False, indent=4)
+    res = yitu_worker(query)
+    if res == '施工方案生成':
+        # 获取意图中的参数
+        intention_data = extract_intention_data(query)
+        if not isinstance(intention_data.get('方案类型'), str):
+            return json.dumps({
+                "result": "不能识别您需要生成的施工方案的跨越类型，请选择。" ,
+                "nextSuggestions": [
+                    {
+                        "label": "方案类型",
+                        "options": ["跨输电线", "跨铁路", "跨高速"],
+                    }
+                ]
+            }, ensure_ascii=False, indent=4)
+    return json.dumps({ "result": res }, ensure_ascii=False, indent=4)
+
+@bp.route('/test/config', methods=['POST'])
+def test_config():
+    req_json = request.get_json()
+    filename = req_json.get('filename', '跨高速.xlsx')
+    config_type = req_json.get('config_type', '提取')
+    filepath = Path(f'configs/{filename}').resolve()
+    data = get_sankua_config(filepath)
+    result = {a.get('参数名称'): a.get(config_type) for a in data if a.get(config_type)}
+    result = json.dumps(result, ensure_ascii=False, indent=4)
+    return Response(
+        response=result,
+        status=200,
+        mimetype='application/json; charset=utf-8'
+    )
+
+@bp.route('/test/tpl', methods=['POST'])
+def test_tpl():
+    print('test_tpl')
+    req_json = request.get_json()
+    tpl_type = req_json.get('tpl_type', '跨高速')
+    col_type = req_json.get('col_type', '默认值')
+    xlsx_name = f'{tpl_type}.xlsx'
+    filepath = Path(f'configs/{xlsx_name}').resolve()
+    data = get_sankua_config(filepath)
+    default_data = {a.get('参数名称'): a.get(col_type) for a in data if a.get(col_type)}
+
+    print('word_to_html')
+    out_dir = Path('app/static').resolve()
+    docx_path = Path('templates', f'{tpl_type}.docx').resolve()
+    html_path = Path(f'app/static/{tpl_type}.html').resolve()
+
+    images_dir = Path('app/static/images/{tpl_type}').resolve()
+    images_proxy = f'/static/images/{tpl_type}'
+    os.makedirs(images_dir, exist_ok=True)
+    if not os.path.exists(out_dir):
+        os.makedirs(out_dir)
+    # 处理docx文件
+    time1 = time.time()
+    # print(images_dir)
+    tpl_content = word_to_html(docx_path, images_dir, images_proxy)
+    key_map_origin_key, tpl_default_data = content2tpl_data(tpl_content)
+    default_data = {k: v for k, v in default_data.items() if k in key_map_origin_key}
+    print('insert_data')
+    for k, v in default_data.items():
+        # v = data.get(k, v)
+        origin_keys = key_map_origin_key.get(k)
+        for origin_key in origin_keys:
+            tpl_content = tpl_content.replace(origin_key, str(v))
+    # 将内容写入txt文件
+    with open(html_path, 'w', encoding='utf-8') as f:
+        f.write(tpl_content)
+    print("word_to_html 处理完成！", time.time() - time1)
+
+    print('html_to_word')
+    images_dir = Path(f'app/static/images/{tpl_type}').resolve()
+    img_dir = "/mnt/cloud_dist/data/"
+    img_dict = {"static": images_dir, "draw": img_dir}
+    out_docx_name = f'{tpl_type}_{str(uuid.uuid4())}.docx'
+    out_docx_path = Path(f'app/static/{out_docx_name}').resolve()
+    # 打开并读取HTML文件
+    with open(html_path, 'r', encoding='utf-8') as file:
+        content = file.read()
+    print(images_dir, img_dir)
+    html_to_word(out_docx_path, content, img_dict)
+
+    return f'/static/{out_docx_name}'
+
+@bp.route('/v6/model', methods=['POST'])
+def v6_model():
+    req_json = request.get_json()
+    user_content = req_json.get('user_content')
+    system_content = req_json.get('system_content')
+    # stream = req_json.get('stream', True)
+    temperature = req_json.get('temperature', 0.7)
+
+    # def generate():
+    #     for chunk in process_request_model(user_content=user_content, system_content=system_content, temperature=temperature, err_services=[]):
+    #         yield f"data: {json.dumps({'result': chunk}, ensure_ascii=False)}\n\n"
+    # return Response(
+    #     generate(),
+    #     mimetype='text/event-stream',
+    #     headers={
+    #         'Cache-Control': 'no-cache',
+    #         'Connection': 'keep-alive'
+    #     }
+    # )
+    res = process_request_model(user_content=user_content, system_content=system_content, temperature=temperature)
+    return res
+    
+    
+# @bp.route('/v6/model', methods=['POST'])
+# def v6_model():
+#     req_json = request.get_json()
+#     user_content = req_json.get('user_content')
+#     system_content = req_json.get('system_content')
+#     # stream = req_json.get('stream', True)
+#     temperature = req_json.get('temperature', 0.7)
+
+#     def generate():
+#         for chunk in request_model(user_content, system_content, temperature):
+#             yield f"data: {json.dumps({'result': chunk}, ensure_ascii=False)}\n\n"
+
+#     return Response(
+#         generate(),
+#         mimetype='text/event-stream',
+#         headers={
+#             'Cache-Control': 'no-cache',
+#             'Connection': 'keep-alive'
+#         }
+#     )
+#     # res = request_model(user_content, system_content, temperature)
+#     # return res
+    
+@bp.route('/tongyi/tiqu', methods=['POST'])
+def tongyi_tiqu():
+    scheme_type, data, file_contents = get_request_data(request)
+    print("通义平台文件内容",data)
+    tpl_filename = f'{scheme_type}.html'
+    config_filename = f'{scheme_type}.xlsx'
+    tpl_path = Path(f'app/static/{tpl_filename}').resolve()
+    # file_contents = [
+    #     "跨越线路名称=测试跨越线路,跨越线路电压等级=测试跨越线路电压等级,封网宽度='8米',导线风偏值='2.2米',导线直径='10nm',被跨越线路停电及封网日期='2025年9月13日-2025年9月14日',被跨越线路停电及拆除绝缘网日期='2025年9月18日-2025年9月19日'"
+    # ]
+    with open(tpl_path, "r", encoding="utf-8") as f:
+        tpl_content = f.read()
+        # qkData = query_knowledge('施工特点及难点')
+        # content = qkData[0].get('content')
+
+        key_map, all_data = tpl_tiqu(tpl_content, file_contents, data, config_filename, current_app.extensions["process_pool_extension"].process_pool)
+
+        # return '![scene.jpg](https://img1.baidu.com/it/u=1097951435,212878480&fm=253&fmt=auto&app=138&f=JPEG?w=800&h=1428)'
+        # return f'![{new_file_name}](/download/{new_file_name})'
+        # with open('带电跨越110kV牌林线专项施工方案1.html', mode='w', encoding='utf-8') as f:
+        #     f.write(tpl_content)
+        # datetime.now().strftime("%Y%m%d_%H%M%S")
+        filename = f'%s参数_提取_%s.xlsx' % (scheme_type, str(uuid.uuid4()))
+        file_path = upload_json2xlsx(filename, all_data)
+        return jsonify({ 'output': file_path })
+    
+@bp.route('/tongyi/tuili', methods=['POST'])
+def tongyi_tuili():
+    scheme_type, data, file_contents = get_request_data(request)
+
+    tpl_filename = f'{scheme_type}.html'
+    config_filename = f'{scheme_type}.xlsx'
+    tpl_path = Path(f'app/static/{tpl_filename}').resolve()
+    # file_contents = [
+    #     "跨越线路名称=测试跨越线路,跨越线路电压等级=测试跨越线路电压等级,封网宽度='8米',导线风偏值='2.2米',导线直径='10nm',被跨越线路停电及封网日期='2025年9月13日-2025年9月14日',被跨越线路停电及拆除绝缘网日期='2025年9月18日-2025年9月19日'"
+    # ]
+    with open(tpl_path, "r", encoding="utf-8") as f:
+        tpl_content = f.read()
+        # qkData = query_knowledge('施工特点及难点')
+        # content = qkData[0].get('content')
+        key_map, all_data = tpl_tuili(tpl_content, data, config_filename, current_app.extensions["process_pool_extension"].process_pool,scheme_type)
+        # return '![scene.jpg](https://img1.baidu.com/it/u=1097951435,212878480&fm=253&fmt=auto&app=138&f=JPEG?w=800&h=1428)'
+        # return f'![{new_file_name}](/download/{new_file_name})'
+        # with open('带电跨越110kV牌林线专项施工方案1.html', mode='w', encoding='utf-8') as f:
+        #     f.write(tpl_content)
+        # datetime.now().strftime("%Y%m%d_%H%M%S")
+        filename = f'%s参数_推理_%s.xlsx' % (scheme_type, str(uuid.uuid4()))
+        file_path = upload_json2xlsx(filename, all_data)
+        return jsonify({ 'output': file_path })
+    
+@bp.route('/tongyi/xlsx2markdown', methods=['POST'])
+def tongyi_xlsx2markdown():
+    scheme_type, data, file_contents = get_request_data(request)
+
+    tpl_filename = f'{scheme_type}.html'
+    tpl_path = Path(f'app/static/{tpl_filename}').resolve()
+
+    with open(tpl_path, "r", encoding="utf-8") as f:
+        tpl_content = f.read()
+        key_map, default_data = content2tpl_data(tpl_content)
+        for k,v in default_data.items():
+            v = data.get(k, v)
+            origin_keys = key_map.get(k)
+            for origin_key in origin_keys:
+                tpl_content = tpl_content.replace(origin_key, str(v))
+        filename = f'%s施工方案_推理_%s.md' % (scheme_type, str(uuid.uuid4()))
+        res = upload_markdown(filename, tpl_content)
+    return jsonify({ 'output': res })
+
+@bp.route('/tongyi/html_word', methods=['POST'])
+def tongyi_html_word():
+    scheme_type, data, file_contents = get_request_data(request, False)
+    if not file_contents:
+        raise Exception('files 上传文件不能为空')
+
+    docx_name = '%s施工方案_%s.docx' % (scheme_type, str(uuid.uuid4()))
+    docx_path = Path(f'app/static/{docx_name}').resolve()
+    os.makedirs(os.path.dirname(docx_path), exist_ok=True)
+
+    images_dir = Path(f'app/static/images/{scheme_type}').resolve()
+    img_dict = {
+        "static":images_dir,
+        "draw": current_app.config.get('DRAW_IMAGE_SERVICE')
+    }
+
+    html_to_word(docx_path, file_contents[0], img_dict)
+    result = f'/static/{docx_name}'
+    return jsonify({ 'output': result })
+
+@bp.route('/test/draw', methods=['POST'])
+def test_draw():
+    req_json = request.get_json()
+    fn = req_json.get('fn')
+    args = req_json.get('args')
+    huitu_fn_data = bimports(bpath('app/utils/drawings.py'))
+    try:
+        res = huitu_fn_data.get(fn)(*args)
+        return res
+    except Exception as e:
+        print(e)
+        return str(e)
+
+# 测试计算书
+@bp.route('/test/jisuanshu', methods=['POST'])
+def test_jisuanshu():
+    req_json = request.get_json()
+    return jsonify({ 'data': [{ '计算书': json.dumps(req_json, ensure_ascii=False, indent=4) }] })
+    
+@bp.route('/test/upload', methods=['POST'])
+def test_upload():
+    # 获取普通字段
+    username = request.form.get('username')
+    description = request.form.get('description')
+
+    # 获取上传的文件
+    uploaded_file = request.files.get('file')
+
+    if not uploaded_file:
+        return {"error": "File is required"}, 400
+
+    # 打印接收到的参数
+    print("Username:", username)
+    print("Description:", description)
+    print("Filename:", uploaded_file.filename)
+
+    # 读取文件内容（如果是文本文件）
+    try:
+        content = uploaded_file.read().decode('utf-8')  # 读取并解码为字符串
+        uploaded_file.seek(0)  # 如果后续还需要使用文件对象，记得重置指针
+        print("文件内容前50字：", content[:50])
+    except Exception as e:
+        return {"error": f"无法读取文件内容: {str(e)}"}, 400
+
+    return {
+        "message": "文件上传成功",
+        "username": username,
+        "description": description,
+        "filename": uploaded_file.filename,
+        "content_preview": content[:100]
+    }
+
+# 人工智能平台门户接口代理
+@bp.route('/lmp-cloud-ias-server/<path:subpath>', methods=['GET', 'POST', 'PUT', 'DELETE', 'PATCH'])
+def proxy_request(subpath):
+    # 1. 构建目标URL（保留原始查询参数）
+    query_string = request.query_string.decode('utf-8')
+    target_url = urljoin(current_app.config.get('LMP_CLOUD_IAS_SERVER'), subpath) + (f"?{query_string}" if query_string else "")
+    content_type = request.headers.get('Content-Type')
+    if subpath == current_app.config.get('LMP_CLOUD_IAS_CHAT_SUBPATH'):
+        if 'application/json' in content_type:
+            stream = request.get_json().get('stream')
+            body = request.get_json()
+            question = None
+            if current_app.config.get('LMP_CLOUD_IAS_RESPONSE_TYPE'):
+                question = body.get('text')
+            else:
+                question = next((a for a in body['messages'] if a.get('role') == 'user'), {}).get('content')
+            message_data = {k: body.get(k) for k in ['appKey', 'agentId', 'agentVersion', 'sessionId', 'files'] if body.get(k)}
+            if stream:
+                authorization = current_app.config.get('LMP_CLOUD_IAS_AUTHORIZATION')
+                headers = {k: v for k, v in request.headers if k.lower() != 'host'}
+                if authorization and 'Authorization' not in headers:
+                    headers['Authorization'] = authorization
+                json_data = request.get_json(silent=True) or {}
+                contents = []
+                def generate():
+                    # with requests.request("POST", url=url, headers=headers, data=json.dumps(request_data), stream=True) as r:
+                    with requests.request(
+                        method=request.method,
+                        url=target_url,
+                        headers=headers,
+                        json=json_data,
+                        # data=data,
+                        # files=files,
+                        cookies=request.cookies,
+                        stream=True,  # 关键：启用流式传输
+                        allow_redirects=False,
+                    ) as r:
+                        for chunk in r.iter_content(chunk_size=None, decode_unicode=True):
+                            if chunk:
+                                yield chunk  # 直接转发给前端
+                                
+                                # 解析 data: 行，提取 content 字段
+                                lines = chunk.strip().splitlines()
+                                for line in lines:
+                                    if line.startswith("data:"):
+                                        index = line.find('{')
+                                        if index < -1:
+                                            continue
+                                        data_str = line[index:]
+                                        if data_str:
+                                            try:
+                                                data = json.loads(data_str)
+                                                # ['choices'][0]['delta']['content']
+                                                content = None
+                                                # print('data = %s' % json.dumps(data, ensure_ascii=False, indent=4))
+                                                if current_app.config.get('LMP_CLOUD_IAS_RESPONSE_TYPE'):
+                                                    content = data['answer']
+                                                else:
+                                                    content = data['choices'][0]['delta']['content']
+                                                if content:
+                                                    contents.append(content)
+                                            except json.JSONDecodeError:
+                                                pass  # 忽略非 JSON 内容
+                    full_content = "".join(contents)
+                    # print('full_content = %s' % full_content)
+                    data = {
+                        **message_data,
+                        'question': question,
+                        'answer': full_content,
+                    }
+                    MessageService.create(data)
+                
+                return Response(
+                    stream_with_context(generate()),
+                    status=200,
+                    # headers=response_headers,
+                    content_type='text/event-stream'
+                )
+            else:
+                res = request_proxy(request, target_url, current_app.config.get('LMP_CLOUD_IAS_AUTHORIZATION'))
+                answer = None
+                if current_app.config.get('LMP_CLOUD_IAS_RESPONSE_TYPE'):
+                    answer = res.json['result']
+                else:
+                    answer = res.json['choices'][0]['message']['content']
+                data = {
+                    **message_data,
+                    'question': question,
+                    'answer': answer,
+                }
+                message = MessageService.create(data)
+                return res
+        else:
+            raise Exception('[proxy_request] 不支持的请求类型 = %s' % content_type)
+    else:
+        res = request_proxy(request, target_url, current_app.config.get('LMP_CLOUD_IAS_AUTHORIZATION'))
+        return res
+
+# 人工智能平台千问接口代理
+# http://25.215.212.21:80/xlm-gateway-jsvhhg/sfm-api-gateway/gateway/agent/api/clearSession
+@bp.route('/xlm-gateway-jsvhhg/<path:subpath>', methods=['GET', 'POST', 'PUT', 'DELETE', 'PATCH'])
+def proxy_request1(subpath):
+    # TODO: text/event-stream 返回会阻塞
+    # 1. 构建目标URL（保留原始查询参数）
+    query_string = request.query_string.decode('utf-8')
+    target_url = urljoin(current_app.config.get('XLM_GATEWAY_JSVHHG_SERVICE'), subpath) + (f"?{query_string}" if query_string else "")
+    
+    res = request_proxy(request, target_url, current_app.config.get('XLM_GATEWAY_JSVHHG_AUTHORIZATION'))
+    return res
+
+@bp.route('/test/bigmodel', methods=['POST'])
+def test_bigmodel():
+    url = 'https://open.bigmodel.cn/api/paas/v4/chat/completions'
+    headers = {
+        'Content-Type': 'application/json;charset=utf-8',
+        'Authorization': 'Bearer f7dd8dccf4e341c5800a1c67c87ef4ae.hsRdEthggIoglvmh'
+    }
+    request_data = request.get_json()
+    full_content = []
+    def generate():
+        with requests.request("POST", url=url, headers=headers, data=json.dumps(request_data), stream=True) as r:
+            for chunk in r.iter_content(chunk_size=None, decode_unicode=True):
+                if chunk:
+                    yield chunk  # 直接转发给前端
+                    
+                    # 解析 data: 行，提取 content 字段
+                    lines = chunk.strip().splitlines()
+                    for line in lines:
+                        if line.startswith("data:"):
+                            index = line.find('{')
+                            if index < -1:
+                                continue
+                            data_str = line[index:]
+                            if data_str:
+                                try:
+                                    data = json.loads(data_str)
+                                    # ['choices'][0]['delta']['content']
+                                    content = data['choices'][0]['delta']['content']
+                                    if content:
+                                        full_content.append(content)
+                                except json.JSONDecodeError:
+                                    pass  # 忽略非 JSON 内容
+        print('full_content = %s' % "".join(full_content))
+    return Response(generate(), mimetype="text/event-stream")
+

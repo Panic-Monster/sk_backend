@@ -1,0 +1,69 @@
+from flask import Flask
+from configs import AppConfig
+from app.extensions.db_extension import init_db_extension
+from app.utils.exceptions import register_error_handlers
+import logging
+from app.routers import home_routers, message_routes, user_routes
+from app.extensions.db_extension import db 
+
+def create_app(config_class=AppConfig) -> Flask:
+    """应用工厂函数"""
+    
+    # 初始化Flask核心
+    app = Flask(__name__, static_folder='static')
+    app.config.from_object(config_class)
+    
+    # 配置日志
+    configure_logging(app)
+    
+    # 初始化扩展
+    init_db_extension(app)
+    
+    # 注册蓝图
+    register_blueprints(app)
+    
+    # 注册错误处理器
+    # register_error_handlers(app)
+    
+    # 初始化CLI命令
+    register_commands(app)
+    
+    # print(app.url_map)
+    print("Static folder:", app.static_folder)
+    
+    return app
+
+def configure_logging(app: Flask):
+    """日志配置"""
+    if app.config.get("LOG_TO_FILE") and app.config.get("LOG_LEVEL"):
+        handler = logging.FileHandler('app.log')
+        handler.setFormatter(logging.Formatter(
+            '%(asctime)s %(levelname)s: %(message)s [in %(pathname)s:%(lineno)d]'
+        ))
+        app.logger.addHandler(handler)
+        # INFO, WARNING, ERROR, CRITICAL
+        # app.logger.info('处理 / 路由的请求')
+        app.logger.setLevel(getattr(logging, app.config.get("LOG_LEVEL")))
+
+def register_blueprints(app: Flask):
+    """注册蓝图"""
+    app.register_blueprint(home_routers.bp)
+    # app.register_blueprint(user_routes.bp)
+    app.register_blueprint(message_routes.bp)
+
+def register_commands(app: Flask):
+    """自定义CLI命令"""
+    @app.cli.command("init-db")
+    # @click.argument("file_path")
+    # @click.option("--batch-size", default=100, help="批量插入数量")
+    def init_db():
+        """初始化数据库"""
+        with app.app_context():
+            db.create_all()
+        print("Database initialized.")
+
+    @app.cli.command("seed-db")
+    def seed_db():
+        """填充测试数据"""
+        # 实现数据填充逻辑...
+        print("Test data seeded.")

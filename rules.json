@@ -1,0 +1,604 @@
+[
+    {
+        "param_id": "补强系统_双钩_数量",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "补强系统",
+        "名称": "双钩"
+    },
+    {
+        "param_id": "补强系统_手扳葫芦_数量",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "补强系统",
+        "名称": "手扳葫芦"
+    },
+    {
+        "param_id": "补强系统_钢丝绳套1_规格_直径_长度",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "补强系统",
+        "名称": "钢丝绳套1"
+    },
+    {
+        "param_id": "补强系统_钢丝绳套1_数量",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "补强系统",
+        "名称": "钢丝绳套1"
+    },
+    {
+        "param_id": "补强系统_钢丝绳套2_规格_直径_长度",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "补强系统",
+        "名称": "钢丝绳套2"
+    },
+    {
+        "param_id": "补强系统_钢丝绳套2_数量",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "补强系统",
+        "名称": "钢丝绳套2"
+    },
+    {
+        "param_id": "起吊系统_绞磨_数量",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "起吊系统",
+        "名称": "绞磨"
+    },
+    {
+        "param_id": "起吊系统_磨绳_规格_直径_长度",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "起吊系统",
+        "名称": "磨绳"
+    },
+    {
+        "param_id": "起吊系统_磨绳_数量",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "起吊系统",
+        "名称": "磨绳"
+    },
+    {
+        "param_id": "起吊系统_地锚_数量",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "起吊系统",
+        "名称": "地锚"
+    },
+    {
+        "param_id": "起吊系统_卸扣_数量",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "起吊系统",
+        "名称": "卸扣"
+    },
+    {
+        "param_id": "起吊系统_钢丝绳套1_规格_直径_长度",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "起吊系统",
+        "名称": "钢丝绳套1"
+    },
+    {
+        "param_id": "起吊系统_钢丝绳套1_数量",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "起吊系统",
+        "名称": "钢丝绳套1"
+    },
+    {
+        "param_id": "起吊系统_钢丝绳套2_规格_直径_长度",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "起吊系统",
+        "名称": "钢丝绳套2"
+    },
+    {
+        "param_id": "起吊系统_钢丝绳套2_数量",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "起吊系统",
+        "名称": "钢丝绳套2"
+    },
+    {
+        "param_id": "其他_八旋翼无人机_数量",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "其他",
+        "名称": "八旋翼无人机"
+    },
+    {
+        "param_id": "其他_迪尼玛绳1_规格_直径_长度",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "其他",
+        "名称": "迪尼玛绳1"
+    },
+    {
+        "param_id": "其他_迪尼玛绳1_数量",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "其他",
+        "名称": "迪尼玛绳1"
+    },
+    {
+        "param_id": "其他_迪尼玛绳2_规格_直径_长度",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "其他",
+        "名称": "迪尼玛绳2"
+    },
+    {
+        "param_id": "其他_迪尼玛绳2_数量",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "其他",
+        "名称": "迪尼玛绳2"
+    },
+    {
+        "param_id": "其他_钢丝绳套_规格_直径",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "其他",
+        "名称": "钢丝绳套"
+    },
+    {
+        "param_id": "其他_钢丝绳套_数量",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "其他",
+        "名称": "钢丝绳套"
+    },
+    {
+        "param_id": "其他_卸扣1_数量",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "其他",
+        "名称": "卸扣1"
+    },
+    {
+        "param_id": "其他_卸扣2_数量",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "其他",
+        "名称": "卸扣2"
+    },
+    {
+        "param_id": "其他_工作接地线_数量",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "其他",
+        "名称": "工作接地线"
+    },
+    {
+        "param_id": "其他_起重滑车_数量",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "其他",
+        "名称": "起重滑车"
+    },
+    {
+        "param_id": "其他_钢丝绳卡1_数量",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "其他",
+        "名称": "钢丝绳卡1"
+    },
+    {
+        "param_id": "其他_钢丝绳卡2_数量",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "其他",
+        "名称": "钢丝绳卡2"
+    },
+    {
+        "param_id": "其他_绝缘手_数量",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "其他",
+        "名称": "绝缘手"
+    },
+    {
+        "param_id": "其他_绝缘靴_数量",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "其他",
+        "名称": "绝缘靴"
+    },
+    {
+        "param_id": "其他_对讲机_数量",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "其他",
+        "名称": "对讲机"
+    },
+    {
+        "param_id": "临时横梁_钢抱杆中节_规格_边长_长度",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "临时横梁",
+        "名称": "钢抱杆中节"
+    },
+    {
+        "param_id": "临时横梁_钢抱杆中节_数量",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "临时横梁",
+        "名称": "钢抱杆中节"
+    },
+    {
+        "param_id": "临时横梁_钢丝绳套_规格_直径_长度",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "临时横梁",
+        "名称": "钢丝绳套"
+    },
+    {
+        "param_id": "临时横梁_钢丝绳套_数量",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "临时横梁",
+        "名称": "钢丝绳套"
+    },
+    {
+        "param_id": "临时横梁_手扳葫芦_数量",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "临时横梁",
+        "名称": "手扳葫芦"
+    },
+    {
+        "param_id": "临时横梁_钢丝绳套1_规格_直径_长度",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "临时横梁",
+        "名称": "钢丝绳套1"
+    },
+    {
+        "param_id": "临时横梁_钢丝绳套1_数量",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "临时横梁",
+        "名称": "钢丝绳套1"
+    },
+    {
+        "param_id": "临时横梁_钢丝绳套2_规格_直径_长度",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "临时横梁",
+        "名称": "钢丝绳套2"
+    },
+    {
+        "param_id": "临时横梁_钢丝绳套2_数量",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "临时横梁",
+        "名称": "钢丝绳套2"
+    },
+    {
+        "param_id": "临时横梁_钢丝绳套3_规格_直径_长度",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "临时横梁",
+        "名称": "钢丝绳套3"
+    },
+    {
+        "param_id": "临时横梁_钢丝绳套3_数量",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "临时横梁",
+        "名称": "钢丝绳套3"
+    },
+    {
+        "param_id": "临时横梁_钢丝绳套6_规格_直径_长度",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "临时横梁",
+        "名称": "钢丝绳套6"
+    },
+    {
+        "param_id": "临时横梁_钢丝绳套6_数量",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "临时横梁",
+        "名称": "钢丝绳套6"
+    },
+    {
+        "param_id": "临时横梁_卸扣2_数量",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "临时横梁",
+        "名称": "卸扣2"
+    },
+    {
+        "param_id": "封网系统_承载索_数量",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "封网系统",
+        "名称": "承载索"
+    },
+    {
+        "param_id": "封网系统_承载索_规格_直径_长度",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "封网系统",
+        "名称": "承载索"
+    },
+    {
+        "param_id": "封网系统_8字环_数量",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "封网系统",
+        "名称": "8字环"
+    },
+    {
+        "param_id": "封网系统_手扳葫芦_数量",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "封网系统",
+        "名称": "手扳葫芦"
+    },
+    {
+        "param_id": "封网系统_地锚_规格",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "封网系统",
+        "名称": "地锚"
+    },
+    {
+        "param_id": "封网系统_地锚_数量",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "封网系统",
+        "名称": "地锚"
+    },
+    {
+        "param_id": "封网系统_卸扣_数量",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "封网系统",
+        "名称": "卸扣"
+    },
+    {
+        "param_id": "封网系统_抗弯连接器_规格",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "封网系统",
+        "名称": "抗弯连接器"
+    },
+    {
+        "param_id": "封网系统_抗弯连接器_数量",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "封网系统",
+        "名称": "抗弯连接器"
+    },
+    {
+        "param_id": "封网系统_元宝卡子_数量",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "封网系统",
+        "名称": "元宝卡子"
+    },
+    {
+        "param_id": "封网系统_眼镜滑车_规格",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "封网系统",
+        "名称": "眼镜滑车"
+    },
+    {
+        "param_id": "封网系统_眼镜滑车_数量",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "封网系统",
+        "名称": "眼镜滑车"
+    },
+    {
+        "param_id": "封网系统_钢丝绳套1_规格_直径_长度",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "封网系统",
+        "名称": "钢丝绳套1"
+    },
+    {
+        "param_id": "封网系统_钢丝绳1_数量",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "封网系统",
+        "名称": "钢丝绳1"
+    },
+    {
+        "param_id": "封网系统_卸扣1_规格",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "封网系统",
+        "名称": "卸扣1"
+    },
+    {
+        "param_id": "封网系统_卸扣1_数量",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "封网系统",
+        "名称": "卸扣1"
+    },
+    {
+        "param_id": "封网系统_环氧树脂杆_规格_直径_长度",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "封网系统",
+        "名称": "环氧树脂杆"
+    },
+    {
+        "param_id": "封网系统_环氧树脂杆_数量",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "封网系统",
+        "名称": "环氧树脂杆"
+    },
+    {
+        "param_id": "封网系统_循环索_规格_直径_长度",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "封网系统",
+        "名称": "循环索"
+    },
+    {
+        "param_id": "封网系统_控制限位绳_规格_直径_长度",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "封网系统",
+        "名称": "控制限位绳"
+    },
+    {
+        "param_id": "封网系统_控制限位绳_数量",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "封网系统",
+        "名称": "控制限位绳"
+    },
+    {
+        "param_id": "封网系统_循环索_数量",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "封网系统",
+        "名称": "循环索"
+    },
+    {
+        "param_id": "塔小号侧距离",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "施工方案",
+        "名称": "塔小号侧距离"
+    },
+    {
+        "param_id": "塔大号侧距离",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "施工方案",
+        "名称": "塔大号侧距离"
+    },
+    {
+        "param_id": "抱杆规格",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "施工方案",
+        "名称": "抱杆规格"
+    },
+    {
+        "param_id": "钢丝绳根数",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "施工方案",
+        "名称": "钢丝绳根数"
+    },
+    {
+        "param_id": "短钢丝套安装对数",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "施工方案",
+        "名称": "短钢丝套安装对数"
+    },
+    {
+        "param_id": "展放绝缘绳根数",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "施工方案",
+        "名称": "展放绝缘绳根数"
+    },
+    {
+        "param_id": "合成封网绳条数",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "施工方案",
+        "名称": "合成封网绳条数"
+    },
+    {
+        "param_id": "张力机型号",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "施工方案",
+        "名称": "张力机型号"
+    },
+    {
+        "param_id": "小张力机型号",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "施工方案",
+        "名称": "小张力机型号"
+    },
+    {
+        "param_id": "小牵引机型号",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "施工方案",
+        "名称": "小牵引机型号"
+    },
+    {
+        "param_id": "距离导线横担下方",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "临时横梁和塔身固定",
+        "名称": "距离导线横担下方"
+    },
+    {
+        "param_id": "钢丝绳套1数量",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "临时横梁和塔身固定",
+        "名称": "钢丝绳套1"
+    },
+    {
+        "param_id": "手板葫芦数量",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "临时横梁",
+        "名称": "手板葫芦数量"
+    },
+    {
+        "param_id": "临时横梁_钢抱杆中节_数量",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "临时横梁",
+        "名称": "钢抱杆中节"
+    },
+    {
+        "param_id": "临时横梁_钢抱杆中节_规格_边长_长度",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "临时横梁",
+        "名称": "钢抱杆中节"
+    },
+    {
+        "param_id": "封网系统_眼镜滑车_数量",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "封网系统",
+        "名称": "眼睛滑车个数"
+    },
+    {
+        "param_id": "塔导线横担下方设置临时横担长度",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "施工方案",
+        "名称": "塔导线横担下方设置临时横担长度"
+    },
+    {
+        "param_id": "横担下方固定临时横担的距离",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "施工方案",
+        "名称": "横担下方固定临时横担的距离"
+    },
+    {
+        "param_id": "合成封网绳长度",
+        "api_key": "app-7d0Q7NuAmHlJFjB1JL2VOsnH",
+        "rules": null,
+        "系统": "施工方案",
+        "名称": "合成封网绳长度"
+    }
+]
