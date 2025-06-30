@@ -1,30 +1,33 @@
 import subprocess
 
-filename = 'requirements.txt'
+def main():
+    filename = 'requirements.txt'
 
-# 执行命令并捕获输出
-result = subprocess.run(["conda", "list"], capture_output=True, text=True)
-if result.returncode != 0:
-    raise Exception("Command failed with return code:", result.returncode)
+    # 执行 conda list 命令
+    result = subprocess.run(["conda", "list"], capture_output=True, text=True)
+    if result.returncode != 0:
+        raise Exception("Command failed with return code:", result.returncode)
 
-# result.stdout
-# result.stderr
+    # 按行分割输出
+    lines = result.stdout.strip().split('\n')
 
-# 按行分割成列表
-lines = result.stdout.strip().split('\n')
+    # 提取有用信息
+    extracted_data = []
+    special_modules = ['pandas', 'requests']
 
-# 存储提取结果的列表
-extracted_data = []
-special_modules = ['pandas', 'requests']
+    for line in lines:
+        parts = line.split()
+        if not parts or parts[0].startswith("#"):
+            continue  # 跳过空行或注释行
+        if parts[0] in special_modules:
+            extracted_data.append((parts[0], parts[1]))
+        elif len(parts) >= 4 and parts[3] == 'pypi':
+            extracted_data.append((parts[0], parts[1]))
 
-# 遍历每一行并提取前两项
-for line in lines:
-    parts = line.split()  # 使用空格分割
-    if parts[0] in special_modules:
-        extracted_data.append((parts[0], parts[1]))
-    elif len(parts) >= 4 and 'pypi' == parts[3]:  # 检查是否至少有两项
-        extracted_data.append((parts[0], parts[1]))
-        
-with open(filename, "w") as f:
-    for item in extracted_data:
-        f.write(f"{item[0]}=={item[1]}\n")
+    # 写入 requirements.txt
+    with open(filename, "w") as f:
+        for name, version in extracted_data:
+            f.write(f"{name}=={version}\n")
+
+if __name__ == "__main__":
+    main()
