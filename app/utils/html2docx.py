@@ -14,6 +14,10 @@ from docx.oxml.ns import qn
 from docx.oxml import OxmlElement
 import requests
 from io import BytesIO
+from docx.opc.exceptions import PackageNotFoundError
+import comtypes.client
+import fitz  # PyMuPDF
+from docx.text.paragraph import Paragraph
 
 
 def set_fixed_line_spacing(paragraph, line_spacing_pt=28):
@@ -872,6 +876,204 @@ def set_font_style(run, level=None):
         run.font.size = Pt(14)  # 4号字
     run.font.color.rgb = RGBColor(0, 0, 0)  # 纯黑色
 
+
+def word_to_pdf(input_path, output_path):
+    """
+    将Word文档转换为PDF
+    :param input_path: Word文件路径
+    :param output_path: PDF输出路径
+    """
+    try:
+        # 初始化COM对象
+        word = comtypes.client.CreateObject('Word.Application')
+        word.Visible = False
+
+        # 打开Word文档
+        doc = word.Documents.Open(input_path)
+
+        # 保存为PDF
+        doc.SaveAs(output_path, FileFormat=17)  # 17代表PDF格式
+
+        # 关闭文档和Word应用
+        doc.Close()
+        word.Quit()
+    except Exception as e:
+        print(f"Word转PDF失败: {e}")
+        raise
+
+
+def extract_headings_from_docx(docx_path):
+    """
+    从Word文档中提取一二级标题，先删除目录内容
+    :param docx_path: Word文件路径
+    :return: 标题列表，每个标题是(级别, 文本)的元组
+    """
+    try:
+        doc = Document(docx_path)
+        headings = []
+        paragraphs = doc.paragraphs
+        # 提取一二级标题
+        for paragraph in paragraphs:
+            if paragraph.style.name.startswith('Heading'):
+                level = int(paragraph.style.name.split()[-1])
+                if level <= 2:  # 只提取一级和二级标题
+                    headings.append((level, paragraph.text))
+        return headings
+    except PackageNotFoundError:
+        print("无法打开Word文档，请检查路径是否正确")
+        raise
+    except Exception as e:
+        print(f"提取标题失败: {e}")
+        raise
+
+
+def find_page_numbers(pdf_path, headings):
+    """
+    在PDF中查找标题对应的页码
+    :param pdf_path: PDF文件路径
+    :param headings: 标题列表
+    :return: 带页码的标题列表，每个元素是(级别, 文本, 页码)的元组
+    """
+    try:
+        doc = fitz.open(pdf_path)
+        headings_with_pages = []
+
+        for level, text in headings:
+            found = False
+            for page_num in range(len(doc)):
+                page = doc.load_page(page_num)
+                if text in page.get_text():
+                    headings_with_pages.append((level, text, page_num + 1))  # 页码从1开始
+                    found = True
+                    break
+
+            if not found:
+                headings_with_pages.append((level, text, -1))  # 未找到标记为-1
+
+        doc.close()
+        return headings_with_pages
+    except Exception as e:
+        print(f"查找页码失败: {e}")
+        raise
+
+
+def save_headings_to_file(headings_with_pages, output_file):
+    """
+    将标题和页码保存到文件
+    :param headings_with_pages: 带页码的标题列表
+    :param output_file: 输出文件路径
+    """
+    try:
+        with open(output_file, 'w', encoding='utf-8') as f:
+            for level, text, page in headings_with_pages:
+                indent = '\t' * (level - 1)
+                f.write(f"{indent}{text} (第{page}页)\n")
+        print(f"标题和页码已保存到: {output_file}")
+    except Exception as e:
+        print(f"保存文件失败: {e}")
+        raise
+
+
+def insert_paragraph_after(paragraph, text=None, style=None):
+    new_p = OxmlElement("w:p")
+    paragraph._element.addnext(new_p)
+    new_para = Paragraph(new_p, paragraph._parent)
+    if text:
+        new_para.add_run(text)
+    if style is not None:
+        new_para.style = style
+    return new_para
+
+
+def insert_headings_to_docx(docx_path, headings_with_pages):
+    """
+    将标题和页码插入到Word文档目录段落下方，并在后面加分页符
+    :param docx_path: Word文件路径
+    :param headings_with_pages: [(level, text, page), ...]
+    """
+    doc = Document(docx_path)
+    # 找到"目录"段落
+    len_headings = len(headings_with_pages)
+    offset = len_headings / 23
+    offset = int(str(offset).split(".")[0]) + 1
+    insert_idx = None
+    for i, p in enumerate(doc.paragraphs):
+        if '目录' in p.text or "目  录" in p.text:
+            insert_idx = i
+            break
+    if insert_idx is None:
+        print('未找到"目录"段落，未插入目录内容')
+        return
+    current_para = doc.paragraphs[insert_idx]
+    for level, text, page in headings_with_pages:
+        para = insert_paragraph_after(current_para)
+        # 设置右对齐制表位，带虚线
+        tab_stops = para.paragraph_format.tab_stops
+        tab_stops.add_tab_stop(Inches(6.0), alignment=WD_TAB_ALIGNMENT.RIGHT, leader=WD_TAB_LEADER.DOTS)
+        # 设置行间距为28磅
+        para.paragraph_format.line_spacing_rule = WD_LINE_SPACING.EXACTLY
+        para.paragraph_format.line_spacing = Pt(28)
+
+        # 设置样式
+        indent = ''
+        if level == 2:
+            indent = '　　'  # 两个全角空格
+        run = para.add_run(indent + text + '\t' + str(page + offset))
+        run.font.name = "宋体"
+        run._element.rPr.rFonts.set(qn("w:eastAsia"), "宋体")
+        if level == 1:
+            run.font.size = Pt(14)
+            run.bold = True
+        elif level == 2:
+            run.font.size = Pt(13)
+            run.bold = False
+
+        current_para = para
+    current_para.add_run().add_break(WD_BREAK.PAGE)
+    doc.save(docx_path)
+
+
+def main(docx_path, output_dir=None):
+    """
+    主函数
+    :param docx_path: Word文件路径
+    :param output_dir: 输出目录(可选)
+    """
+    try:
+        # 设置输出目录
+        if output_dir is None:
+            output_dir = os.path.dirname(docx_path)
+
+        # 生成输出文件路径
+        base_name = os.path.splitext(os.path.basename(docx_path))[0]
+        pdf_path = os.path.join(output_dir, f"{base_name}.pdf")
+        # headings_file = os.path.join(output_dir, f"{base_name}_headings.txt")
+
+        # 执行转换和处理
+        print("正在将Word转换为PDF...")
+        word_to_pdf(docx_path, pdf_path)
+
+        print("正在提取标题...")
+        headings = extract_headings_from_docx(docx_path)
+
+        print("正在查找标题对应的页码...")
+        headings_with_pages = find_page_numbers(pdf_path, headings)
+
+        # print("正在保存结果...")
+        # save_headings_to_file(headings_with_pages, headings_file)
+
+        print("正在插入目录内容到Word...")
+        insert_headings_to_docx(docx_path, headings_with_pages)
+
+        print("处理完成!")
+        # 删除生成的PDF文件
+        if os.path.exists(pdf_path):
+            os.remove(pdf_path)
+            print(f"已删除PDF文件: {pdf_path}")
+    except Exception as e:
+        print(f"处理过程中出错: {e}")
+
+
 if __name__ == "__main__":
     data = {
         "防护网展放示意图": "<img src=\"/data/draw/out18_ed38c467-7b82-4a26-8b70-fe7f61c3b336.png\" />",
@@ -883,16 +1085,18 @@ if __name__ == "__main__":
         "跨越架正面示意图_小号侧": "<img src=\"/data/draw/out10_f9b0e19d-0b14-4557-b939-9a8d0ef1bc23.png\" />",
         "跨越高速公路侧面示意图": "<img src=\"/data/draw/out9_358f70ac-6f5c-4616-bfc4-7505b293939c.png\" />"
     }
-    docx_name_prefix = '跨铁路'
-    html_path = Path('static/', f'{docx_name_prefix}.html').resolve()
-    images_dir = Path('static/images/跨铁路').resolve()
+    docx_name_prefix = '跨高速617'
+    html_path = Path('static/test1/', f'{docx_name_prefix}.html').resolve()
+    images_dir = Path('static/test1/images').resolve()
     img_dir = "http://120.26.193.92:90/data/draw/"
     img_dict = {"static": images_dir, "draw": img_dir}
-    docx_path = Path(f'static/', f'{docx_name_prefix}_{str(uuid.uuid4())}.docx').resolve()
+    docx_path = Path(f'static/test1/', f'{docx_name_prefix}_{str(uuid.uuid4())}.docx').resolve()
     # 打开并读取HTML文件
-    with open(html_path, 'r', encoding='utf-8') as file:    
+    with open(html_path, 'r', encoding='utf-8') as file:
         content = file.read()
         for key, val in data.items():
             content = content.replace('${%s}' % key, val)
     print(images_dir, img_dir)
     html_to_word(docx_path, content, img_dict)
+    output_directory = None  # 设置为None则使用Word文件所在目录
+    main(docx_path, output_directory)

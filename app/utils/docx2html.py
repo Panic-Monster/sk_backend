@@ -10,12 +10,14 @@ import io
 import re
 import sys
 
+
 # from jinja2.runtime import new_context
 
 def detect_merged_cells(table, row_count, col_count):
     """Detect merged cells from the table's XML structure"""
-    merge_info = [[{'rowspan': 1, 'colspan': 1, 'is_merged': False} for _ in range(col_count)] for _ in range(row_count)]
-    
+    merge_info = [[{'rowspan': 1, 'colspan': 1, 'is_merged': False} for _ in range(col_count)] for _ in
+                  range(row_count)]
+
     for r in range(row_count):
         for c in range(col_count):
             if merge_info[r][c]['is_merged']:
@@ -25,7 +27,7 @@ def detect_merged_cells(table, row_count, col_count):
             if c >= len(table.rows[r].cells):
                 continue
             cell = table.rows[r].cells[c]
-            
+
             # Rowspan
             rowspan = 1
             for i in range(r + 1, row_count):
@@ -36,7 +38,7 @@ def detect_merged_cells(table, row_count, col_count):
                         break
                 except IndexError:
                     break
-            
+
             # Colspan
             colspan = 1
             for j in range(c + 1, col_count):
@@ -47,7 +49,7 @@ def detect_merged_cells(table, row_count, col_count):
                         break
                 except IndexError:
                     break
-            
+
             if rowspan > 1 or colspan > 1:
                 merge_info[r][c]['rowspan'] = rowspan
                 merge_info[r][c]['colspan'] = colspan
@@ -57,8 +59,9 @@ def detect_merged_cells(table, row_count, col_count):
                             continue
                         if i < row_count and j < col_count:
                             merge_info[i][j]['is_merged'] = True
-    
+
     return merge_info
+
 
 def save_table_to_html(table_html, table_title, output_dir):
     """Save table HTML to a separate file"""
@@ -69,7 +72,7 @@ def save_table_to_html(table_html, table_title, output_dir):
     clean_title = re.sub(r'[\\/*?:"<>|]', "_", table_title)
     filename = f"{clean_title}.html"
     filepath = os.path.join(output_dir, filename)
-    
+
     # Create complete HTML document
     html_content = f"""<!DOCTYPE html>
 <html>
@@ -98,14 +101,14 @@ def save_table_to_html(table_html, table_title, output_dir):
     {table_html}
 </body>
 </html>"""
-    
+
     # Write to file
     with open(filepath, 'w', encoding='utf-8') as f:
         f.write(html_content)
     return filename
 
 
-def word_to_html(docx_path, images_dir, images_proxy,tables_dir):
+def word_to_html(docx_path, images_dir, images_proxy, tables_dir):
     # 创建images目录（如果不存在）
     if not os.path.exists(images_dir):
         os.makedirs(images_dir)
@@ -118,10 +121,10 @@ def word_to_html(docx_path, images_dir, images_proxy,tables_dir):
 
     # 用于存储处理后的内容
     content = ['<meta charset="UTF-8">',
-                f'<title>{os.path.basename(docx_path)}</title>', ]
+               f'<title>{os.path.basename(docx_path)}</title>', ]
     image_index = 0
     found_calculation_book = False  # 添加标志来跟踪是否找到计算书标题
-    
+
     # 处理所有元素（按顺序）
     for element in doc.element.body:
         # 如果已经找到计算书标题，跳过所有后续内容
@@ -152,7 +155,7 @@ def word_to_html(docx_path, images_dir, images_proxy,tables_dir):
                     text_alignment_normal_style = text_alignment_normal(para, 'Normal')
 
                     if "年      月     日" in para.text:
-                        para.text = (para.text.split(":")[0]+ ": "+ para.text.split(":")[-1].replace(" ", "_"))
+                        para.text = (para.text.split(":")[0] + ": " + para.text.split(":")[-1].replace(" ", "_"))
                     text = f"""<p style="{text_alignment_normal_style}">{para.text}</p>"""
 
                 elif para.style.name.startswith("Heading"):  # 标题
@@ -160,8 +163,8 @@ def word_to_html(docx_path, images_dir, images_proxy,tables_dir):
                     text_alignment_title_style = text_alignment_title(para, text_alignment_normal_style)
                     text = text_alignment_title_style
 
-                elif para.style.name.startswith("toc"):
-                    text = text_toc(para)
+                # elif para.style.name.startswith("toc"):
+                #     text = text_toc(para)
 
                 elif para.style.name.startswith("List"):
                     text_alignment_normal_style = text_alignment_normal(para, 'List')
@@ -173,7 +176,8 @@ def word_to_html(docx_path, images_dir, images_proxy,tables_dir):
 
             # 检查段落中是否包含图片
             for run in para.runs:
-                if run._element.find('.//pic:pic', {'pic': 'http://schemas.openxmlformats.org/drawingml/2006/picture'}) is not None:
+                if run._element.find('.//pic:pic',
+                                     {'pic': 'http://schemas.openxmlformats.org/drawingml/2006/picture'}) is not None:
                     # 获取图片数据
                     # 尝试获取图片下方的文字（下一段落）
                     image_caption = ""
@@ -185,7 +189,7 @@ def word_to_html(docx_path, images_dir, images_proxy,tables_dir):
                                 next_para = doc.paragraphs[i + 1]
                                 image_caption = next_para.text.strip().split(" ")[-1]
                                 cleaned_text = re.sub(r'\${.*?}|～', '', image_caption)
-                                
+
                                 image_index += 1
                     image_style = f"width: {image.width / 2}px; height: {image.height / 2}px"
                     image_name = f'{cleaned_text}.png' if cleaned_text else f'image_{image_index}.png'
@@ -197,11 +201,11 @@ def word_to_html(docx_path, images_dir, images_proxy,tables_dir):
                     #     f"""<div style="text-align: center"><img style="{image_style}" src="{image_path}" alt="Image"></div>""")
                     if "image" in image_name:
                         content.append(
-                        f"""<div style="text-align: center"><img style="{image_style}" src="{image_url}" alt="Image"></div>""")
-                    elif  "公式" in cleaned_text:
+                            f"""<div style="text-align: center"><img style="{image_style}" src="{image_url}" alt="Image"></div>""")
+                    elif "公式" in cleaned_text:
                         continue
                     else:
-                        cleaned_text = "${"+cleaned_text+"}"
+                        cleaned_text = "${" + cleaned_text + "}"
                         content.append(
                             f"""<div style="text-align: center;">{cleaned_text}</div>""")
 
@@ -212,7 +216,7 @@ def word_to_html(docx_path, images_dir, images_proxy,tables_dir):
                 if table._element == element:
                     table_index = i
                     break
-            
+
             # 获取表格上方的文字（前一个段落）
             table_caption = ""
             # 获取当前元素在文档中的位置
@@ -226,12 +230,12 @@ def word_to_html(docx_path, images_dir, images_proxy,tables_dir):
                         if para._element == prev_element:
                             table_caption = para.text.strip()
                             break
-                
+
             # 如果找到表格标题，使用它作为占位符
             if "跨越架尺寸相关参数" in table_caption or "封顶网数量" in table_caption or "施工工器具表" in table_caption:
                 cleaned_name = table_caption.split(" ")[-1]
-                cleaned_text = "${"+cleaned_name+"}"
-                
+                cleaned_text = "${" + cleaned_name + "}"
+
                 # 生成表格HTML
                 table = doc.tables[table_index]
                 row_count = len(table.rows)
@@ -280,7 +284,7 @@ def word_to_html(docx_path, images_dir, images_proxy,tables_dir):
                         'padding': '5px',
                         'text-align': 'center'
                     }
-                    
+
                     # 获取对齐方式
                     if cell.paragraphs:
                         para = cell.paragraphs[0]
@@ -290,7 +294,7 @@ def word_to_html(docx_path, images_dir, images_proxy,tables_dir):
                             style['text-align'] = 'right'
                         elif para.alignment == WD_PARAGRAPH_ALIGNMENT.CENTER:
                             style['text-align'] = 'center'
-                    
+
                     # 获取文本格式
                     if cell.paragraphs:
                         for run in cell.paragraphs[0].runs:
@@ -302,11 +306,11 @@ def word_to_html(docx_path, images_dir, images_proxy,tables_dir):
                                 style['vertical-align'] = 'sub'
                             if getattr(run.font, 'superscript', False):
                                 style['vertical-align'] = 'super'
-                    
+
                     return style
 
                 # 填充单元格内容和样式
-                processed_cells = {} # tc -> (text, style)
+                processed_cells = {}  # tc -> (text, style)
                 for i, row in enumerate(table.rows):
                     for j, cell in enumerate(row.cells):
                         if cell._tc not in processed_cells:
@@ -330,14 +334,16 @@ def word_to_html(docx_path, images_dir, images_proxy,tables_dir):
                     for j in range(col_count):
                         if merge_info[i][j]['is_merged']:
                             continue
-                        
+
                         cell = cell_info[i][j]
                         text = cell['text'] if not cell['is_empty'] else "&nbsp;"
-                        
+
                         # 合并单元格属性
-                        rowspan_attr = f" rowspan='{merge_info[i][j]['rowspan']}'" if merge_info[i][j]['rowspan'] > 1 else ""
-                        colspan_attr = f" colspan='{merge_info[i][j]['colspan']}'" if merge_info[i][j]['colspan'] > 1 else ""
-                        
+                        rowspan_attr = f" rowspan='{merge_info[i][j]['rowspan']}'" if merge_info[i][j][
+                                                                                          'rowspan'] > 1 else ""
+                        colspan_attr = f" colspan='{merge_info[i][j]['colspan']}'" if merge_info[i][j][
+                                                                                          'colspan'] > 1 else ""
+
                         # 单元格样式
                         style_dict = cell['style'].copy()
                         if i == 0:  # 表头样式
@@ -346,21 +352,21 @@ def word_to_html(docx_path, images_dir, images_proxy,tables_dir):
                                 'font-size': '12pt',
                                 'background-color': '#f6f8fa'
                             })
-                        
+
                         # 将样式字典转换为CSS字符串
                         style_str = '; '.join(f"{k}: {v}" for k, v in style_dict.items())
-                        
+
                         # 生成单元格
                         tag = "th" if i == 0 else "td"
                         html_table += f"<{tag} style='{style_str}'{rowspan_attr}{colspan_attr}>{text}</{tag}>"
-                    
+
                     html_table += "</tr>"
-                
+
                 html_table += "</table>"
-                
+
                 # 保存表格到单独的HTML文件
                 table_filename = save_table_to_html(html_table, cleaned_name, tables_dir)
-                
+
                 # 在主要内容中添加表格引用
                 content.append(
                     f"""<p style="text-align: center;">{cleaned_text}</p>""")
@@ -373,9 +379,9 @@ def word_to_html(docx_path, images_dir, images_proxy,tables_dir):
                     if table._element == element:
                         table_index = i
                         break
-                
+
                 table = doc.tables[table_index]
-                
+
                 # 获取实际的行列数（考虑合并单元格）
                 row_count = len(table.rows)
                 col_count = max(len(row.cells) for row in table.rows) if row_count > 0 else 0
@@ -423,7 +429,7 @@ def word_to_html(docx_path, images_dir, images_proxy,tables_dir):
                         'padding': '5px',
                         'text-align': 'center'
                     }
-                    
+
                     # 获取对齐方式
                     if cell.paragraphs:
                         para = cell.paragraphs[0]
@@ -433,7 +439,7 @@ def word_to_html(docx_path, images_dir, images_proxy,tables_dir):
                             style['text-align'] = 'right'
                         elif para.alignment == WD_PARAGRAPH_ALIGNMENT.CENTER:
                             style['text-align'] = 'center'
-                    
+
                     # 获取文本格式
                     if cell.paragraphs:
                         for run in cell.paragraphs[0].runs:
@@ -445,11 +451,11 @@ def word_to_html(docx_path, images_dir, images_proxy,tables_dir):
                                 style['vertical-align'] = 'sub'
                             if getattr(run.font, 'superscript', False):
                                 style['vertical-align'] = 'super'
-                    
+
                     return style
 
                 # 填充单元格内容和样式
-                processed_cells = {} # tc -> (text, style)
+                processed_cells = {}  # tc -> (text, style)
                 for i, row in enumerate(table.rows):
                     for j, cell in enumerate(row.cells):
                         if cell._tc not in processed_cells:
@@ -473,14 +479,16 @@ def word_to_html(docx_path, images_dir, images_proxy,tables_dir):
                     for j in range(col_count):
                         if merge_info[i][j]['is_merged']:
                             continue
-                        
+
                         cell = cell_info[i][j]
                         text = cell['text'] if not cell['is_empty'] else "&nbsp;"
-                        
+
                         # 合并单元格属性
-                        rowspan_attr = f" rowspan='{merge_info[i][j]['rowspan']}'" if merge_info[i][j]['rowspan'] > 1 else ""
-                        colspan_attr = f" colspan='{merge_info[i][j]['colspan']}'" if merge_info[i][j]['colspan'] > 1 else ""
-                        
+                        rowspan_attr = f" rowspan='{merge_info[i][j]['rowspan']}'" if merge_info[i][j][
+                                                                                          'rowspan'] > 1 else ""
+                        colspan_attr = f" colspan='{merge_info[i][j]['colspan']}'" if merge_info[i][j][
+                                                                                          'colspan'] > 1 else ""
+
                         # 单元格样式
                         style_dict = cell['style'].copy()
                         if i == 0:  # 表头样式
@@ -489,16 +497,16 @@ def word_to_html(docx_path, images_dir, images_proxy,tables_dir):
                                 'font-size': '12pt',
                                 'background-color': '#f6f8fa'
                             })
-                        
+
                         # 将样式字典转换为CSS字符串
                         style_str = '; '.join(f"{k}: {v}" for k, v in style_dict.items())
-                        
+
                         # 生成单元格
                         tag = "th" if i == 0 else "td"
                         html_table += f"<{tag} style='{style_str}'{rowspan_attr}{colspan_attr}>{text}</{tag}>"
-                    
+
                     html_table += "</tr>"
-                
+
                 html_table += "</table>"
                 content.append(html_table)
 
@@ -508,11 +516,13 @@ def word_to_html(docx_path, images_dir, images_proxy,tables_dir):
         new_context += data
     return new_context
 
+
 def is_merged_cell(cell, processed_cells):
     """
     检查当前单元格是否已经被处理过（即是否是合并单元格的一部分）。
     """
     return cell in processed_cells
+
 
 # 设置文本对齐方式
 def text_alignment_normal(para, type=None):
@@ -561,12 +571,12 @@ def text_toc(para):
     level = para.style.name
     if "-" in text:
         page = text.split("-")[-2]
-        
+
         text0 = "".join("".join(text.split("-")[:-1]).split(" ")[:-2])
     else:
         page = text.split()[-1]
         text0 = "".join(text.split()[:-1])
-        
+
     # 缩进的px像素
     retract_px = (int(level.split()[1]) - 1) * 20
     # text0 = text.split(r"\n")[0]
@@ -577,6 +587,7 @@ def text_toc(para):
 def text_list(para, type=None):
     pass
 
+
 if __name__ == "__main__":
     docx_name_prefix = '跨输电线'
     # docx_name_prefix = sys.argv[1]
@@ -585,7 +596,7 @@ if __name__ == "__main__":
     out_dir = Path('app/static').resolve()
     print(out_dir)
     docx_path = Path('templates', f'{docx_name_prefix}.docx').resolve()
-    out_path = os.path.join(out_dir , f'{docx_name_prefix}.html')
+    out_path = os.path.join(out_dir, f'{docx_name_prefix}.html')
     images_dir = Path(out_dir, 'images', docx_name_prefix).resolve()
     tables_dir = Path(out_dir, 'tables', docx_name_prefix).resolve()
     images_proxy = f'/static/images/{docx_name_prefix}'
@@ -594,7 +605,7 @@ if __name__ == "__main__":
     # 处理docx文件
     time1 = time.time()
     # print(images_dir)
-    content = word_to_html(docx_path, images_dir, images_proxy,tables_dir)
+    content = word_to_html(docx_path, images_dir, images_proxy, tables_dir)
     # 将内容写入txt文件
     with open(out_path, 'w', encoding='utf-8') as f:
         f.write(content)
