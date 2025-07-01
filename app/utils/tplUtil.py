@@ -454,6 +454,53 @@ def tpl_tiqu(tpl_content: str, file_contents: list[str], tiankong_data: dict, co
     return key_map_origin_key, all_data
 
 
+def tpl_tiqu_v7(tpl_content: str, file_contents: list[str], tiankong_data: dict, config_filename: str, process_pool,progress_callback=None):
+    key_map_origin_key, tpl_default_data = content2tpl_data(tpl_content)
+    sankua_config = get_sankua_config(config_filename, *key_map_origin_key.keys())
+    fmt_config = {a.get('参数名称'): a.get('格式化') for a in sankua_config}
+
+    # print('default_data =')
+    # print(json.dumps(default_data, ensure_ascii=False, indent=4))
+    print('默认数据\n\n')
+    default_data = {a.get('参数名称'): a.get('默认值') for a in sankua_config if a.get('参数名称')}
+
+    default_data = fmt_param_data(default_data, fmt_config)
+    tiankong_data = {k: v for k, v in tiankong_data.items() if k in default_data}
+    if progress_callback:
+        progress_callback(10)
+    # 提取 { '电压等级': '电压等级' }
+    tiqu_key_dict = {a.get('参数名称'): a.get('提取') for a in sankua_config if a.get('提取')}
+    tiqu_items = list(tiqu_key_dict.items())
+    tiqu_chunks = [
+        dict(tiqu_items[i:i + app_config.TIQU_SIZE])
+        for i in range(0, len(tiqu_items), app_config.TIQU_SIZE)
+    ]
+    #子回调函数
+    def chunk_progress(sub_percent):
+        # 映射子进度到整体进度范围（20% - 70%）
+        if progress_callback:
+            global_percent = 10 + int(sub_percent * 0.7)
+            progress_callback(global_percent)
+
+    tiqu_res = process_pool.apply(tiqu_thread_pool_executor, [(file_contents, tiqu_chunks,chunk_progress)])
+    tiqu_res1 = [fmt_param_data(a, fmt_config) for a in tiqu_res]
+    tiqu_data1, tiqu_data = dict_merge(*tiqu_res1)
+    if progress_callback:
+        progress_callback(90)
+    # print('tiqu_data =')
+    # print(json.dumps(tiqu_data, ensure_ascii=False, indent=4))
+    print('提取完成\n\n')
+    # 排查提取时的默认值
+    default_data = {k: v for k, v in default_data.items() if k in tiqu_data1 or k in tiankong_data}
+
+    # 填空 绘图 计算 推理 提取 默认
+    all_data = {
+        "填空": tiankong_data,
+        "提取": tiqu_data,
+        "默认": default_data,
+    }
+    return key_map_origin_key, all_data
+
 def tpl_tuili(tpl_content: str, tiankong_data: dict, config_filename: str, process_pool,scheme_type:str):
     key_map_origin_key, tpl_default_data = content2tpl_data(tpl_content)
     sankua_config = get_sankua_config(config_filename, *key_map_origin_key.keys())

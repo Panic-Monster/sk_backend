@@ -62,18 +62,28 @@ def tiqu_thread_pool_executor(args):
         子进程执行的任务函数。
         动态创建线程池，限制线程数为 3，并执行任务。
         """
-    file_contents, data_list = args
+    file_contents, data_list, chunk_callback = args if len(args) == 3 else (*args, None)
     results = []
+    total_tasks = len(file_contents) * len(data_list)
+    completed = 0
     # print('task_list = ', task_list)
-    with ThreadPoolExecutor(max_workers=app_config.PROCESS_THREAD_POOL_SIZE) as executor:  # 限制线程数为 3
-        futures = [executor.submit(tiqu_worker, file_content, data) for file_content in file_contents for data in data_list]
-        # 等待所有任务完成
+    with ThreadPoolExecutor(max_workers=app_config.PROCESS_THREAD_POOL_SIZE) as executor:
+        futures = [executor.submit(tiqu_worker, file_content, data)
+                   for file_content in file_contents
+                   for data in data_list]
+
         for future in as_completed(futures):
             try:
                 result = future.result()
                 results.append(result)
             except Exception as e:
-                print(f"Task future generated an exception: {e}")
+                print(f"[tiqu_thread_pool_executor] Exception in future: {e}")
+            finally:
+                completed += 1
+                if chunk_callback:
+                    percent = int((completed / total_tasks) * 100)
+                    chunk_callback(percent)
+
     return results
 
 

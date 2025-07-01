@@ -22,17 +22,16 @@ from app.utils.html2docx import html_to_word
 from app.utils.jsonUtil import CustomJSONEncoder
 from app.utils.requestProxy import request_proxy
 from app.utils.sankuaUtil import count_set, yitu_worker
-from app.utils.tplUtil import content2tpl_data, get_tpl_config, tpl_jisuan, tpl_tiqu, tpl_tuili, tpl_tuili_prompts,tpl_tuili_v7
+from app.utils.tplUtil import content2tpl_data, get_tpl_config, tpl_jisuan, tpl_tiqu, tpl_tuili, tpl_tuili_prompts, tpl_tuili_v7, tpl_tiqu_v7
 from app.utils.uploadUtil import upload_json2xlsx, upload_markdown
 from app.utils.workflow_scripts import dict_merge, extract_intention_data, get_request_data, strs2dict
 from configs.index import get_sankua_config
 import concurrent.futures
 from flask import current_app
 from threading import Lock
+import traceback
 executor = concurrent.futures.ThreadPoolExecutor()
-task_result_map = {}  # task_id: {'status': ..., 'result': ...}
-task_result_lock = Lock()  # 线程安全
-
+from app.utils.redisTaskManager import RedisTaskManager
 bp = Blueprint('home', __name__, url_prefix='/')
 
 # 获取logger，可以选择使用蓝图的名字作为logger的名字
@@ -636,15 +635,57 @@ def tongyi_tuili():
         file_path = upload_json2xlsx(filename, all_data)
         return jsonify({ 'output': file_path })
 
+@bp.route('/v7/tongyi/tiqu', methods=['POST'])
+def tongyi_tiqu_v7():
+    scheme_type, data, file_contents = get_request_data(request)
+    print("通义平台文件内容",data)
+    tpl_filename = f'{scheme_type}.html'
+    config_filename = f'{scheme_type}.xlsx'
+    filename = f'%s参数_提取_%s.xlsx' % (scheme_type, str(uuid.uuid4()))
+    app = current_app._get_current_object()
+    tpl_path = Path(f'app/static/{tpl_filename}').resolve()
+    # file_contents = [
+    #     "跨越线路名称=测试跨越线路,跨越线路电压等级=测试跨越线路电压等级,封网宽度='8米',导线风偏值='2.2米',导线直径='10nm',被跨越线路停电及封网日期='2025年9月13日-2025年9月14日',被跨越线路停电及拆除绝缘网日期='2025年9月18日-2025年9月19日'"
+    # ]
 
+    def background_task():
+        with app.app_context():
+            try:
+                tpl_path = Path(f'app/static/{scheme_type}.html').resolve()
+                with open(tpl_path, "r", encoding="utf-8") as f:
+                    tpl_content = f.read()
+
+                config_filename = f'{scheme_type}.xlsx'
+
+                key_map, all_data = tpl_tiqu_v7(tpl_content, file_contents, data, config_filename,
+                         current_app.extensions["process_pool_extension"].process_pool, progress_callback=lambda percent: RedisTaskManager.update_progress(filename, percent))
+
+                RedisTaskManager.update_progress(filename, 90, "生成文件中...")
+                file_path = upload_json2xlsx(filename, all_data)
+                RedisTaskManager.set(filename, {'status': 'done', 'result': file_path})
+            except Exception as e:
+                RedisTaskManager.set(filename, {
+                    'status': 'error',
+                    'error': str(e),
+                    'trace': traceback.format_exc()
+                })
+    RedisTaskManager.set(filename, {
+        'result': 'pending',
+        'status': 'pending',
+        'message': '任务已提交'
+    })
+
+    executor.submit(background_task)
+    return jsonify({'output': filename})
 
 @bp.route('/v7/tongyi/tuili', methods=['POST'])
 def tongyi_tuili_v7():
     scheme_type, data, file_contents = get_request_data(request)
-    filename = f'%s参数_推理_%s.xlsx' % (scheme_type, str(uuid.uuid4()))
-    app = current_app._get_current_object()  # ✅ 获取实际 app 对象
+    filename = f'{scheme_type}参数_推理_{uuid.uuid4()}.xlsx'
+    app = current_app._get_current_object()
+
     def background_task():
-        with app.app_context():  # ✅ 为后台线程添加应用上下文
+        with app.app_context():
             try:
                 tpl_path = Path(f'app/static/{scheme_type}.html').resolve()
                 with open(tpl_path, "r", encoding="utf-8") as f:
@@ -657,39 +698,36 @@ def tongyi_tuili_v7():
                     config_filename,
                     app.extensions["process_pool_extension"].process_pool,
                     scheme_type,
-                    progress_callback=lambda percent: update_progress(filename, percent)
+                    progress_callback=lambda percent: RedisTaskManager.update_progress(filename, percent)
                 )
-                update_progress(filename, 90, "生成文件中...")
+
+                RedisTaskManager.update_progress(filename, 90, "生成文件中...")
                 file_path = upload_json2xlsx(filename, all_data)
-                task_result_map[filename] = {'status': 'done', 'result': file_path}
+                RedisTaskManager.set(filename, {'status': 'done', 'result': file_path})
 
             except Exception as e:
-                task_result_map[filename] = {'status': 'error', 'error': str(e)}
-    task_result_map[filename] = {
+                RedisTaskManager.set(filename, {
+                    'status': 'error',
+                    'error': str(e),
+                    'trace': traceback.format_exc()
+                })
+
+    RedisTaskManager.set(filename, {
         'result': 'pending',
+        'status': 'pending',
         'message': '任务已提交'
-    }
+    })
     executor.submit(background_task)
     return jsonify({'output': filename})
-
-
-
-def update_progress(task_id, percent):
-    with task_result_lock:
-        if task_id in task_result_map:
-            task_result_map[task_id].update({
-                'result': percent,
-                'status': 'deal',
-            })
 
 @bp.route('/v7/longTime/status', methods=['POST'])
 def get_task_status():
     data = request.get_json()
     task_id = data.get('taskId') if data else None
     if not task_id:
-        return jsonify({'status': 'error', 'message': '缺少 task_id 参数'}), 400
-    with task_result_lock:
-        task = task_result_map.get(task_id)
+        return jsonify({'status': 'error', 'message': '缺少 taskId 参数'}), 400
+
+    task = RedisTaskManager.get(task_id)
     if not task:
         return jsonify({'status': 'not_found', 'message': '任务不存在'}), 404
 
