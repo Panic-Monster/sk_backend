@@ -369,7 +369,7 @@ def word_to_html(docx_path, images_dir, images_proxy, tables_dir):
 
                 # 在主要内容中添加表格引用
                 content.append(
-                    f"""<p style="text-align: center;">{cleaned_text}</p>""")
+                    f"""<div style="text-align: center;">{cleaned_text}</div>""")
                 # content.append(
                 #     f"""<div style="text-align: center;"><a href="/static/tables/{table_filename}" target="_blank">查看表格详情</a></div>""")
             else:

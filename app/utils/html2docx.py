@@ -216,65 +216,65 @@ def html_to_word(out_path, file_content, img_dict):
                     paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.CENTER  # 居中
                     # run.add_break(WD_BREAK.LINE)
                     # paragraph.add_run().add_break(WD_BREAK.LINE)
-            elif tag.name == 'div':
-                # 获取段落字体设置
-                # font_name = '宋体'
-                # font_size = Pt(12)
-                # # 创建新段落
-                # paragraph = doc.add_paragraph()
-                # 设置段落格式 - 使用制表位实现点状填充
-                tab_stop = paragraph.paragraph_format.tab_stops.add_tab_stop(
-                    doc.sections[0].page_width - doc.sections[0].right_margin - Pt(50),  # 右侧留50磅空白
-                    alignment=WD_TAB_ALIGNMENT.RIGHT,
-                    leader=WD_TAB_LEADER.DOTS
-                )
+            # elif tag.name == 'div':
+            #     # 获取段落字体设置
+            #     # font_name = '宋体'
+            #     # font_size = Pt(12)
+            #     # # 创建新段落
+            #     # paragraph = doc.add_paragraph()
+            #     # 设置段落格式 - 使用制表位实现点状填充
+            #     tab_stop = paragraph.paragraph_format.tab_stops.add_tab_stop(
+            #         doc.sections[0].page_width - doc.sections[0].right_margin - Pt(50),  # 右侧留50磅空白
+            #         alignment=WD_TAB_ALIGNMENT.RIGHT,
+            #         leader=WD_TAB_LEADER.DOTS
+            #     )
 
-                # 分割文本（假设最后一个单词是页码）
-                words = text.split()
-                if len(words) > 1:
-                    title_part = "".join(words[0])
-                    page_part = words[-1]
-                else:
-                    title_part = text
-                    page_part = ""
+            #     # 分割文本（假设最后一个单词是页码）
+            #     words = text.split()
+            #     if len(words) > 1:
+            #         title_part = "".join(words[0])
+            #         page_part = words[-1]
+            #     else:
+            #         title_part = text
+            #         page_part = ""
 
-                # 添加内容到段落
-                run = paragraph.add_run(title_part)
-                run.font.name = "SimSun"
-                run._element.rPr.rFonts.set(qn("w:eastAsia"), "宋体")
-                # 添加制表符和页码
-                if page_part:
-                    run = paragraph.add_run("\t" + page_part)  # 制表符触发点状填充
-                    run.font.name = "SimSun"
-                    run._element.rPr.rFonts.set(qn("w:eastAsia"), "宋体")
+            #     # 添加内容到段落
+            #     run = paragraph.add_run(title_part)
+            #     run.font.name = "SimSun"
+            #     run._element.rPr.rFonts.set(qn("w:eastAsia"), "宋体")
+            #     # 添加制表符和页码
+            #     if page_part:
+            #         run = paragraph.add_run("\t" + page_part)  # 制表符触发点状填充
+            #         run.font.name = "SimSun"
+            #         run._element.rPr.rFonts.set(qn("w:eastAsia"), "宋体")
 
-                # 设置特殊格式
-                if text.count('.') == 1 or "：" in text:
-                    for run in paragraph.runs:
-                        run.bold = True
-                        run.font.size = Pt(14)
-                elif text.count('.') == 2:
-                    for run in paragraph.runs:
-                        run.font.size = Pt(13)
-                    paragraph.paragraph_format.left_indent = Inches(0.2)
-                else:
-                    for run in paragraph.runs:
-                        run.font.size = Pt(12)
-                    paragraph.paragraph_format.left_indent = Inches(0.4)
+            #     # 设置特殊格式
+            #     if text.count('.') == 1 or "：" in text:
+            #         for run in paragraph.runs:
+            #             run.bold = True
+            #             run.font.size = Pt(14)
+            #     elif text.count('.') == 2:
+            #         for run in paragraph.runs:
+            #             run.font.size = Pt(13)
+            #         paragraph.paragraph_format.left_indent = Inches(0.2)
+            #     else:
+            #         for run in paragraph.runs:
+            #             run.font.size = Pt(12)
+            #         paragraph.paragraph_format.left_indent = Inches(0.4)
 
-                # 检查是否是最后一个div标签
-                next_tag = tag.find_next_sibling()
-                if next_tag is None or next_tag.name != 'div':
-                    # 添加分页符
-                    paragraph.add_run().add_break(WD_BREAK.PAGE)
-                    # 添加分节符
-                    # doc.add_section(WD_SECTION_START.NEW_PAGE)
-                # if "附录" in text:
-                #     paragraph.add_run().add_break(WD_BREAK.LINE)
-                #     # 添加一个分节符
-                #     doc.add_section()
-                # run = paragraph.add_run("".join(text.split(" ")[:-1]) + "."*30 + text.split(" ")[-1])
-                # continue
+            #     # 检查是否是最后一个div标签
+            #     next_tag = tag.find_next_sibling()
+            #     if next_tag is None or next_tag.name != 'div':
+            #         # 添加分页符
+            #         paragraph.add_run().add_break(WD_BREAK.PAGE)
+            # 添加分节符
+            # doc.add_section(WD_SECTION_START.NEW_PAGE)
+            # if "附录" in text:
+            #     paragraph.add_run().add_break(WD_BREAK.LINE)
+            #     # 添加一个分节符
+            #     doc.add_section()
+            # run = paragraph.add_run("".join(text.split(" ")[:-1]) + "."*30 + text.split(" ")[-1])
+            # continue
         # elif tag.name == 'h1':
         #     run = paragraph.add_run(text)
         #     text = tag.get_text().strip()
@@ -411,7 +411,7 @@ def html_to_word(out_path, file_content, img_dict):
                 run.font.bold = True
                 processed_captions.add(next_tag)
         # 处理表格
-        elif tag.name == 'table':
+        elif tag.name == 'table' or (tag.name == 'div' and tag.find('table')):
             # 查找表格上方的段落并设置样式
             if len(doc.paragraphs) > 0:
                 prev_paragraph = doc.paragraphs[-1]
