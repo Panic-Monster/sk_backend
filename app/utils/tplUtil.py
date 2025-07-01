@@ -454,7 +454,7 @@ def tpl_tiqu(tpl_content: str, file_contents: list[str], tiankong_data: dict, co
     return key_map_origin_key, all_data
 
 
-def tpl_tiqu_v7(tpl_content: str, file_contents: list[str], tiankong_data: dict, config_filename: str, process_pool,progress_callback=None):
+def tpl_tiqu_v7(tpl_content: str, file_contents: list[str], tiankong_data: dict, config_filename: str, process_pool,taskId,progress_callback=None):
     key_map_origin_key, tpl_default_data = content2tpl_data(tpl_content)
     sankua_config = get_sankua_config(config_filename, *key_map_origin_key.keys())
     fmt_config = {a.get('参数名称'): a.get('格式化') for a in sankua_config}
@@ -475,14 +475,9 @@ def tpl_tiqu_v7(tpl_content: str, file_contents: list[str], tiankong_data: dict,
         dict(tiqu_items[i:i + app_config.TIQU_SIZE])
         for i in range(0, len(tiqu_items), app_config.TIQU_SIZE)
     ]
-    #子回调函数
-    def chunk_progress(sub_percent):
-        # 映射子进度到整体进度范围（20% - 70%）
-        if progress_callback:
-            global_percent = 10 + int(sub_percent * 0.7)
-            progress_callback(global_percent)
 
-    tiqu_res = process_pool.apply(tiqu_thread_pool_executor, [(file_contents, tiqu_chunks,chunk_progress)])
+
+    tiqu_res = process_pool.apply(tiqu_thread_pool_executor, [(file_contents, tiqu_chunks,taskId)])
     tiqu_res1 = [fmt_param_data(a, fmt_config) for a in tiqu_res]
     tiqu_data1, tiqu_data = dict_merge(*tiqu_res1)
     if progress_callback:

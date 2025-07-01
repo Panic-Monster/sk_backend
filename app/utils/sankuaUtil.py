@@ -6,6 +6,7 @@ import json
 import requests
 from app.extensions.process_pool_extension import process_request_model
 from app.utils.baseUtil import bimports, bpath
+from app.utils.redisTaskManager import RedisTaskManager
 from app.utils.workflow_scripts import strs2dict
 from configs import app_config
 
@@ -55,6 +56,12 @@ def tiqu_worker(content: str, tiqu_config: dict):
     # print("query_bigmodel_outer =", response.choices[0].message.content)
     return res
 
+# 你也可以用 functools.partial 封装 task_id
+def global_chunk_progress(task_id, sub_percent):
+    global_percent = 10 + int(sub_percent * 0.6)
+    RedisTaskManager.update_progress(task_id, global_percent)
+
+
 
 # 提取线程池
 def tiqu_thread_pool_executor(args):
@@ -62,7 +69,7 @@ def tiqu_thread_pool_executor(args):
         子进程执行的任务函数。
         动态创建线程池，限制线程数为 3，并执行任务。
         """
-    file_contents, data_list, chunk_callback = args if len(args) == 3 else (*args, None)
+    file_contents, data_list, task_id  = args if len(args) == 3 else (*args, None)
     results = []
     total_tasks = len(file_contents) * len(data_list)
     completed = 0
@@ -80,9 +87,9 @@ def tiqu_thread_pool_executor(args):
                 print(f"[tiqu_thread_pool_executor] Exception in future: {e}")
             finally:
                 completed += 1
-                if chunk_callback:
+                if task_id:
                     percent = int((completed / total_tasks) * 100)
-                    chunk_callback(percent)
+                    global_chunk_progress(task_id, percent)
 
     return results
 
