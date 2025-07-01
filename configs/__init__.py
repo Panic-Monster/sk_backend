@@ -54,6 +54,13 @@ class AppConfig:
     }
     SQLALCHEMY_TRACK_MODIFICATIONS = False
 
+
+    # redis
+    REDIS_HOST = parse_value("REDIS_HOST")
+    REDIS_PORT = parse_value("REDIS_PORT")
+    REDIS_DB = parse_value("REDIS_DB")
+    REDIS_PASSWORD = parse_value("REDIS_PASSWORD")
+
     # logging
     LOG_TO_FILE=parse_value('LOG_TO_FILE')
     # INFO, WARNING, ERROR, CRITICAL
