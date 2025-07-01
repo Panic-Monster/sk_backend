@@ -332,13 +332,9 @@ def v6_tpl_config():
     # data = req_json.get("data", {})
     intention_data = extract_intention_data(req_json.get("intention_data", ''))
     scheme_type = intention_data.get('方案类型')
-    config_type = req_json.get('config_type')
     if not scheme_type:
         # raise Exception('方案类型不能为空')
         return 'intention_data.方案类型 不能为空'
-    if not scheme_type:
-        # raise Exception('方案类型不能为空')
-        return 'config_type 不能为空'
 
     tpl_filename = f'{scheme_type}.html'
     config_filename = f'{scheme_type}.xlsx'
@@ -346,15 +342,19 @@ def v6_tpl_config():
     # file_contents = [
     #     "跨越线路名称=测试跨越线路,跨越线路电压等级=测试跨越线路电压等级,封网宽度='8米',导线风偏值='2.2米',导线直径='10nm',被跨越线路停电及封网日期='2025年9月13日-2025年9月14日',被跨越线路停电及拆除绝缘网日期='2025年9月18日-2025年9月19日'"
     # ]
+    config_types = ['提取', '推理', '计算', '绘图']
     with open(tpl_path, "r", encoding="utf-8") as f:
         tpl_content = f.read()
         key_map_origin_key, tpl_default_data = content2tpl_data(tpl_content)
         sankua_config = get_sankua_config(config_filename, *key_map_origin_key.keys())
 
-        # 默认值
-        config = {a.get('参数名称'): a.get(config_type) for a in sankua_config if a.get(config_type)}
-
-        return json.dumps(config, ensure_ascii=False)
+        configs = {}
+        for ct in config_types:
+            configs[ct] = len({a.get('参数名称'):a.get(ct) for a in sankua_config if a.get(ct)})
+        configs['填空'] = len({a.get('参数名称'):a.get('默认值') for a in sankua_config if all(not a.get(key) for key in config_types)})
+        configs['总参数'] = len(sankua_config)
+        
+        return jsonify(configs)
 
 # 提取
 # @bp.route('/tiqu_prompts', methods=['POST'])

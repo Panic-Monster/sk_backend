@@ -589,7 +589,7 @@ def text_list(para, type=None):
 
 
 if __name__ == "__main__":
-    docx_name_prefix = '跨输电线'
+    docx_name_prefix = '跨铁路'
     # docx_name_prefix = sys.argv[1]
     # img_names = ['xxx示意图', 'xxx示意图']
     # 设置文件路径
