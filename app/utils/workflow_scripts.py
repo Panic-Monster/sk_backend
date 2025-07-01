@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from io import BytesIO
 import logging
+import math
 import os
 from pathlib import Path
 import re
@@ -17,7 +18,7 @@ from urllib.parse import unquote, urlparse
 
 logger = logging.getLogger(__name__)
 
-FILE_HOST_PORT = '25.215.212.73:9000'
+# FILE_HOST_PORT = '25.215.212.73:9000'
 # FILE_HOST_PORT = 'localhost:5000'
 
 '''
@@ -209,7 +210,7 @@ def get_file_bytes(source):
         # if url and not url.startswith('http'):
         #     url = 'http:' + url
         # 命名组：解决转义符号和数字相连变字符的问题
-        url = re.sub('(?P<protocol>https?://|ftp://)[^/]+', r'\g<protocol>%s' % FILE_HOST_PORT, url)
+        # url = re.sub('(?P<protocol>https?://|ftp://)[^/]+', r'\g<protocol>%s' % FILE_HOST_PORT, url)
         # print(f'[get_file_bytes] url = {url}')
 
         if "http" not in url:
@@ -225,7 +226,7 @@ def get_file_bytes(source):
         if str(source).startswith(('http://', 'https://')):  # 是URL
             # url = re.sub(r'(https?://|ftp://)[^/]+', rf'\1{FILE_HOST_PORT}', url)
             # 命名组：解决转义符号和数字相连变字符的问题
-            source = re.sub('(?P<protocol>https?://|ftp://)[^/]+', r'\g<protocol>%s' % FILE_HOST_PORT, source)
+            # source = re.sub('(?P<protocol>https?://|ftp://)[^/]+', r'\g<protocol>%s' % FILE_HOST_PORT, source)
             print(f'[get_file_bytes] url = {source}')
             filename, file_bytes = fetch_large_file_to_bytesio(source)
             print(f'[get_file_bytes] = {filename} {file_bytes}')
@@ -354,6 +355,62 @@ def get_request_data(request, clip_content=True):
         raise Exception('方案类型不能为空')
     return scheme_type, data, file_contents
 
+
+def get_request_data_v7(request):
+    req_json = request.get_json()
+    # 获取文本字段
+    intention_data = req_json.get('intention_data')  # 假设有一个名为 textField 的文本字段
+    if not isinstance(intention_data, str):
+        raise Exception('intention_data 必须是字符串')
+
+    if 'files' not in req_json:
+        raise Exception('No files part in the request')
+    files = req_json.get('files')
+    logger.info('[get_request_data] files = %s' % json.dumps(files, ensure_ascii=False, indent=4))
+    
+    intention_data = extract_intention_data(intention_data)
+    scheme_type = intention_data.get('方案类型')
+    # sleep(1200) 测试dify网关超时
+    if not scheme_type:
+        raise Exception('方案类型不能为空')
+    
+    return files, intention_data, scheme_type
+
+def read_files_v7(files, progress_callback=None, clip_content=True):
+    fmted_files = []
+    index = 0
+    # 并行处理远程文件
+    if files:
+        with ThreadPoolExecutor(max_workers=20) as executor:
+            future_to_url = {executor.submit(get_file_bytes, url): url for url in files}
+            for future in as_completed(future_to_url):
+                url = future_to_url[future]
+                try:
+                    filename, file_bytes = future.result()
+                    if file_bytes:
+                        # file_bytes.seek(0)
+                        fmted_files.append((filename, file_bytes))
+                except Exception as e:
+                    print(f"获取 {url} 失败: {str(e)}")
+                    # 可以选择添加一个空的BytesIO或者跳过
+                    # fmted_files.append(BytesIO())  # 或者直接跳过
+                if progress_callback:
+                    index += 1
+                    progress_callback(math.floor(index/len(files) * 100))
+    print(fmted_files)
+    param_file = next((a for a in fmted_files if '参数' in a[0] and a[0].rsplit('.', 1)[1].lower() == 'xlsx'), None)
+    other_files = tuple(a for a in fmted_files if '参数' not in a[0] or a[0].rsplit('.', 1)[1].lower() != 'xlsx')
+
+    file_infos = read_fmted_file(other_files)
+    if clip_content:
+        file_contents_res = workflow_clip_contents.main([a.get('content') for a in file_infos])
+        file_contents = file_contents_res.get('result')
+    else:
+        file_contents = [a.get('content') for a in file_infos]
+    data = read_fmted_params_file(param_file)
+    if progress_callback:
+        progress_callback(100)
+    return data, file_contents
 
 def save_file_to_static(url, source=None):
     """

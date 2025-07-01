@@ -6,7 +6,7 @@ import json
 import requests
 from app.extensions.process_pool_extension import process_request_model
 from app.utils.baseUtil import bimports, bpath
-from app.utils.redisTaskManager import RedisTaskManager
+from app.utils.redisManager import RedisManager
 from app.utils.workflow_scripts import strs2dict
 from configs import app_config
 
@@ -57,9 +57,12 @@ def tiqu_worker(content: str, tiqu_config: dict):
     return res
 
 # 你也可以用 functools.partial 封装 task_id
+TIQU_MIN_PROCESS=40
+TIQU_MAX_PROCESS=90
 def global_chunk_progress(task_id, sub_percent):
-    global_percent = 10 + int(sub_percent * 0.8)
-    RedisTaskManager.update_progress(task_id, global_percent)
+    global_percent = TIQU_MIN_PROCESS + int(sub_percent * (TIQU_MAX_PROCESS - TIQU_MIN_PROCESS)/100)
+    # RedisManager.set(task_id, global_percent)
+    RedisManager.set(task_id, {'status': 'pending', 'progress': global_percent, 'message': '参数提取中...'})
 
 
 

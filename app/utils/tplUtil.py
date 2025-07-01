@@ -454,7 +454,7 @@ def tpl_tiqu(tpl_content: str, file_contents: list[str], tiankong_data: dict, co
     return key_map_origin_key, all_data
 
 
-def tpl_tiqu_v7(tpl_content: str, file_contents: list[str], tiankong_data: dict, config_filename: str, process_pool,taskId,progress_callback=None):
+def tpl_tiqu_v7(tpl_content: str, file_contents: list[str], tiankong_data: dict, config_filename: str, process_pool,taskId):
     key_map_origin_key, tpl_default_data = content2tpl_data(tpl_content)
     sankua_config = get_sankua_config(config_filename, *key_map_origin_key.keys())
     fmt_config = {a.get('参数名称'): a.get('格式化') for a in sankua_config}
@@ -466,8 +466,6 @@ def tpl_tiqu_v7(tpl_content: str, file_contents: list[str], tiankong_data: dict,
 
     default_data = fmt_param_data(default_data, fmt_config)
     tiankong_data = {k: v for k, v in tiankong_data.items() if k in default_data}
-    if progress_callback:
-        progress_callback(10)
     # 提取 { '电压等级': '电压等级' }
     tiqu_key_dict = {a.get('参数名称'): a.get('提取') for a in sankua_config if a.get('提取')}
     tiqu_items = list(tiqu_key_dict.items())
@@ -480,8 +478,6 @@ def tpl_tiqu_v7(tpl_content: str, file_contents: list[str], tiankong_data: dict,
     tiqu_res = process_pool.apply(tiqu_thread_pool_executor, [(file_contents, tiqu_chunks,taskId)])
     tiqu_res1 = [fmt_param_data(a, fmt_config) for a in tiqu_res]
     tiqu_data1, tiqu_data = dict_merge(*tiqu_res1)
-    if progress_callback:
-        progress_callback(90)
     # print('tiqu_data =')
     # print(json.dumps(tiqu_data, ensure_ascii=False, indent=4))
     print('提取完成\n\n')
@@ -624,8 +620,11 @@ def tpl_tuili(tpl_content: str, tiankong_data: dict, config_filename: str, proce
     }
     return key_map_origin_key, all_data
 
-
-def tpl_tuili_v7(tpl_content: str, tiankong_data: dict, config_filename: str, process_pool, scheme_type: str,progress_callback=None):
+TUILI_MIN_PROGRESS = 40
+TUILI_MAX_PROGRESS = 90
+def tpl_tuili_v7(tpl_content: str, tiankong_data: dict, config_filename: str, process_pool, scheme_type: str, progress_callback=None):
+    if progress_callback:
+        progress_callback({'status': 'pending', 'progress': TUILI_MIN_PROGRESS, 'message': '计算中...'})
     key_map_origin_key, tpl_default_data = content2tpl_data(tpl_content)
     sankua_config = get_sankua_config(config_filename, *key_map_origin_key.keys())
 
@@ -640,8 +639,6 @@ def tpl_tuili_v7(tpl_content: str, tiankong_data: dict, config_filename: str, pr
     # print('default_data =')
     # print(json.dumps(default_data, ensure_ascii=False, indent=4))
     print('默认数据\n\n')
-    if progress_callback:
-        progress_callback(10)
     for item in sankua_config:
         sankua_group_config[item.get('推理规则')].append(item)
 
@@ -665,7 +662,7 @@ def tpl_tuili_v7(tpl_content: str, tiankong_data: dict, config_filename: str, pr
     print(json.dumps(jisuan_data, ensure_ascii=False, indent=4))
     print('计算完成\n\n')
     if progress_callback:
-        progress_callback(25)
+        progress_callback({'status': 'pending', 'progress': 50, 'message': '推理中...'})
     # 分组推理
     print('\n\n推理开始')
     tuili_dict_rules1 = [({a.get('参数名称'): a.get('推理') for a in v}, k) for k, v in sankua_group_config.items() if
@@ -693,7 +690,7 @@ def tpl_tuili_v7(tpl_content: str, tiankong_data: dict, config_filename: str, pr
     print(json.dumps(tuili_data1, ensure_ascii=False, indent=4))
     print('推理完成\n\n')
     if progress_callback:
-        progress_callback(30)
+        progress_callback({'status': 'pending', 'progress': 70, 'message': '绘图中...'})
     # 绘图
     print('\n\n绘图开始')
     huitu_key_dict = {a.get('参数名称'): a.get('绘图') for a in sankua_group_config.get(None, []) if a.get('绘图')}
@@ -705,7 +702,7 @@ def tpl_tuili_v7(tpl_content: str, tiankong_data: dict, config_filename: str, pr
     print(json.dumps(huitu_data, ensure_ascii=False, indent=4))
     print('绘图完成\n\n')
     if progress_callback:
-        progress_callback(50)
+        progress_callback({'status': 'pending', 'progress': 80, 'message': '生成计算书中...'})
     print("\n\n计算书开始")
     count_param = {**default_data, **tuili_data, **huitu_key_dict, **tiankong_data}
     if scheme_type == "跨输电线":
@@ -723,7 +720,7 @@ def tpl_tuili_v7(tpl_content: str, tiankong_data: dict, config_filename: str, pr
     jisuan_data = {**jisuan_data, **jisuanshu_data}
     print('计算书完成\n\n')
     if progress_callback:
-        progress_callback(75)
+        progress_callback({'status': 'pending', 'progress': 85, 'message': '生成表格中...'})
     # 表格
     def try_eval_table(*args):
         try:
@@ -747,7 +744,7 @@ def tpl_tuili_v7(tpl_content: str, tiankong_data: dict, config_filename: str, pr
     print(json.dumps(table_data, ensure_ascii=False, indent=4))
     print('表格完成\n\n')
     if progress_callback:
-        progress_callback(85)
+        progress_callback({'status': 'pending', 'progress': TUILI_MAX_PROGRESS, 'message': '生成表格完成...'})
     # 填空 绘图 计算 推理 提取 默认
     all_data = {
         "填空": tiankong_data,

@@ -23,23 +23,19 @@ if REDIS_PASSWORD:  # 仅当有密码时设置
 
 redis_client = redis.Redis(**redis_kwargs)
 
-class RedisTaskManager:
+class RedisManager:
     @staticmethod
-    def set(task_id, data, expire=3600):
-        redis_client.set(task_id, json.dumps(data), ex=expire)
+    def set(key, value, expire=3600):
+        redis_client.set(key, json.dumps(value, ensure_ascii=False), ex=expire)
 
     @staticmethod
-    def get(task_id):
-        value = redis_client.get(task_id)
+    def get(key):
+        value = redis_client.get(key)
         return json.loads(value) if value else None
 
     @staticmethod
-    def update_progress(task_id, percent, message=None):
-        task = RedisTaskManager.get(task_id)
+    def update(key, **kwargs):
+        task = RedisManager.get(key)
         if task:
-            task.update({
-                'result': percent,
-                'status': 'deal',
-                **({'message': message} if message else {})
-            })
-            RedisTaskManager.set(task_id, task)
+            task.update(kwargs)
+            RedisManager.set(key, task)
