@@ -639,11 +639,8 @@ def tongyi_tuili():
 def tongyi_tiqu_v7():
     scheme_type, data, file_contents = get_request_data(request)
     print("通义平台文件内容",data)
-    tpl_filename = f'{scheme_type}.html'
-    config_filename = f'{scheme_type}.xlsx'
     filename = f'%s参数_提取_%s.xlsx' % (scheme_type, str(uuid.uuid4()))
     app = current_app._get_current_object()
-    tpl_path = Path(f'app/static/{tpl_filename}').resolve()
     # file_contents = [
     #     "跨越线路名称=测试跨越线路,跨越线路电压等级=测试跨越线路电压等级,封网宽度='8米',导线风偏值='2.2米',导线直径='10nm',被跨越线路停电及封网日期='2025年9月13日-2025年9月14日',被跨越线路停电及拆除绝缘网日期='2025年9月18日-2025年9月19日'"
     # ]
