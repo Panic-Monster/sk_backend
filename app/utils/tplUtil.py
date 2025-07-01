@@ -599,7 +599,7 @@ def tpl_tuili_v7(tpl_content: str, tiankong_data: dict, config_filename: str, pr
     # print(json.dumps(default_data, ensure_ascii=False, indent=4))
     print('默认数据\n\n')
     if progress_callback:
-        progress_callback(10, "deal")
+        progress_callback(10)
     for item in sankua_config:
         sankua_group_config[item.get('推理规则')].append(item)
 
@@ -623,7 +623,7 @@ def tpl_tuili_v7(tpl_content: str, tiankong_data: dict, config_filename: str, pr
     print(json.dumps(jisuan_data, ensure_ascii=False, indent=4))
     print('计算完成\n\n')
     if progress_callback:
-        progress_callback(25, "deal")
+        progress_callback(25)
     # 分组推理
     print('\n\n推理开始')
     tuili_dict_rules1 = [({a.get('参数名称'): a.get('推理') for a in v}, k) for k, v in sankua_group_config.items() if
@@ -651,7 +651,7 @@ def tpl_tuili_v7(tpl_content: str, tiankong_data: dict, config_filename: str, pr
     print(json.dumps(tuili_data1, ensure_ascii=False, indent=4))
     print('推理完成\n\n')
     if progress_callback:
-        progress_callback(30, "deal")
+        progress_callback(30)
     # 绘图
     print('\n\n绘图开始')
     huitu_key_dict = {a.get('参数名称'): a.get('绘图') for a in sankua_group_config.get(None, []) if a.get('绘图')}
@@ -663,7 +663,7 @@ def tpl_tuili_v7(tpl_content: str, tiankong_data: dict, config_filename: str, pr
     print(json.dumps(huitu_data, ensure_ascii=False, indent=4))
     print('绘图完成\n\n')
     if progress_callback:
-        progress_callback(50, "deal")
+        progress_callback(50)
     print("\n\n计算书开始")
     count_param = {**default_data, **tuili_data, **huitu_key_dict, **tiankong_data}
     if scheme_type == "跨输电线":
@@ -681,7 +681,7 @@ def tpl_tuili_v7(tpl_content: str, tiankong_data: dict, config_filename: str, pr
     jisuan_data = {**jisuan_data, **jisuanshu_data}
     print('计算书完成\n\n')
     if progress_callback:
-        progress_callback(75, "deal")
+        progress_callback(75)
     # 表格
     def try_eval_table(*args):
         try:
@@ -705,7 +705,7 @@ def tpl_tuili_v7(tpl_content: str, tiankong_data: dict, config_filename: str, pr
     print(json.dumps(table_data, ensure_ascii=False, indent=4))
     print('表格完成\n\n')
     if progress_callback:
-        progress_callback(85, "deal")
+        progress_callback(85)
     # 填空 绘图 计算 推理 提取 默认
     all_data = {
         "填空": tiankong_data,

@@ -641,7 +641,7 @@ def tongyi_tuili():
 @bp.route('/v7/tongyi/tuili', methods=['POST'])
 def tongyi_tuili_v7():
     scheme_type, data, file_contents = get_request_data(request)
-    task_id = str(uuid.uuid4())
+    filename = f'%s参数_推理_%s.xlsx' % (scheme_type, str(uuid.uuid4()))
     app = current_app._get_current_object()  # ✅ 获取实际 app 对象
     def background_task():
         with app.app_context():  # ✅ 为后台线程添加应用上下文
@@ -657,44 +657,42 @@ def tongyi_tuili_v7():
                     config_filename,
                     app.extensions["process_pool_extension"].process_pool,
                     scheme_type,
-                    progress_callback=lambda percent, msg: update_progress(task_id, percent, msg)
+                    progress_callback=lambda percent: update_progress(filename, percent)
                 )
-
-                update_progress(task_id, 90, "生成文件中...")
-                filename = f'%s参数_推理_%s.xlsx' % (scheme_type, str(uuid.uuid4()))
+                update_progress(filename, 90, "生成文件中...")
                 file_path = upload_json2xlsx(filename, all_data)
-
-                task_result_map[task_id] = {'status': 'done', 'result': file_path}
+                task_result_map[filename] = {'status': 'done', 'result': file_path}
 
             except Exception as e:
-                task_result_map[task_id] = {'status': 'error', 'error': str(e)}
-
-    task_result_map[task_id] = {
-        'status': 'pending',
-        'progress': 0,
+                task_result_map[filename] = {'status': 'error', 'error': str(e)}
+    task_result_map[filename] = {
+        'result': 'pending',
         'message': '任务已提交'
     }
-
     executor.submit(background_task)
-    return jsonify({'task_id': task_id})
+    return jsonify({'output': filename})
 
 
 
-def update_progress(task_id, percent, status):
+def update_progress(task_id, percent):
     with task_result_lock:
         if task_id in task_result_map:
             task_result_map[task_id].update({
-                'progress': percent,
-                'status': 'processing',
-                'message': status
+                'result': percent,
+                'status': 'deal',
             })
 
-@bp.route('/v7/longTime/status/<task_id>', methods=['GET'])
-def get_task_status(task_id):
+@bp.route('/v7/longTime/status', methods=['POST'])
+def get_task_status():
+    data = request.get_json()
+    task_id = data.get('taskId') if data else None
+    if not task_id:
+        return jsonify({'status': 'error', 'message': '缺少 task_id 参数'}), 400
     with task_result_lock:
         task = task_result_map.get(task_id)
     if not task:
-        return jsonify({'status': 'not_found'}), 404
+        return jsonify({'status': 'not_found', 'message': '任务不存在'}), 404
+
     return jsonify(task)
 
 
