@@ -58,7 +58,7 @@ def tiqu_worker(content: str, tiqu_config: dict):
 
 # 你也可以用 functools.partial 封装 task_id
 def global_chunk_progress(task_id, sub_percent):
-    global_percent = 10 + int(sub_percent * 0.6)
+    global_percent = 10 + int(sub_percent * 0.8)
     RedisTaskManager.update_progress(task_id, global_percent)
 
 
