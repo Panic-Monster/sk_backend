@@ -583,6 +583,141 @@ def tpl_tuili(tpl_content: str, tiankong_data: dict, config_filename: str, proce
     return key_map_origin_key, all_data
 
 
+def tpl_tuili_v7(tpl_content: str, tiankong_data: dict, config_filename: str, process_pool, scheme_type: str,progress_callback=None):
+    key_map_origin_key, tpl_default_data = content2tpl_data(tpl_content)
+    sankua_config = get_sankua_config(config_filename, *key_map_origin_key.keys())
+
+    fmt_config = {a.get('参数名称'): a.get('格式化') for a in sankua_config}
+    default_data = {a.get('参数名称'): a.get('默认值') for a in sankua_config if a.get('参数名称')}
+    default_data = fmt_param_data(default_data, fmt_config)
+
+    loss_keys = [k for k, v in key_map_origin_key.items() if k not in default_data]
+    print('loss_keys = ', loss_keys, '\n\n')
+    sankua_group_config = defaultdict(list)
+    tiankong_data = fmt_param_data(tiankong_data, fmt_config)
+    # print('default_data =')
+    # print(json.dumps(default_data, ensure_ascii=False, indent=4))
+    print('默认数据\n\n')
+    if progress_callback:
+        progress_callback(10)
+    for item in sankua_config:
+        sankua_group_config[item.get('推理规则')].append(item)
+
+    def try_eval(*args):
+        try:
+            res = eval(*args)
+            return res
+        except Exception as e:
+            # print(f'未知函数 {args}')
+            print('args =', args[0])
+            print('计算函数运行异常：', e, '\n\n')
+
+    print('\n\n计算开始')
+    jisuan_key_dict = {a.get('参数名称'): a.get('计算') for a in sankua_group_config.get(None, []) if a.get('计算')}
+
+    jisuan_data = {k: try_eval(v, {**default_data, **tiankong_data}, newmath_util) for k, v in jisuan_key_dict.items()}
+    jisuan_data = fmt_param_data(jisuan_data, fmt_config)
+    jisuan_keys_loss = [k for k, v in jisuan_key_dict.items() if k not in jisuan_data]
+    print('jisuan_keys_loss = ', jisuan_keys_loss)
+    print('jisuan_data =')
+    print(json.dumps(jisuan_data, ensure_ascii=False, indent=4))
+    print('计算完成\n\n')
+    if progress_callback:
+        progress_callback(25)
+    # 分组推理
+    print('\n\n推理开始')
+    tuili_dict_rules1 = [({a.get('参数名称'): a.get('推理') for a in v}, k) for k, v in sankua_group_config.items() if
+                         k is not None]
+    tuili_dict1 = {a.get('参数名称'): a.get('推理') for k, v in sankua_group_config.items() for a in v if k is not None}
+    # 推理
+    kv_pairs = [(a.get('参数名称'), a.get('推理')) for a in sankua_group_config.get(None, []) if a.get('推理')]
+    tuili_dict_rules2 = [
+        ({a[0]: a[1] for a in kv_pairs[i:i + app_config.TUILI_SIZE]},)
+        for i in range(0, len(kv_pairs), app_config.TUILI_SIZE)
+    ]
+    tuili_dict2 = {a.get('参数名称'): a.get('推理') for a in sankua_group_config.get(None, []) if a.get('推理')}
+    # 排除推理的默认值
+    tuili_dict = {**tuili_dict1, **tuili_dict2}
+    tuili_data = {k: v for k, v in {**default_data, **jisuan_data, **tiankong_data}.items() if k not in tuili_dict}
+    # chunks: dict, params, rules, data
+    tuili_chunks = [(a[0] if a else None, tuili_data, a[1] if len(a) > 1 else None, get_sankua_tuili_data(*a[0].keys()))
+                    for a in [*tuili_dict_rules1, *tuili_dict_rules2]]
+    tuili_res = process_pool.apply(tuili_thread_pool_executor, [tuili_chunks])
+    tuili_res1 = [fmt_param_data(a, fmt_config) for a in tuili_res]
+    tuili_data1, tuili_data = dict_merge(*tuili_res1)
+    tuili_keys_loss = [k for k, v in tuili_dict.items() if k not in tuili_data1]
+    print('tuili_keys_loss = ', tuili_keys_loss)
+    print('tuili_data =')
+    print(json.dumps(tuili_data1, ensure_ascii=False, indent=4))
+    print('推理完成\n\n')
+    if progress_callback:
+        progress_callback(30)
+    # 绘图
+    print('\n\n绘图开始')
+    huitu_key_dict = {a.get('参数名称'): a.get('绘图') for a in sankua_group_config.get(None, []) if a.get('绘图')}
+    huitu_data = process_pool.apply(huitu_thread_pool_executor, [
+        (huitu_key_dict, {**default_data, **tuili_data1, **jisuan_data, **tiankong_data})])
+    huitu_keys_loss = [k for k, v in huitu_key_dict.items() if k not in huitu_data]
+    print('huitu_keys_loss = ', huitu_keys_loss)
+    print('huitu_data =')
+    print(json.dumps(huitu_data, ensure_ascii=False, indent=4))
+    print('绘图完成\n\n')
+    if progress_callback:
+        progress_callback(50)
+    print("\n\n计算书开始")
+    count_param = {**default_data, **tuili_data, **huitu_key_dict, **tiankong_data}
+    if scheme_type == "跨输电线":
+        scheme_type = "1"
+    elif scheme_type == "跨铁路":
+        scheme_type = "2"
+    else:
+        scheme_type = "3"
+    count_param.update({"type": scheme_type})
+    # count_param.update({"type":scheme_type,"paramName":"计算参数","paramValue":"50"})
+    jisuanshu_data = process_pool.apply(count_set, (count_param,))
+
+    print("jisuanshu_data =")
+    print(json.dumps(jisuanshu_data, ensure_ascii=False, indent=4))
+    jisuan_data = {**jisuan_data, **jisuanshu_data}
+    print('计算书完成\n\n')
+    if progress_callback:
+        progress_callback(75)
+    # 表格
+    def try_eval_table(*args):
+        try:
+            res = eval(*args)
+            return res
+        except Exception as e:
+            # print(f'未知函数 {args}')
+            print('args =', args[0])
+            print('表格函数运行异常：', e, '\n\n')
+
+    print('\n\n表格开始')
+    table_key_dict = {a.get('参数名称'): a.get('表格') for a in sankua_group_config.get(None, []) if a.get('表格')}
+
+    table_data = {
+        k: try_eval_table(v, {**default_data, **tuili_data, **jisuan_data, **huitu_data, **tiankong_data}, table_util)
+        for k, v in table_key_dict.items()}
+    table_data = fmt_param_data(table_data, fmt_config)
+    table_keys_loss = [k for k, v in table_key_dict.items() if k not in table_data]
+    print('table_keys_loss = ', table_keys_loss)
+    print('table_data =')
+    print(json.dumps(table_data, ensure_ascii=False, indent=4))
+    print('表格完成\n\n')
+    if progress_callback:
+        progress_callback(85)
+    # 填空 绘图 计算 推理 提取 默认
+    all_data = {
+        "填空": tiankong_data,
+        "绘图": huitu_data,
+        "计算": jisuan_data,
+        "推理": tuili_data,
+        "表格": table_data,
+        # "提取": tiqu_data,
+        "默认": default_data,
+    }
+    return key_map_origin_key, all_data
+
 def generic_request(
         url: str,
         method: str = "GET",
