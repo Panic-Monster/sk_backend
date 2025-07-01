@@ -655,7 +655,7 @@ def tongyi_tiqu_v7():
                 config_filename = f'{scheme_type}.xlsx'
 
                 key_map, all_data = tpl_tiqu_v7(tpl_content, file_contents, data, config_filename,
-                         current_app.extensions["process_pool_extension"].process_pool, progress_callback=lambda percent: RedisTaskManager.update_progress(filename, percent))
+                         current_app.extensions["process_pool_extension"].process_pool,filename ,progress_callback=lambda percent: RedisTaskManager.update_progress(filename, percent))
 
                 RedisTaskManager.update_progress(filename, 90, "生成文件中...")
                 file_path = upload_json2xlsx(filename, all_data)
