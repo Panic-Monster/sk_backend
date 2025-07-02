@@ -530,6 +530,7 @@ def tpl_tuili(tpl_content: str, tiankong_data: dict, config_filename: str, proce
             print("公式:", expr)
             print("用到的参数:", used_param_values)
             res = eval(*args)
+            print("计算结果:", res)
             return res
         except Exception as e:
             # print(f'未知函数 {args}')
