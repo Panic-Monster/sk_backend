@@ -1,4 +1,5 @@
 # 模板引擎
+import ast
 from collections import defaultdict
 import json
 from multiprocessing import Pool
@@ -511,8 +512,23 @@ def tpl_tuili(tpl_content: str, tiankong_data: dict, config_filename: str, proce
     for item in sankua_config:
         sankua_group_config[item.get('推理规则')].append(item)
 
+    def extract_vars(expr):
+        # 解析表达式并提取变量名
+        try:
+            tree = ast.parse(expr, mode='eval')
+            return sorted({node.id for node in ast.walk(tree) if isinstance(node, ast.Name)})
+        except Exception as e:
+            print(f"提取变量失败：{e}")
+            return []
+
     def try_eval(*args):
         try:
+            expr = args[0]
+            local_vars = args[1] if len(args) > 1 else {}
+            used_vars = extract_vars(expr)
+            used_param_values = {k: local_vars[k] for k in used_vars if k in local_vars}
+            print("公式:", expr)
+            print("用到的参数:", used_param_values)
             res = eval(*args)
             return res
         except Exception as e:
