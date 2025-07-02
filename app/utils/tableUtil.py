@@ -56,7 +56,9 @@ def safe_replace_eval(content: str, data: dict = {}, missing_vars:list|None = No
         if isinstance(missing_vars, list):
             vars = get_missing_vars(expr)
             if vars:
-                missing_vars.extend(vars)
+                for a in vars:
+                    if a not in missing_vars:
+                        missing_vars.append(a)
                 return match.group(0)
         try:
             res = str(eval(expr, data, {}))
@@ -74,7 +76,9 @@ def get_table_missing_vars(table_content: str):
     safe_replace_eval(table_content, {}, missing_vars)
     return missing_vars
 
-# 承力索张力
+# 抱杆中节_数量_800_4000, 抱杆中节_数量_800_2000, 钢丝套_规格_18_4, 固定地锚的钢丝绳套规格, 钢丝套_ 规格_18_14, 钢丝套_规格_24_14, 承力索张力, 迪尼玛绳_规格_22_350, 迪尼玛绳_规格_18_350, 封网绝缘绳_数量, 迪尼玛绳规格_拉网绳, 封网绝缘绳_规格, 抗弯连接器规格, 卸扣规格_锚固, 钢板地锚规格_10, 绝缘撑杆_数量
+# (10, 8, 'Φ18×4m', 'Φ18×5m', 'Φ18×14m', '40kN', 'Φ24×14m', 'Ф18×350m', 'Ф22×350m', 96, 'Φ10×500m', '50kN尼龙压线滑车', ['25t'], 'DG5', '160kN', 16)
+# (10, 8, 'Φ18×4m', 'Φ18×5m', 'Φ24×14m', '60kN', 'Φ18×14m', 'Ф18×350m', 'Ф22×350m', 96, 'Φ10×500m', '50kN尼龙压线滑车', ['25t'], 'DG5', '160kN', 16)
 def table_sggqjb(*args):    
     table_content = """
     <table border='1' style='width:100%; border-collapse:collapse; border:1px solid black; margin: 10px 0;'>
@@ -162,7 +166,7 @@ def table_sggqjb(*args):
             <td style='font-family: 方正仿宋_GBK, serif; font-size: 10.5pt; padding: 5px; text-align: center'>8</td>
             <td style='font-family: 方正仿宋_GBK, serif; font-size: 10.5pt; padding: 5px; text-align: center'>钢丝套</td>
             <td style='font-family: 方正仿宋_GBK, serif; font-size: 10.5pt; padding: 5px; text-align: center'>
-                ${钢丝套_规格_24_14,钢丝套_规格_18_14 if 承力索张力 == None else 钢丝套_规格_24_14 if 承力索张力 > 50 else 钢丝套_规格_18_14}</td>
+                ${(钢丝套_规格_24_14,钢丝套_规格_18_14) if 承力索张力 == None else 钢丝套_规格_24_14 if 承力索张力 > 50 else 钢丝套_规格_18_14}</td>
             <td style='font-family: 方正仿宋_GBK, serif; font-size: 10.5pt; padding: 5px; text-align: center'>根</td>
             <td style='font-family: 方正仿宋_GBK, serif; font-size: 10.5pt; padding: 5px; text-align: center'>4</td>
             <td style='font-family: 方正仿宋_GBK, serif; font-size: 10.5pt; padding: 5px; text-align: center'>横梁悬吊</td>
@@ -179,7 +183,7 @@ def table_sggqjb(*args):
             <td style='font-family: 方正仿宋_GBK, serif; font-size: 10.5pt; padding: 5px; text-align: center'>10</td>
             <td style='font-family: 方正仿宋_GBK, serif; font-size: 10.5pt; padding: 5px; text-align: center'>迪尼玛绳</td>
             <td style='font-family: 方正仿宋_GBK, serif; font-size: 10.5pt; padding: 5px; text-align: center'>
-                {迪尼玛绳_规格_22_350,迪尼玛绳_规格_18_350 if 承力索张力 == None else 迪尼玛绳_规格_22_350 if 承力索张力 > 50 else 迪尼玛绳_规格_18_350}</td>
+                ${(迪尼玛绳_规格_22_350,迪尼玛绳_规格_18_350) if 承力索张力 == None else 迪尼玛绳_规格_22_350 if 承力索张力 > 50 else 迪尼玛绳_规格_18_350}</td>
             <td style='font-family: 方正仿宋_GBK, serif; font-size: 10.5pt; padding: 5px; text-align: center'>根</td>
             <td style='font-family: 方正仿宋_GBK, serif; font-size: 10.5pt; padding: 5px; text-align: center'>6</td>
             <td style='font-family: 方正仿宋_GBK, serif; font-size: 10.5pt; padding: 5px; text-align: center'>承载索</td>
@@ -352,7 +356,8 @@ def table_sggqjb(*args):
 
 # 传递所有参数？依赖参数问题如何解决：推理依赖计算参数、计算参数依赖推理参数
 if __name__ == "__main__":
-    table_str = table_sggqjb(*[1]*13)
+    # table_str = table_sggqjb(10, 8, 'Φ18×4m', 'Φ18×5m', 'Φ18×14m', '40kN', 'Φ24×14m', 'Ф18×350m', 'Ф22×350m', 96, 'Φ10×500m', '50kN尼龙压线滑车', ['25t'], 'DG5', '160kN', 16)
+    table_str = table_sggqjb(10, 8, 'Φ18×4m', 'Φ18×5m', 'Φ18×14m', '60kN', 'Φ24×14m', 'Ф18×350m', 'Ф22×350m', 96, 'Φ10×500m', '50kN尼龙压线滑车', ['25t'], 'DG5', '160kN', 16)
     # re.findall(r'\$\{[\w\u4e00-\u9fa5]+\}', table_str)
     # keys = re.findall(r"\$\{\s*([^}]+)\s*\}", table_str)
     # keys1 = list(dict.fromkeys(keys))
