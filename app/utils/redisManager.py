@@ -1,25 +1,17 @@
-import os
 import json
 import redis
-from dotenv import load_dotenv
 
-# 加载 .env 文件
-load_dotenv()
-
-REDIS_HOST = os.getenv("REDIS_HOST", "localhost")
-REDIS_PORT = int(os.getenv("REDIS_PORT", 6379))
-REDIS_DB = int(os.getenv("REDIS_DB", 0))
-REDIS_PASSWORD = os.getenv("REDIS_PASSWORD")
+from configs import app_config
 
 # 如果密码为空字符串或 None，就不传 password 参数
 redis_kwargs = {
-    "host": REDIS_HOST,
-    "port": REDIS_PORT,
-    "db": REDIS_DB,
+    "host": app_config.REDIS_HOST,
+    "port": app_config.REDIS_PORT,
+    "db": app_config.REDIS_DB,
     "decode_responses": True  # 让返回值是 str，而不是 bytes
 }
-if REDIS_PASSWORD:  # 仅当有密码时设置
-    redis_kwargs["password"] = REDIS_PASSWORD
+if app_config.REDIS_PASSWORD:  # 仅当有密码时设置
+    redis_kwargs["password"] = app_config.REDIS_PASSWORD
 
 redis_client = redis.Redis(**redis_kwargs)
 
