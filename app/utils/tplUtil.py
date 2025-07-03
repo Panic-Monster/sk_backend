@@ -10,7 +10,7 @@ import re
 import  requests
 
 from configs.index import get_sankua_config, get_sankua_tuili_data
-from app.utils.baseUtil import bimports, bpath
+from app.utils.baseUtil import bimports, bpath, btranslate, gfloat, try_eval
 from app.utils.sankuaUtil import huitu_thread_pool_executor, tiqu_prompt, tiqu_thread_pool_executor, tuili_prompt, \
     tuili_thread_pool_executor,count_set
 from app.utils.workflow_scripts import dict_merge
@@ -34,6 +34,7 @@ newmath_util = bimports(bpath('app/utils/newmath.py'), bpath('app/utils/kuagaosu
 fmt_util = bimports(bpath('app/utils/fmtUtil.py'))
 
 table_util = bimports(bpath('app/utils/tableUtil.py'))
+base_type_util = bimports(bpath('app/utils/baseTypeUtil.py'))
 
 
 def fmt_param_value(value, fmt_config_item):
@@ -83,6 +84,19 @@ def fmt_param_data(data: dict, fmt_config: dict):
             data1[k] = a1
 
     return data1
+
+def tpl_config_group(config:list, name_key:str, value_key:str, group_key:str|None):
+    res = {}
+    for a in config:
+        name = a.get(name_key)
+        value = a.get(value_key)
+        group = a.get(group_key)
+        if name is None or value is None:
+            continue
+        if group not in res:
+            res[group] = []
+        res[group].append(a)
+    return res
 
 def tpl_run_test(tpl_content: str, file_contents: list[str], tiankong_data: dict, process_pool):
     key_map_origin_key, tpl_default_data = content2tpl_data(tpl_content)
@@ -229,7 +243,7 @@ def tpl_run(tpl_content: str, file_contents: list[str], tiankong_data: dict, pro
                 print('计算函数运行异常：', e, '\n\n')
 
         jisuan_key_dict = {a.get('参数名称'): a.get('计算') for a in sankua_group_config.get(None, []) if a.get('计算')}
-        jisuan_data = {k: try_eval(v, {**default_data, **tiqu_data1, **tiankong_data}, newmath_util) for k, v in
+        jisuan_data = {k: try_eval(str(v).translate(translation_table), {**default_data, **tiqu_data1, **tiankong_data}, newmath_util) for k, v in
                        jisuan_key_dict.items()}
         jisuan_data = fmt_param_data(jisuan_data, fmt_config)
 
@@ -374,7 +388,7 @@ def tpl_jisuan(jisuan_config={}, data={}):
             print('args =', args[0])
             print('计算函数运行异常：', e, '\n\n')
 
-    jisuan_data = {k: try_eval(v, data, newmath_util) for k, v in jisuan_config.items()}
+    jisuan_data = {k: try_eval(str(v).translate(translation_table), data, newmath_util) for k, v in jisuan_config.items()}
     # jisuan_data = fmt_param_data(jisuan_data, fmt_config)
 
     # print('jisuan_data =')
@@ -464,26 +478,31 @@ def tpl_tiqu_v7(tpl_content: str, file_contents: list[str], tiankong_data: dict,
     # print(json.dumps(default_data, ensure_ascii=False, indent=4))
     print('默认数据\n\n')
     default_data = {a.get('参数名称'): a.get('默认值') for a in sankua_config if a.get('参数名称')}
-
     default_data = fmt_param_data(default_data, fmt_config)
+    
     tiankong_data = {k: v for k, v in tiankong_data.items() if k in default_data}
-    # 提取 { '电压等级': '电压等级' }
-    tiqu_key_dict = {a.get('参数名称'): a.get('提取') for a in sankua_config if a.get('提取')}
-    tiqu_items = list(tiqu_key_dict.items())
-    tiqu_chunks = [
-        dict(tiqu_items[i:i + app_config.TIQU_SIZE])
-        for i in range(0, len(tiqu_items), app_config.TIQU_SIZE)
+    # 提取支持的类型：python, tiqu_prompt
+    tiqu_type_group = tpl_config_group(sankua_config, '参数名称', '提取', '类型')
+    
+    # python脚本执行
+    tiqu_python_data = {a.get('参数名称'):try_eval(str(a.get('提取')).translate(translation_table)) for a in tiqu_type_group.get('python', [])}
+
+    # 提示词提取
+    tiqu_prompt_dict = {a.get('参数名称'): a.get('提取') for a in [*tiqu_type_group.get('tuili_prompt', []), *tiqu_type_group.get(None, [])] if a.get('提取')}
+    tiqu_prompt_items = list(tiqu_prompt_dict.items())
+    tiqu_prompt_chunks = [
+        dict(tiqu_prompt_items[i:i + app_config.TIQU_SIZE])
+        for i in range(0, len(tiqu_prompt_items), app_config.TIQU_SIZE)
     ]
-
-
-    tiqu_res = process_pool.apply(tiqu_thread_pool_executor, [(file_contents, tiqu_chunks,taskId)])
-    tiqu_res1 = [fmt_param_data(a, fmt_config) for a in tiqu_res]
-    tiqu_data1, tiqu_data = dict_merge(*tiqu_res1)
+    tiqu_prompt_data = process_pool.apply(tiqu_thread_pool_executor, [(file_contents, tiqu_prompt_chunks, taskId)])
+    tiqu_prompt_data1 = [fmt_param_data(a, fmt_config) for a in tiqu_prompt_data]
+    tiqu_prompt_merge1, tiqu_prompt_merge = dict_merge(*tiqu_prompt_data1)
+    tiqu_data = {**tiqu_prompt_merge1, **tiqu_python_data}
     # print('tiqu_data =')
     # print(json.dumps(tiqu_data, ensure_ascii=False, indent=4))
     print('提取完成\n\n')
     # 排查提取时的默认值
-    default_data = {k: v for k, v in default_data.items() if k in tiqu_data1 or k in tiankong_data}
+    default_data = {k: v for k, v in default_data.items() if k in tiqu_data or k in tiankong_data}
 
     # 填空 绘图 计算 推理 提取 默认
     all_data = {
@@ -520,26 +539,11 @@ def tpl_tuili(tpl_content: str, tiankong_data: dict, config_filename: str, proce
         except Exception as e:
             print(f"提取变量失败：{e}")
             return []
-
-    def try_eval(*args):
-        try:
-            expr = args[0]
-            local_vars = args[1] if len(args) > 1 else {}
-            used_vars = extract_vars(expr)
-            used_param_values = {k: local_vars[k] for k in used_vars if k in local_vars}
-            print("公式:", expr)
-            print("用到的参数:", used_param_values)
-            res = eval(*args)
-            return res
-        except Exception as e:
-            # print(f'未知函数 {args}')
-            print('args =', args[0])
-            print('计算函数运行异常：', e, '\n\n')
-
+        
     print('\n\n计算开始')
     jisuan_key_dict = {a.get('参数名称'): a.get('计算') for a in sankua_group_config.get(None, []) if a.get('计算')}
 
-    jisuan_data = {k: try_eval(v, {**default_data, **tiankong_data}, newmath_util) for k, v in jisuan_key_dict.items()}
+    jisuan_data = {k: try_eval(str(v).translate(translation_table), {**default_data, **tiankong_data}, newmath_util) for k, v in jisuan_key_dict.items()}
     jisuan_data = fmt_param_data(jisuan_data, fmt_config)
     jisuan_keys_loss = [k for k, v in jisuan_key_dict.items() if k not in jisuan_data]
     print('jisuan_keys_loss = ', jisuan_keys_loss)
@@ -650,27 +654,22 @@ def tpl_tuili_v7(tpl_content: str, tiankong_data: dict, config_filename: str, pr
 
     loss_keys = [k for k, v in key_map_origin_key.items() if k not in default_data]
     print('loss_keys = ', loss_keys, '\n\n')
-    sankua_group_config = defaultdict(list)
+    sankua_config1 = []
+    sankua_tuili_group_config = defaultdict(list)
     tiankong_data = fmt_param_data(tiankong_data, fmt_config)
     # print('default_data =')
     # print(json.dumps(default_data, ensure_ascii=False, indent=4))
     print('默认数据\n\n')
     for item in sankua_config:
-        sankua_group_config[item.get('推理规则')].append(item)
-
-    def try_eval(*args):
-        try:
-            res = eval(*args)
-            return res
-        except Exception as e:
-            # print(f'未知函数 {args}')
-            print('args =', args[0])
-            print('计算函数运行异常：', e, '\n\n')
+        rule = item.get('推理规则')
+        if rule is None:
+            sankua_config1.append(item)
+        else:
+            sankua_tuili_group_config[rule].append(item)
 
     print('\n\n计算开始')
-    jisuan_key_dict = {a.get('参数名称'): a.get('计算') for a in sankua_group_config.get(None, []) if a.get('计算')}
-
-    jisuan_data = {k: try_eval(v, {**default_data, **tiankong_data}, newmath_util) for k, v in jisuan_key_dict.items()}
+    jisuan_key_dict = {a.get('参数名称'): a.get('计算') for a in sankua_config1 if a.get('计算')}
+    jisuan_data = {k: try_eval(str(v).translate(translation_table), {**default_data, **tiankong_data}, newmath_util) for k, v in jisuan_key_dict.items()}
     jisuan_data = fmt_param_data(jisuan_data, fmt_config)
     jisuan_keys_loss = [k for k, v in jisuan_key_dict.items() if k not in jisuan_data]
     print('jisuan_keys_loss = ', jisuan_keys_loss)
@@ -679,48 +678,55 @@ def tpl_tuili_v7(tpl_content: str, tiankong_data: dict, config_filename: str, pr
     print('计算完成\n\n')
     if progress_callback:
         progress_callback({'status': 'pending', 'progress': 50, 'message': '推理中...'})
+        
     # 分组推理
-    print('\n\n推理开始')
-    tuili_dict_rules1 = [({a.get('参数名称'): a.get('推理') for a in v}, k) for k, v in sankua_group_config.items() if
-                         k is not None]
-    tuili_dict1 = {a.get('参数名称'): a.get('推理') for k, v in sankua_group_config.items() for a in v if k is not None}
+    print('\n推理开始')
+    tuili_dict_rules1 = [({a.get('参数名称'): a.get('推理') for a in v}, k) for k, v in sankua_tuili_group_config.items()]
+    # 提取支持的类型：python, tuili_prompt
+    tuili_type_group = tpl_config_group(sankua_config1, '参数名称', '推理', '类型')
+    # python脚本执行
+    tuili_python_data = {a.get('参数名称'):try_eval(str(a.get('推理')).translate(translation_table), {**default_data, **jisuan_data, **tiankong_data}, base_type_util) for a in tuili_type_group.get('python', [])}
     # 推理
-    kv_pairs = [(a.get('参数名称'), a.get('推理')) for a in sankua_group_config.get(None, []) if a.get('推理')]
+    tuili_dict1 = {a.get('参数名称'): a.get('推理') for _,v in sankua_tuili_group_config for a in v if a.get('推理')}
+    kv_pairs = [(a.get('参数名称'), a.get('推理')) for a in [*tuili_type_group.get('tuili_prompt', []), *tuili_type_group.get(None, [])] if a.get('推理')]
     tuili_dict_rules2 = [
         ({a[0]: a[1] for a in kv_pairs[i:i + app_config.TUILI_SIZE]},)
         for i in range(0, len(kv_pairs), app_config.TUILI_SIZE)
     ]
-    tuili_dict2 = {a.get('参数名称'): a.get('推理') for a in sankua_group_config.get(None, []) if a.get('推理')}
+    tuili_dict2 = {a.get('参数名称'): a.get('推理') for a in sankua_config1 if a.get('推理')}
     # 排除推理的默认值
     tuili_dict = {**tuili_dict1, **tuili_dict2}
-    tuili_data = {k: v for k, v in {**default_data, **jisuan_data, **tiankong_data}.items() if k not in tuili_dict}
+    tuili_input_data = {k: v for k, v in {**default_data, **jisuan_data, **tuili_python_data, **tiankong_data}.items() if k not in tuili_dict}
     # chunks: dict, params, rules, data
-    tuili_chunks = [(a[0] if a else None, tuili_data, a[1] if len(a) > 1 else None, get_sankua_tuili_data(*a[0].keys()))
+    tuili_chunks = [(a[0] if a else None, tuili_input_data, a[1] if len(a) > 1 else None, get_sankua_tuili_data(*a[0].keys()))
                     for a in [*tuili_dict_rules1, *tuili_dict_rules2]]
     tuili_res = process_pool.apply(tuili_thread_pool_executor, [tuili_chunks])
     tuili_res1 = [fmt_param_data(a, fmt_config) for a in tuili_res]
-    tuili_data1, tuili_data = dict_merge(*tuili_res1)
-    tuili_keys_loss = [k for k, v in tuili_dict.items() if k not in tuili_data1]
+    tuili_prompt_merge1, tuili_prompt_merge = dict_merge(*tuili_res1)
+    tuili_data = {**tuili_python_data, **tuili_prompt_merge1}
+    tuili_keys_loss = [k for k, v in tuili_dict.items() if k not in tuili_data]
     print('tuili_keys_loss = ', tuili_keys_loss)
     print('tuili_data =')
-    print(json.dumps(tuili_data1, ensure_ascii=False, indent=4))
+    print(json.dumps(tuili_data, ensure_ascii=False, indent=4))
     print('推理完成\n\n')
     if progress_callback:
         progress_callback({'status': 'pending', 'progress': 70, 'message': '绘图中...'})
+        
     # 绘图
     print('\n\n绘图开始')
-    huitu_key_dict = {a.get('参数名称'): a.get('绘图') for a in sankua_group_config.get(None, []) if a.get('绘图')}
+    huitu_key_dict = {a.get('参数名称'): a.get('绘图') for a in sankua_config1 if a.get('绘图')}
     huitu_data = process_pool.apply(huitu_thread_pool_executor, [
-        (huitu_key_dict, {**default_data, **tuili_data1, **jisuan_data, **tiankong_data})])
+        (huitu_key_dict, {**default_data, **jisuan_data, **tuili_data, **tiankong_data})])
     huitu_keys_loss = [k for k, v in huitu_key_dict.items() if k not in huitu_data]
     print('huitu_keys_loss = ', huitu_keys_loss)
     print('huitu_data =')
     print(json.dumps(huitu_data, ensure_ascii=False, indent=4))
     print('绘图完成\n\n')
+    
     if progress_callback:
         progress_callback({'status': 'pending', 'progress': 80, 'message': '生成计算书中...'})
     print("\n\n计算书开始")
-    count_param = {**default_data, **tuili_data, **huitu_key_dict, **tiankong_data}
+    count_param = {**default_data, **jisuan_data, **tuili_data, **tiankong_data}
     if scheme_type == "跨输电线":
         scheme_type = "1"
     elif scheme_type == "跨铁路":
@@ -735,23 +741,15 @@ def tpl_tuili_v7(tpl_content: str, tiankong_data: dict, config_filename: str, pr
     print(json.dumps(jisuanshu_data, ensure_ascii=False, indent=4))
     jisuan_data = {**jisuan_data, **jisuanshu_data}
     print('计算书完成\n\n')
+    
     if progress_callback:
         progress_callback({'status': 'pending', 'progress': 85, 'message': '生成表格中...'})
     # 表格
-    def try_eval_table(*args):
-        try:
-            res = eval(*args)
-            return res
-        except Exception as e:
-            # print(f'未知函数 {args}')
-            print('args =', args[0])
-            print('表格函数运行异常：', e, '\n\n')
-
     print('\n\n表格开始')
-    table_key_dict = {a.get('参数名称'): a.get('表格') for a in sankua_group_config.get(None, []) if a.get('表格')}
+    table_key_dict = {a.get('参数名称'): a.get('表格') for a in sankua_config1 if a.get('表格')}
 
     table_data = {
-        k: try_eval_table(v, {**default_data, **tuili_data, **jisuan_data, **huitu_data, **tiankong_data}, table_util)
+        k: try_eval(str(v).translate(translation_table), {**default_data, **jisuan_data, **tuili_data, **huitu_data, **tiankong_data}, table_util)
         for k, v in table_key_dict.items()}
     table_data = fmt_param_data(table_data, fmt_config)
     table_keys_loss = [k for k, v in table_key_dict.items() if k not in table_data]

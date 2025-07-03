@@ -4,8 +4,20 @@ import math
 import numbers
 import re
 from pathlib import Path
+import traceback
 
-
+def try_eval(*args):
+    if (len(args) < 1):
+        return None
+    try:
+        res = eval(*args)
+        return res
+    except Exception as e:
+        print()
+        # 打印完整错误堆栈信息
+        print('%s\n%s' % (e, traceback.print_exc()))
+        return args[0]
+    
 def bfloat(s):
     """将带单位的字符串转换为浮点数"""
     if isinstance(s, numbers.Number):
@@ -395,6 +407,13 @@ def bfloats_with_units(*args):
     converted = convert_value(*args)
     return tuple(v[0] for v in converted)
 
+
+def btranslate(val, translation_map: dict):
+    if not isinstance(val, str):
+        return val
+    # 创建字符映射表
+    val = val.translate(str.maketrans(translation_map))
+    return val
 
 if __name__ == "__main__":
     print(gfloats(' Φ 1 5 × 2 0 0 m '))

@@ -101,21 +101,21 @@ def tuili_prompt(tuili_config, data, rules, db_data):
     db_data_str = f'''
         #【历史工程数据】：
         """
-        {json.dumps(db_data, ensure_ascii=False, indent=4)}
+        {json.dumps(db_data, cls=CountSetJSONEncoder, ensure_ascii=False, indent=4)}
         """
         ''' if isinstance(db_data, dict) and db_data else ''
 
     data_str = f'''
         #【当前工程参数】
         """
-        {json.dumps(data, ensure_ascii=False, indent=4)}
+        {json.dumps(data, cls=CountSetJSONEncoder, ensure_ascii=False, indent=4)}
         """
         ''' if isinstance(data, dict) and data else ''
 
     tuili_config_str = f'''
         #【推理规则】
         """
-        {json.dumps(tuili_config, ensure_ascii=False, indent=4) if isinstance(tuili_config, dict) and tuili_config else '{}'}
+        {json.dumps(tuili_config, cls=CountSetJSONEncoder, ensure_ascii=False, indent=4) if isinstance(tuili_config, dict) and tuili_config else '{}'}
         """
         '''
 
@@ -123,7 +123,7 @@ def tuili_prompt(tuili_config, data, rules, db_data):
     for key, value in tuili_config.items():
         tuili_output_json[key] = key + "的值"
 
-    tuili_output_str = json.dumps(tuili_output_json, ensure_ascii=False, indent=4) if isinstance(tuili_output_json,
+    tuili_output_str = json.dumps(tuili_output_json, cls=CountSetJSONEncoder, ensure_ascii=False, indent=4) if isinstance(tuili_output_json,
                                                                                                  dict) and tuili_output_json else '{}'
 
     # 你是一个电网基建领域的资深技术专家，擅长数据推理.
