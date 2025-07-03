@@ -904,7 +904,6 @@ def proxy_request(subpath):
                                     # 解析 data: 行，提取 content 字段
                                     lines = chunk.strip().splitlines()
                                     for line in lines:
-                                        # if line.startswith("data:"):
                                         index = line.find('{')
                                         if index < 0:
                                             continue
