@@ -835,54 +835,118 @@ def proxy_request(subpath):
                 if authorization and 'Authorization' not in headers:
                     headers['Authorization'] = authorization
                 json_data = request.get_json(silent=True) or {}
-                contents = []
-                def generate():
-                    # with requests.request("POST", url=url, headers=headers, data=json.dumps(request_data), stream=True) as r:
-                    with requests.request(
-                        method=request.method,
-                        url=target_url,
-                        headers=headers,
-                        json=json_data,
-                        # data=data,
-                        # files=files,
-                        cookies=request.cookies,
-                        stream=True,  # 关键：启用流式传输
-                        allow_redirects=False,
-                    ) as r:
-                        for chunk in r.iter_content(chunk_size=None, decode_unicode=True):
-                            if chunk:
-                                yield chunk  # 直接转发给前端
+                # contents = []
+                # def generate():
+                #     # with requests.request("POST", url=url, headers=headers, data=json.dumps(request_data), stream=True) as r:
+                #     with requests.request(
+                #         method=request.method,
+                #         url=target_url,
+                #         headers=headers,
+                #         json=json_data,
+                #         # data=data,
+                #         # files=files,
+                #         cookies=request.cookies,
+                #         stream=True,  # 关键：启用流式传输
+                #         allow_redirects=False,
+                #     ) as r:
+                #         for chunk in r.iter_content(chunk_size=None, decode_unicode=True):
+                #             if chunk:
+                #                 yield chunk  # 直接转发给前端
                                 
-                                # 解析 data: 行，提取 content 字段
-                                lines = chunk.strip().splitlines()
-                                for line in lines:
-                                    if line.startswith("data:"):
-                                        index = line.find('{')
-                                        if index < -1:
-                                            continue
-                                        data_str = line[index:]
-                                        if data_str:
-                                            try:
-                                                data = json.loads(data_str)
-                                                # ['choices'][0]['delta']['content']
-                                                content = None
-                                                # print('data = %s' % json.dumps(data, ensure_ascii=False, indent=4))
-                                                if current_app.config.get('LMP_CLOUD_IAS_RESPONSE_TYPE'):
-                                                    content = data['answer']
-                                                else:
-                                                    content = data['choices'][0]['delta']['content']
-                                                if content:
-                                                    contents.append(content)
-                                            except json.JSONDecodeError:
-                                                pass  # 忽略非 JSON 内容
-                    full_content = "".join(contents)
-                    # print('full_content = %s' % full_content)
-                    data = {
-                        **message_data,
-                        'question': question,
-                        'answer': full_content,
-                    }
-                    MessageService.create(data)
+                #                 # 解析 data: 行，提取 content 字段
+                #                 lines = chunk.strip().splitlines()
+                #                 for line in lines:
+                #                     if line.startswith("data:"):
+                #                         index = line.find('{')
+                #                         if index < 0:
+                #                             continue
+                #                         data_str = line[index:]
+                #                         if data_str:
+                #                             try:
+                #                                 data = json.loads(data_str)
+                #                                 # ['choices'][0]['delta']['content']
+                #                                 content = None
+                #                                 # print('data = %s' % json.dumps(data, ensure_ascii=False, indent=4))
+                #                                 if current_app.config.get('LMP_CLOUD_IAS_RESPONSE_TYPE'):
+                #                                     content = data['answer']
+                #                                 else:
+                #                                     content = data['choices'][0]['delta']['content']
+                #                                 if content:
+                #                                     contents.append(content)
+                #                             except json.JSONDecodeError:
+                #                                 pass  # 忽略非 JSON 内容
+                #     full_content = "".join(contents)
+                #     # print('full_content = %s' % full_content)
+                #     data = {
+                #         **message_data,
+                #         'question': question,
+                #         'answer': full_content,
+                #     }
+                #     MessageService.create(data)
+
+                def generate():
+                    contents = []  # 用于收集流式内容
+                    try:
+                        with requests.request(
+                            method=request.method,
+                            url=target_url,
+                            headers=headers,
+                            json=json_data,
+                            cookies=request.cookies,
+                            stream=True,
+                            allow_redirects=False,
+                        ) as r:
+                            # 先处理流式响应
+                            for chunk in r.iter_content(chunk_size=None, decode_unicode=True):
+                                if chunk:
+                                    yield chunk  # 直接转发给前端
+                                    
+                                    # 解析 data: 行，提取 content 字段
+                                    lines = chunk.strip().splitlines()
+                                    for line in lines:
+                                        if line.startswith("data:"):
+                                            index = line.find('{')
+                                            if index < 0:
+                                                continue
+                                            data_str = line[index:]
+                                            if data_str:
+                                                try:
+                                                    data = json.loads(data_str)
+                                                    content = None
+                                                    if current_app.config.get('LMP_CLOUD_IAS_RESPONSE_TYPE'):
+                                                        content = data['answer']
+                                                    else:
+                                                        content = data['choices'][0]['delta']['content']
+                                                    if content:
+                                                        contents.append(content)
+                                                except json.JSONDecodeError:
+                                                    pass  # 忽略非 JSON 内容
+                            
+                            # 流式传输完成后，保存消息
+                            full_content = "".join(contents)
+                            data = {
+                                **message_data,
+                                'question': question,
+                                'answer': full_content,
+                            }
+                            MessageService.create(data)  # 创建消息记录
+                            
+                    except Exception as e:
+                        # 处理异常情况
+                        current_app.logger.error(f"Error during streaming: {str(e)}")
+                        # 可以选择在这里也保存部分内容或错误信息
+                        if contents:  # 如果有部分内容，尝试保存
+                            try:
+                                partial_content = "".join(contents)
+                                data = {
+                                    **message_data,
+                                    'question': question,
+                                    'answer': partial_content,
+                                }
+                                MessageService.create(data)
+                            except Exception as inner_e:
+                                current_app.logger.error(f"Error saving partial message: {str(inner_e)}")
+                        raise  # 重新抛出异常
                 
                 return Response(
                     stream_with_context(generate()),
