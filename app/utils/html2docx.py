@@ -1,6 +1,8 @@
 import os
 from pathlib import Path
 import uuid
+import subprocess
+from urllib.parse import quote
 from PIL import Image
 from bs4 import BeautifulSoup
 from docx import Document
@@ -14,6 +16,11 @@ from docx.oxml.ns import qn
 from docx.oxml import OxmlElement
 import requests
 from io import BytesIO
+from docx.opc.exceptions import PackageNotFoundError
+import platform
+from docx2pdf import convert
+import fitz  # PyMuPDF
+from docx.text.paragraph import Paragraph
 
 
 def set_fixed_line_spacing(paragraph, line_spacing_pt=28):
@@ -192,12 +199,6 @@ def html_to_word(out_path, file_content, img_dict):
                 #     # 设置5号字（10.5磅）和黑体GBK
                 #     # run.font.name = 'FZHei-B01'  # 黑体GBK的英文名
                 #     # run._element.rPr.rFonts.set(qn('w:eastAsia'), '方正黑体_GBK')
-                #     run.font.name = "SimSun"
-                #     run._element.rPr.rFonts.set(qn("w:eastAsia"), "宋体")
-                #     run.font.size = Pt(10.5)  # 5号字
-                #     run.font.bold = True
-                #     # 保持原有的对齐方式
-                #     text_alignment_normal(tag.get('style', '').split(";"), paragraph)
                 else:
                     run = paragraph.add_run(text)
                     set_font_style(run, level=None)
@@ -316,7 +317,7 @@ def html_to_word(out_path, file_content, img_dict):
             img_path = ""
             for key, value in img_dict.items():
                 if key in src_url:
-                    img_path = os.path.join(value, src_url.split("/")[-1])
+                    img_path = os.path.join(value, src_url.split("\\")[-1])
             print("图片地址：", img_path)
             if not img_path:
                 print(f"找不到图片: {img_path} 检查图片地址！")
@@ -346,10 +347,10 @@ def html_to_word(out_path, file_content, img_dict):
                 run = img_paragraph.add_run()
                 try:
                     if img_path.startswith('http'):
-                        pass
-                        # img = download_remote_image(img_path)
-                        # if img is None:
-                        #     raise Exception("无法下载远程图片")
+                        # pass
+                        img = download_remote_image(img_path)
+                        if img is None:
+                            raise Exception("无法下载远程图片")
                     else:
                         img = Image.open(img_path)
                     width_ratio = max_width / Inches(img.width / 62)
@@ -551,24 +552,7 @@ def html_to_word(out_path, file_content, img_dict):
             tblPr.append(OxmlElement('w:jc'))
             tblPr.jc.set(qn('w:val'), 'center')
             # 添加表格不分页属性
-            tblPr.append(OxmlElement('w:tblStyleRowBandSize'))
-            tblPr.append(OxmlElement('w:tblStyleColBandSize'))
-            tblpPr = OxmlElement('w:tblpPr')
-            tblpPr.set(qn('w:vertAnchor'), 'text')
-            tblpPr.set(qn('w:horzAnchor'), 'margin')
-            tblpPr.set(qn('w:tblpXSpec'), 'center')
-            tblpPr.set(qn('w:tblpYSpec'), 'top')
-            tblpPr.set(qn('w:tblpX'), '0')
-            tblpPr.set(qn('w:tblpY'), '0')
-            tblPr.append(tblpPr)
             # 设置表格行不分页
-            for row in table.rows:
-                tr = row._tr
-                trPr = tr.get_or_add_trPr()
-                cantSplit = OxmlElement('w:cantSplit')
-                trPr.append(cantSplit)
-                tblHeader = OxmlElement('w:tblHeader')
-                trPr.append(tblHeader)
             # 第三遍：填充内容和设置格式
             for data in cell_data:
                 cell = table.cell(data['row'], data['col'])
@@ -617,12 +601,13 @@ def html_to_word(out_path, file_content, img_dict):
                     pf.line_spacing_rule = WD_LINE_SPACING.EXACTLY
                     pf.line_spacing = Pt(12)
 
-                    pf.keep_together = True
-                    pf.keep_with_next = True
-                    pf.widow_control = True
+                    # pf.keep_together = True
+                    # pf.keep_with_next = True
+                    # pf.widow_control = True
 
                     if data['is_header']:
                         paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.CENTER
+                        pf.keep_with_next = True
                         # 设置表头背景色为浅蓝色 - 只对第一行设置
                         if data['row'] == 0:
                             shd = OxmlElement('w:shd')
@@ -698,8 +683,8 @@ def set_page_header_from_page5(out_path, soup):
         section.bottom_margin = Cm(3)  # 下边距 3cm
         section.left_margin = Cm(2.8)  # 左边距 2.8cm
         section.right_margin = Cm(2.6)  # 右边距 2.6cm
-    first_section = sections[0]  # 前4页
-    second_section = sections[-1]  # 第5页及之后
+    first_section = sections[0]
+    second_section = sections[-1]
 
     # 4. 断开第一节的页眉页脚链接（前4页无页眉页脚）
     first_header = first_section.header
@@ -873,30 +858,209 @@ def set_font_style(run, level=None):
     run.font.color.rgb = RGBColor(0, 0, 0)  # 纯黑色
 
 
+def word_to_pdf(input_path, output_path):
+    """
+    将Word文档转换为PDF
+    :param input_path: Word文件路径
+    :param output_path: PDF输出路径
+    """
+    try:
+        pf = platform.system()
+        if "Windows" in pf:
+            convert(input_path, output_path)
+        elif "Linux" in pf:
+            try:
+                output_path = os.path.dirname(output_path)
+                cmd = [
+                    'libreoffice',
+                    '--headless',
+                    '--convert-to', 'pdf:writer_pdf_Export',
+                    '--outdir', output_path,
+                    input_path
+                ]
+
+                subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            except subprocess.CalledProcessError as e:
+                raise RuntimeError(f"unoconv转换失败: {str(e)}")
+
+    except Exception as e:
+        print(f"Word转PDF失败: {e}")
+        raise
+
+
+def extract_headings_from_docx(docx_path):
+    """
+    从Word文档中提取一二级标题，先删除目录内容
+    :param docx_path: Word文件路径
+    :return: 标题列表，每个标题是(级别, 文本)的元组
+    """
+    try:
+        doc = Document(docx_path)
+        headings = []
+        paragraphs = doc.paragraphs
+        # 提取一二级标题
+        for paragraph in paragraphs:
+            if paragraph.style.name.startswith('Heading'):
+                level = int(paragraph.style.name.split()[-1])
+                if level <= 2:  # 只提取一级和二级标题
+                    headings.append((level, paragraph.text))
+        return headings
+    except PackageNotFoundError:
+        print("无法打开Word文档，请检查路径是否正确")
+        raise
+    except Exception as e:
+        print(f"提取标题失败: {e}")
+        raise
+
+
+def find_page_numbers(pdf_path, headings):
+    """
+    在PDF中查找标题对应的页码
+    :param pdf_path: PDF文件路径
+    :param headings: 标题列表
+    :return: 带页码的标题列表，每个元素是(级别, 文本, 页码)的元组
+    """
+    try:
+        doc = fitz.open(pdf_path)
+        headings_with_pages = []
+
+        for level, text in headings:
+            found = False
+            for page_num in range(len(doc)):
+                page = doc.load_page(page_num)
+                if text in page.get_text():
+                    headings_with_pages.append((level, text, page_num + 1))  # 页码从1开始
+                    found = True
+                    break
+
+            if not found:
+                headings_with_pages.append((level, text, -1))  # 未找到标记为-1
+
+        doc.close()
+        return headings_with_pages
+    except Exception as e:
+        print(f"查找页码失败: {e}")
+        raise
+
+
+def save_headings_to_file(headings_with_pages, output_file):
+    """
+    将标题和页码保存到文件
+    :param headings_with_pages: 带页码的标题列表
+    :param output_file: 输出文件路径
+    """
+    try:
+        with open(output_file, 'w', encoding='utf-8') as f:
+            for level, text, page in headings_with_pages:
+                indent = '\t' * (level - 1)
+                f.write(f"{indent}{text} (第{page}页)\n")
+        print(f"标题和页码已保存到: {output_file}")
+    except Exception as e:
+        print(f"保存文件失败: {e}")
+        raise
+
+
+def insert_paragraph_after(paragraph, text=None, style=None):
+    new_p = OxmlElement("w:p")
+    paragraph._element.addnext(new_p)
+    new_para = Paragraph(new_p, paragraph._parent)
+    if text:
+        new_para.add_run(text)
+    if style is not None:
+        new_para.style = style
+    return new_para
+
+
+def insert_headings_to_docx(docx_path, headings_with_pages):
+    """
+    将标题和页码插入到Word文档目录段落下方，并在后面加分页符
+    :param docx_path: Word文件路径
+    :param headings_with_pages: [(level, text, page), ...]
+    """
+    doc = Document(docx_path)
+    # 找到"目录"段落
+    len_headings = len(headings_with_pages)
+    offset = len_headings / 23
+    offset = int(str(offset).split(".")[0]) + 1
+    insert_idx = None
+    for i, p in enumerate(doc.paragraphs):
+        if '目录' in p.text or "目  录" in p.text:
+            insert_idx = i
+            break
+    if insert_idx is None:
+        print('未找到"目录"段落，未插入目录内容')
+        return
+    current_para = doc.paragraphs[insert_idx]
+    for level, text, page in headings_with_pages:
+        para = insert_paragraph_after(current_para)
+        # 设置右对齐制表位，带虚线
+        tab_stops = para.paragraph_format.tab_stops
+        tab_stops.add_tab_stop(Inches(6.0), alignment=WD_TAB_ALIGNMENT.RIGHT, leader=WD_TAB_LEADER.DOTS)
+        # 设置行间距为28磅
+        para.paragraph_format.line_spacing_rule = WD_LINE_SPACING.EXACTLY
+        para.paragraph_format.line_spacing = Pt(28)
+
+        # 设置样式
+        indent = ''
+        if level == 2:
+            indent = '　　'  # 两个全角空格
+        run = para.add_run(indent + text + '\t' + str(page + offset))
+        run.font.name = "宋体"
+        run._element.rPr.rFonts.set(qn("w:eastAsia"), "宋体")
+        if level == 1:
+            run.font.size = Pt(14)
+            run.bold = True
+        elif level == 2:
+            run.font.size = Pt(13)
+            run.bold = False
+
+        current_para = para
+    current_para.add_run().add_break(WD_BREAK.PAGE)
+    doc.save(docx_path)
+
+
+def main(docx_path, output_dir=None):
+    """
+    主函数
+    :param docx_path: Word文件路径
+    :param output_dir: 输出目录(可选)
+    """
+    try:
+        # 设置输出目录
+        if output_dir is None:
+            output_dir = os.path.dirname(docx_path)
+
+        # 生成输出文件路径
+        base_name = os.path.splitext(os.path.basename(docx_path))[0]
+        pdf_path = os.path.join(output_dir, f"{base_name}.pdf")
+        # headings_file = os.path.join(output_dir, f"{base_name}_headings.txt")
+
+        # 执行转换和处理
+        print("正在将Word转换为PDF...")
+        word_to_pdf(docx_path, pdf_path)
+        print("正在提取标题...")
+        headings = extract_headings_from_docx(docx_path)
+
+        print("正在查找标题对应的页码...")
+        headings_with_pages = find_page_numbers(pdf_path, headings)
+
+        # print("正在保存结果...")
+        # save_headings_to_file(headings_with_pages, headings_file)
+
+        print("正在插入目录内容到Word...")
+        insert_headings_to_docx(docx_path, headings_with_pages)
+
+        print("处理完成!")
+        # 删除生成的PDF文件
+        # if os.path.exists(pdf_path):
+        #    os.remove(pdf_path)
+        #    print(f"已删除PDF文件: {pdf_path}")
+
+    except Exception as e:
+        print(f"处理过程中出错: {e}")
+
+
 if __name__ == "__main__":
-    # data = {
-    #       "防护网展放示意图": "<img src=\"/data/draw/out18_ed38c467-7b82-4a26-8b70-fe7f61c3b336.png\" />",
-    #       "跨越高速公路封网俯视示意图": "<img src=\"/data/draw/out8_64a6574d-3fe8-4aa8-9c83-eed02a2f2e8e.png\" />",
-    #       "跨越封网侧面示意图": "<img src=\"/data/draw/out1_935cb83a-9982-4f0d-8f21-fe3414aa4487.png\" />",
-    #       "交叉跨越俯视示意图": "<img src=\"/data/draw/out3_e7d28590-a02c-436a-a9a6-ab1e8b3f77d6.png\" />",
-    #       "跨越架正面示意图_大号侧": "<img src=\"/data/draw/out10_10d2ae5a-ab35-4fa5-89d4-3f41af6f3f2e.png\" />",
-    #       "跨越架拉线及地锚设置示意图": "<img src=\"/data/draw/out11_3230eac5-b4ea-4cff-974a-988284fdf90d.png\" />",
-    #       "跨越架正面示意图_小号侧": "<img src=\"/data/draw/out10_f9b0e19d-0b14-4557-b939-9a8d0ef1bc23.png\" />",
-    #       "跨越高速公路侧面示意图": "<img src=\"/data/draw/out9_358f70ac-6f5c-4616-bfc4-7505b293939c.png\" />"
-    #   }
-    # docx_name_prefix = '跨高速617'
-    # html_path = Path('static/test1/', f'{docx_name_prefix}.html').resolve()
-    # images_dir = Path('static/test1/images').resolve()
-    # img_dir = "http://120.26.193.92:90/data/draw/"
-    # img_dict = {"static":images_dir,"draw":img_dir}
-    # docx_path = Path(f'static/test1/', f'{docx_name_prefix}_{str(uuid.uuid4())}.docx').resolve()
-    # # 打开并读取HTML文件
-    # with open(html_path, 'r', encoding='utf-8') as file:
-    #     content = file.read()
-    #     for key, val in data.items():
-    #             content = content.replace('${%s}' % key, val)
-    # print(images_dir, img_dir)
-    # html_to_word(docx_path, content, img_dict)
     data = {
         "防护网展放示意图": "<img src=\"/data/draw/out18_ed38c467-7b82-4a26-8b70-fe7f61c3b336.png\" />",
         "跨越高速公路封网俯视示意图": "<img src=\"/data/draw/out8_64a6574d-3fe8-4aa8-9c83-eed02a2f2e8e.png\" />",
@@ -907,22 +1071,18 @@ if __name__ == "__main__":
         "跨越架正面示意图_小号侧": "<img src=\"/data/draw/out10_f9b0e19d-0b14-4557-b939-9a8d0ef1bc23.png\" />",
         "跨越高速公路侧面示意图": "<img src=\"/data/draw/out9_358f70ac-6f5c-4616-bfc4-7505b293939c.png\" />"
     }
-    docx_name_prefix = '跨输电线625'
-    # html_path = os.path.normpath(os.path.join(os.path.dirname(__file__), '../static/test1/带电跨越110kV牌林线专项施工方案.html'))
-    html_path = os.path.normpath(
-        os.path.join(os.path.dirname(__file__), '../static/test1/', f'{docx_name_prefix}.html'))
-    # html_path = os.path.normpath(os.path.join(os.path.dirname(__file__), '../static/test1/朱中铁路专项施工方案.html'))
-    images_dir = os.path.normpath(os.path.join(os.path.dirname(__file__), '../static/test1/images'))
+    docx_name_prefix = '跨输电线630'
+    html_path = Path('static/test1/', f'{docx_name_prefix}.html').resolve()
+    images_dir = Path('static/test1/images').resolve()
     img_dir = "http://120.26.193.92:90/data/draw/"
     img_dict = {"static": images_dir, "draw": img_dir}
-    # img_dict = {"static":images_dir}
-    docx_path = os.path.normpath(
-        os.path.join(os.path.dirname(__file__), f'../static/test1/', f'{docx_name_prefix}_{str(uuid.uuid4())}.docx'))
-    # docx_path = os.path.normpath(os.path.join(os.path.dirname(__file__), f'../static/test1/朱中铁路专项施工方案_{str(uuid.uuid4())}.docx'))
+    docx_path = Path(f'static/test1/', f'{docx_name_prefix}_{str(uuid.uuid4())}.docx').resolve()
     # 打开并读取HTML文件
     with open(html_path, 'r', encoding='utf-8') as file:
         content = file.read()
         for key, val in data.items():
             content = content.replace('${%s}' % key, val)
-    # print(images_dir, img_dir)
+    print(images_dir, img_dir)
     html_to_word(docx_path, content, img_dict)
+    output_directory = None  # 设置为None则使用Word文件所在目录
+    main(docx_path, output_directory)
