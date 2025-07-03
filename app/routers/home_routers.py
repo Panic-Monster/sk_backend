@@ -904,23 +904,23 @@ def proxy_request(subpath):
                                     # 解析 data: 行，提取 content 字段
                                     lines = chunk.strip().splitlines()
                                     for line in lines:
-                                        if line.startswith("data:"):
-                                            index = line.find('{')
-                                            if index < 0:
-                                                continue
-                                            data_str = line[index:]
-                                            if data_str:
-                                                try:
-                                                    data = json.loads(data_str)
-                                                    content = None
-                                                    if current_app.config.get('LMP_CLOUD_IAS_RESPONSE_TYPE'):
-                                                        content = data['answer']
-                                                    else:
-                                                        content = data['choices'][0]['delta']['content']
-                                                    if content:
-                                                        contents.append(content)
-                                                except json.JSONDecodeError:
-                                                    pass  # 忽略非 JSON 内容
+                                        # if line.startswith("data:"):
+                                        index = line.find('{')
+                                        if index < 0:
+                                            continue
+                                        data_str = line[index:]
+                                        if data_str:
+                                            try:
+                                                data = json.loads(data_str)
+                                                content = None
+                                                if current_app.config.get('LMP_CLOUD_IAS_RESPONSE_TYPE'):
+                                                    content = data['answer']
+                                                else:
+                                                    content = data['choices'][0]['delta']['content']
+                                                if content:
+                                                    contents.append(content)
+                                            except json.JSONDecodeError:
+                                                pass  # 忽略非 JSON 内容
                             
                             # 流式传输完成后，保存消息
                             full_content = "".join(contents)
