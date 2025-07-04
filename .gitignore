@@ -3,3 +3,4 @@
 __pycache__/
 /app/static/*
 !/app/static/
+configs/*.xlsx
