@@ -422,8 +422,32 @@ def read_files_v7(files, progress_callback=None, clip_content=True):
                     index += 1
                     progress_callback(math.floor(index/len(files) * 100))
     print(fmted_files)
-    param_file = next((a for a in fmted_files if '参数' in a[0] and a[0].rsplit('.', 1)[1].lower() == 'xlsx'), None)
-    other_files = tuple(a for a in fmted_files if '参数' not in a[0] or a[0].rsplit('.', 1)[1].lower() != 'xlsx')
+
+    def is_param_file(file):
+        try:
+            wb = load_workbook(filename=file[1], read_only=True)
+            sheet = wb.active
+            first_cell = sheet.cell(row=1, column=1).value
+            if first_cell is None:
+                print("参数文件识别","false")
+                return False
+            print("参数文件识别",str(first_cell).strip().replace(" ", "") in ['参数名称'])
+            return str(first_cell).strip().replace(" ", "") in ['参数名称']
+        except Exception as e:
+            print("检测是否是参数文件时出错：", e)
+            return False
+    # 分离参数文件和其他文件
+    param_file = None
+    other_files = []
+
+    for file in fmted_files:
+        filename = file[0]
+        ext = filename.rsplit('.', 1)[-1].lower()
+        if ext == 'xlsx':
+            if is_param_file(file):
+                param_file = file
+                continue
+        other_files.append(file)
 
     file_infos = read_fmted_file(other_files)
     if clip_content:
