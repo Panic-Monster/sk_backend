@@ -8,13 +8,14 @@ from pathlib import Path
 import re
 from collections import Counter
 from datetime import datetime
-from docx import Document
 from openpyxl import load_workbook
 import requests
 import json
 
 from app.utils import workflow_clip_contents
 from urllib.parse import unquote, urlparse
+
+from app.utils.docx2htmlUtil import docx2html
 
 logger = logging.getLogger(__name__)
 
@@ -165,11 +166,8 @@ def read_fmted_file(fmted_files):
                 content = '\n'.join(['\t'.join([str(cell.value) for cell in row]) for row in ws.iter_rows()])
                 results.append({"filename": filename, "sheet": sheet, "content": content})
         elif filename.endswith('.docx'):
-            doc = Document(file_bytes)
-            full_text = []
-            for para in doc.paragraphs:
-                full_text.append(para.text)
-            results.append({"filename": filename, "content": '\n'.join(full_text)})
+            content = docx2html(file_bytes, filename=filename)
+            results.append({"filename": filename, "content": content})
         elif filename.endswith('.md') or filename.endswith('.html'):
             content = file_bytes.getvalue().decode('utf-8')
             results.append({"filename": filename, "content": content})
