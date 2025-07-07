@@ -653,6 +653,8 @@ def html_to_word(out_path, file_content, img_dict):
     print(f"Word文档已保存为: {out_path}")
 
     set_page_header_from_page5(out_path, soup)
+    output_directory = None  # 设置为None则使用Word文件所在目录
+    main(docx_path, output_directory)
 
 
 def set_page_header_from_page5(out_path, soup):
