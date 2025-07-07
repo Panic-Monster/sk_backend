@@ -2,9 +2,9 @@ mkdir -p /home/nsc/sk_backend/configs
 mkdir -p /home/nsc/sk_backend/static
 将 configs.zip 和 static.zip 移动到对应文件夹下解压
 
-测试环境启动：docker run -it --name sk_backend -p 5000:5000 -v /home/nsc/sk_backend/static:/app/static -v /home/nsc/sk_backend/configs:/app/configs -e FLASK_DEBUG=test sk_backend
-正式环境启动：docker run -it --name sk_backend -p 5000:5000 -v /home/nsc/sk_backend/static:/app/static -v /home/nsc/sk_backend/configs:/app/configs -e FLASK_DEBUG=test sk_backend
-小马本地启动：docker run -it --name sk_backend -p 5000:5000 -v /var/docker/python_flask_ai/static:/app/static -v /var/docker/python_flask_ai/configs:/app/configs -e FLASK_DEBUG=dev sk_backend
+测试环境启动：docker run -it --name sk_backend -p 5000:5000 -v /home/nsc/sk_backend/static:/app/app/static -v /home/nsc/sk_backend/configs:/app/configs -e FLASK_DEBUG=test sk_backend
+正式环境启动：docker run -it --name sk_backend -p 5000:5000 -v /home/nsc/sk_backend/static:/app/app/static -v /home/nsc/sk_backend/configs:/app/configs -e FLASK_DEBUG=test sk_backend
+小马本地启动：docker run -it --name sk_backend -p 5000:5000 -v C:/Users/Administrator/Desktop/sk_backend/app/static:/app/app/static -v C:/Users/Administrator/Desktop/sk_backend/configs:/app/configs -e FLASK_DEBUG=dev sk_backend
 
 重启：
 docker restart sk_backend

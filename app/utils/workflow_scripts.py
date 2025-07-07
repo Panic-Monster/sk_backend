@@ -1,13 +1,14 @@
 # 字符串提取json
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from io import BytesIO
-import logging
 import math
+from multiprocessing import Pool
 import os
 from pathlib import Path
 import re
 from collections import Counter
 from datetime import datetime
+import time
 from openpyxl import load_workbook
 import requests
 import json
@@ -16,8 +17,6 @@ from app.utils import workflow_clip_contents
 from urllib.parse import unquote, urlparse
 
 from app.utils.docx2htmlUtil import docx2html
-
-logger = logging.getLogger(__name__)
 
 # FILE_HOST_PORT = '25.215.212.73:9000'
 # FILE_HOST_PORT = 'localhost:5000'
@@ -44,8 +43,8 @@ def strs2dict(*arg1: tuple[str] | None) -> dict[str, list[str | int | float]]:
                     try:
                         v = v if s == '"' else float(v) if '.' in v else int(v)
                     except Exception as e:
-                        logger.info(e)
-                        logger.info('[strs2dict] item =', item)
+                        print(e)
+                        print('[strs2dict] item =', item)
                     if isinstance(result.get(k), list):
                         result[k].append(v)
                     else:
@@ -68,7 +67,7 @@ def dect_merge_loop(result, key, value):
         for k, v in value.items():
             dect_merge_loop(result, k, v)
     else:
-        logger.info('[dect_merge_loop] error. 未知的参数类型 =', type(value), value)
+        print('[dect_merge_loop] error. 未知的参数类型 =', type(value), value)
 
 
 # 参数合并逻辑
@@ -99,7 +98,7 @@ def intention_str2dict(arg1: str):
         return {}
     result = {a[0]: a[1] for a in all}
     sorted_dict = {k: result[k] for k in sorted(result)}
-    # logger.info(result)
+    # print(result)
     return sorted_dict
 
 
@@ -151,30 +150,36 @@ def extract_voltage_level(text):
         return voltage
     return None
 
+def read_fmted_file(fmted_file):
+    filename, file_bytes = fmted_file
+    print(f'[read_fmted_file] = {filename} file_bytes file_bytes')
+    content = ''
+    t = time.time()
+    if not file_bytes:
+        content = ''
+    elif filename.endswith('.xlsx'):
+        wb = load_workbook(file_bytes, data_only=True)
+        content = ''
+        for sheet in wb.sheetnames:
+            ws = wb[sheet]
+            content += '\n'.join(['\t'.join([str(cell.value) for cell in row]) for row in ws.iter_rows()])
+    elif filename.endswith('.docx'):
+        content = docx2html(file_bytes, filename=filename)
+    elif filename.endswith('.md') or filename.endswith('.html'):
+        content = file_bytes.getvalue().decode('utf-8')
+    else:
+        print(f'[read_fmted_file] = {filename} 不支持的文件类型')
+    print(f'[read_fmted_file] = {filename} 。耗时：{time.time() - t} 秒')
+    return {"filename": filename, "content": content }
+    
 
-def read_fmted_file(fmted_files):
+def read_fmted_files(fmted_files):
     results = []
-    for fmted_file in fmted_files:
-        filename, file_bytes = fmted_file
-        logger.info(f'[read_fmted_file] = {filename} {file_bytes}')
-        if not file_bytes:
-            continue
-        if filename.endswith('.xlsx'):
-            wb = load_workbook(file_bytes, data_only=True)
-            for sheet in wb.sheetnames:
-                ws = wb[sheet]
-                content = '\n'.join(['\t'.join([str(cell.value) for cell in row]) for row in ws.iter_rows()])
-                results.append({"filename": filename, "sheet": sheet, "content": content})
-        elif filename.endswith('.docx'):
-            content = docx2html(file_bytes, filename=filename)
-            results.append({"filename": filename, "content": content})
-        elif filename.endswith('.md') or filename.endswith('.html'):
-            content = file_bytes.getvalue().decode('utf-8')
-            results.append({"filename": filename, "content": content})
-        else:
-            results.append({"filename": filename, "error": "File type not allowed"})
+    t = time.time()
+    with Pool(processes=20) as pool:
+        results = pool.map(read_fmted_file, fmted_files)
+    print(f'[read_fmted_files] 耗时 {time.time() - t} 秒')
     return results
-
 
 def read_fmted_params_file(fmted_file):
     if not fmted_file:
@@ -195,52 +200,50 @@ def read_fmted_params_file(fmted_file):
     print(result)
     return result
 
-
 def get_file_bytes(source):
+    t = time.time()
+    filename = None
+    file_bytes = None
+    print(f'[get_file_bytes] source = {source}')
     if hasattr(source, 'read'):  # 已经是文件对象
         if isinstance(source, BytesIO):
             return source
         file_bytes = BytesIO(source.read())
         source.seek(0)  # 重置文件指针
-        return file_bytes
+        filename = source.filename
     elif isinstance(source, dict) and isinstance(source.get('url'), str):
         url = source.get('url')
         # if url and not url.startswith('http'):
         #     url = 'http:' + url
         # 命名组：解决转义符号和数字相连变字符的问题
         # url = re.sub('(?P<protocol>https?://|ftp://)[^/]+', r'\g<protocol>%s' % FILE_HOST_PORT, url)
-        # print(f'[get_file_bytes] url = {url}')
 
         if "http" not in url:
             url = "http:" + url
             url = re.sub(r"(public)//+", r"\1/", url)
-        print(f'[get_file_bytes] url = {url}')
         filename, file_bytes = fetch_large_file_to_bytesio(url)
         if isinstance(source.get('name'), str) and os.path.splitext(source.get('name'))[1]:
             filename = source.get('name')
-        print(f'[get_file_bytes] = {filename} {file_bytes}')
-        return filename, file_bytes
     elif isinstance(source, (str, Path)):
         if str(source).startswith(('http://', 'https://')):  # 是URL
             # url = re.sub(r'(https?://|ftp://)[^/]+', rf'\1{FILE_HOST_PORT}', url)
             # 命名组：解决转义符号和数字相连变字符的问题
             # source = re.sub('(?P<protocol>https?://|ftp://)[^/]+', r'\g<protocol>%s' % FILE_HOST_PORT, source)
-            print(f'[get_file_bytes] url = {source}')
             filename, file_bytes = fetch_large_file_to_bytesio(source)
-            print(f'[get_file_bytes] = {filename} {file_bytes}')
             # response = requests.get(str(source), timeout=10)
             # response.raise_for_status()
             # return BytesIO(response.content)
-            return filename, file_bytes
         else:
             # 是本地文件路径
             with open(source, 'rb') as f:
-                return BytesIO(f.read())
+                filename = f.name
+                file_bytes = BytesIO(f.read())
     else:
         # 将文件流读入内存
         file_bytes = BytesIO(source.read())
-        logger.info(f'[get_file_bytes] = {source.filename} {file_bytes}')
-        return source.filename, file_bytes
+        filename = source.filename
+    print(f'[get_file_bytes] = {filename} {file_bytes}。source = {source}。耗时：{time.time() - t} 秒')
+    return filename, file_bytes
 
 
 def get_filename_from_cd(content_disposition):
@@ -290,7 +293,7 @@ def fetch_large_file_to_bytesio(url, chunk_size=8192):
         # 解码 URL 编码的文件名（如果有）
         filename = unquote(filename)
 
-        logger.info(f"Detected filename: {filename}")
+        print(f"Detected filename: {filename}")
 
         byte_stream = BytesIO()
 
@@ -302,7 +305,7 @@ def fetch_large_file_to_bytesio(url, chunk_size=8192):
         byte_stream.seek(0)
         return filename, byte_stream
     except Exception as e:
-        logger.info(f"[fetch_large_file_to_bytesio] Error fetching file: {e}")
+        print(f"[fetch_large_file_to_bytesio] Error fetching file: {e}")
         return None, None
 
 
@@ -317,10 +320,11 @@ def get_request_data(request, clip_content=True):
         raise Exception('No files part in the request')
     files = req_json.get('files')
 
-    logger.info('[get_request_data] files = %s' % json.dumps(files, ensure_ascii=False, indent=4))
+    print('[get_request_data] files = %s' % json.dumps(files, ensure_ascii=False, indent=4))
     fmted_files = []
     # 并行处理远程文件
     if files:
+        t = time.time()
         with ThreadPoolExecutor(max_workers=20) as executor:
             future_to_url = {executor.submit(get_file_bytes, url): url for url in files}
             for future in as_completed(future_to_url):
@@ -334,7 +338,7 @@ def get_request_data(request, clip_content=True):
                     print(f"获取 {url} 失败: {str(e)}")
                     # 可以选择添加一个空的BytesIO或者跳过
                     # fmted_files.append(BytesIO())  # 或者直接跳过
-    print(fmted_files)
+        print(f'[get_request_data] 耗时 {time.time() - t} 秒')
 
     def is_param_file(file):
         try:
@@ -362,7 +366,7 @@ def get_request_data(request, clip_content=True):
                 continue
         other_files.append(file)
 
-    file_infos = read_fmted_file(other_files)
+    file_infos = read_fmted_files(other_files)
     if clip_content:
         file_contents_res = workflow_clip_contents.main([a.get('content') for a in file_infos])
         file_contents = file_contents_res.get('result')
@@ -388,7 +392,7 @@ def get_request_data_v7(request):
     if 'files' not in req_json:
         raise Exception('No files part in the request')
     files = req_json.get('files')
-    logger.info('[get_request_data] files = %s' % json.dumps(files, ensure_ascii=False, indent=4))
+    print('[get_request_data] files = %s' % json.dumps(files, ensure_ascii=False, indent=4))
     
     intention_data = extract_intention_data(intention_data)
     scheme_type = intention_data.get('方案类型')
@@ -403,6 +407,7 @@ def read_files_v7(files, progress_callback=None, clip_content=True):
     index = 0
     # 并行处理远程文件
     if files:
+        t = time.time()
         with ThreadPoolExecutor(max_workers=20) as executor:
             future_to_url = {executor.submit(get_file_bytes, url): url for url in files}
             for future in as_completed(future_to_url):
@@ -419,7 +424,7 @@ def read_files_v7(files, progress_callback=None, clip_content=True):
                 if progress_callback:
                     index += 1
                     progress_callback(math.floor(index/len(files) * 100))
-    print(fmted_files)
+        print(f'[read_files_v7] 耗时 {time.time() - t} 秒')
 
     def is_param_file(file):
         try:
@@ -447,7 +452,7 @@ def read_files_v7(files, progress_callback=None, clip_content=True):
                 continue
         other_files.append(file)
 
-    file_infos = read_fmted_file(other_files)
+    file_infos = read_fmted_files(other_files)
     if clip_content:
         file_contents_res = workflow_clip_contents.main([a.get('content') for a in file_infos])
         file_contents = file_contents_res.get('result')

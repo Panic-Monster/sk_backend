@@ -1072,8 +1072,8 @@ if __name__ == "__main__":
         "跨越高速公路侧面示意图": "<img src=\"/data/draw/out9_358f70ac-6f5c-4616-bfc4-7505b293939c.png\" />"
     }
     docx_name_prefix = '跨输电线630'
-    html_path = Path('static/test1/', f'{docx_name_prefix}.html').resolve()
-    images_dir = Path('static/test1/images').resolve()
+    html_path = Path('app/static/test1/', f'{docx_name_prefix}.html').resolve()
+    images_dir = Path('app/static/test1/images').resolve()
     img_dir = "http://120.26.193.92:90/data/draw/"
     img_dict = {"static": images_dir, "draw": img_dir}
     docx_path = Path(f'static/test1/', f'{docx_name_prefix}_{str(uuid.uuid4())}.docx').resolve()
