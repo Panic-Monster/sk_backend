@@ -14,7 +14,7 @@ import requests
 from app.extensions.process_pool_extension import process_request_model
 from app.services.message_service import MessageService
 from app.services.user_service import UserService
-from app.utils.baseUtil import bimports, bpath
+from app.utils.baseUtil import bimports, bpath, gfloat
 from app.utils.docx2html import word_to_html
 from app.utils.exceptions import handle_error
 import logging
@@ -22,11 +22,12 @@ import logging
 from app.utils.html2docx import html_to_word
 from app.utils.jsonUtil import CustomJSONEncoder
 from app.utils.requestProxy import request_proxy
-from app.utils.sankuaUtil import count_set, yitu_worker, TIQU_MIN_PROCESS, TIQU_MAX_PROCESS
+from app.utils.requestUtil import request_model
+from app.utils.sankuaUtil import count_set, tiqu_prompt, yitu_worker, TIQU_MIN_PROCESS, TIQU_MAX_PROCESS
 from app.utils.tplUtil import content2tpl_data, get_tpl_config, tpl_jisuan, tpl_tiqu, tpl_tuili, tpl_tuili_prompts, \
     tpl_tuili_v7, tpl_tiqu_v7, TUILI_MIN_PROGRESS
 from app.utils.uploadUtil import upload_json2xlsx, upload_markdown
-from app.utils.workflow_scripts import dict_merge, extract_intention_data, get_request_data, get_request_data_v7, read_files_v7, strs2dict
+from app.utils.workflow_scripts import dict_merge, extract_intention_data, get_request_data, get_request_data_v7, read_files_v7, read_fmted_file, strs2dict
 from configs.index import get_sankua_config
 import concurrent.futures
 from flask import current_app
@@ -1020,3 +1021,77 @@ def test_bigmodel():
         print('full_content = %s' % "".join(full_content))
     return Response(generate(), mimetype="text/event-stream")
 
+# 将提示词完整打印出来
+# 传入提示词，调用大模型惊醒提取测试
+@bp.route('/test/tiqu_prompt', methods=['POST'])
+def test_get_prompt():
+    intention_data = request.form.get('intention_data')  # 假设有一个名为 textField 的文本字段
+    if not isinstance(intention_data, str):
+        raise Exception('intention_data 必须是字符串')
+    file = request.files.get('file')
+    # 获取文件内容为 BytesIO 对象
+    file_bytesio = BytesIO(file.read())
+    # 重置文件指针位置（因为 read() 会移动指针到末尾）
+    file_bytesio.seek(0)
+    file_read_res = read_fmted_file((file.filename, file_bytesio))
+    content = file_read_res.get('content')
+    
+    intention_data = extract_intention_data(intention_data)
+    scheme_type = intention_data.get('方案类型')
+    config_filename = f'{scheme_type}.xlsx'
+    tpl_path = Path(f'app/static/{scheme_type}.html').resolve()
+    
+    with open(tpl_path, "r", encoding="utf-8") as f:
+        tpl_content = f.read()
+    key_map_origin_key, tpl_default_data = content2tpl_data(tpl_content)
+    sankua_config = get_sankua_config(config_filename, *key_map_origin_key.keys())
+    tiqu_config = {a.get('参数名称'): a.get('提取') for a in sankua_config if a.get('参数名称') and a.get('提取') }
+
+    user_content = tiqu_prompt(content, tiqu_config)
+    # user_content = user_content.replace('"', r"\"")
+    # return jsonify(user_content)
+    return user_content
+
+@bp.route('/test/text', methods=['POST'])
+def test_text():
+    # 获取原始二进制数据
+    raw_data = request.data
+    
+    # 获取解码后的文本（自动使用请求头中的编码）
+    # text_data = request.get_data(as_text=True)
+    
+    # 或者明确指定编码（如UTF-8）
+    text_data_utf8 = raw_data.decode('utf-8')
+    
+    return jsonify(text_data_utf8)
+
+@bp.route('/test/tiqu', methods=['POST'])
+def test_tiqu():
+    intention_data = request.args.get('intention_data')  # 假设有一个名为 textField 的文本字段
+    if not isinstance(intention_data, str):
+        raise Exception('intention_data 必须是字符串')
+    
+    intention_data = extract_intention_data(intention_data)
+    scheme_type = intention_data.get('方案类型')
+    # sleep(1200) 测试dify网关超时
+    if not scheme_type:
+        raise Exception('方案类型不能为空')
+    
+    model = request.args.get('model')
+    url = request.args.get('url')
+    authorization = request.args.get('authorization')
+    temperature = gfloat(request.args.get('temperature', 0))
+    user_content = request.data.decode('utf-8')
+    res_content = request_model(url=url, model=model, user_content=user_content, temperature=temperature, authorization=authorization)
+    res_dict = strs2dict(res_content)
+    
+    config_filename = f'{scheme_type}.xlsx'
+    tpl_path = Path(f'app/static/{scheme_type}.html').resolve()
+    with open(tpl_path, "r", encoding="utf-8") as f:
+        tpl_content = f.read()
+    key_map_origin_key, tpl_default_data = content2tpl_data(tpl_content)
+    sankua_config = get_sankua_config(config_filename, *key_map_origin_key.keys())
+    tiqu_config = {a.get('参数名称'): a.get('提取') for a in sankua_config if a.get('参数名称') and a.get('提取') }
+    tiqu_data = {k: v for k, v in res_dict.items() if k in tiqu_config}
+    loss_keys = {k: v for k, v in tiqu_config.items() if k not in res_dict}
+    return jsonify({ 'tiqu_data': tiqu_data, 'loss_keys': loss_keys })

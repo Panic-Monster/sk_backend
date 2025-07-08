@@ -10,8 +10,8 @@ from app.utils.redisManager import RedisManager
 from app.utils.workflow_scripts import strs2dict
 from configs import app_config
 
-def tiqu_prompt(content: str, tiqu_config: dict):
-    tiqu_config_str = json.dumps(tiqu_config, ensure_ascii=False)
+def tiqu_prompt(content: str, tiqu_config: dict, indent=0):
+    tiqu_config_str = json.dumps(tiqu_config, ensure_ascii=False, indent=indent)
     user_content = '''
     # 角色：你是一个电力设计文档关键信息提取专家。 
 

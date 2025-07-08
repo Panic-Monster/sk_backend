@@ -5,7 +5,7 @@ import requests
 
 
 def request_model(
-    url = None,
+    url:str = '',
     user_content = None,
     system_content = None,
     temperature= 0.7,
