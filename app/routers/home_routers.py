@@ -7,6 +7,7 @@ from io import BytesIO
 import json
 import os
 from pathlib import Path
+import re
 import time
 
 import fitz
@@ -1106,6 +1107,33 @@ def test_tiqu():
     loss_keys = {k: v for k, v in tiqu_config.items() if k not in res_dict}
     return jsonify({ 'tiqu_data': tiqu_data, 'loss_keys': loss_keys })
 
+@bp.route('/test/reg_find', methods=['POST'])
+def test_reg_find():
+    file = request.files.get('file')
+    param_reg = request.form.get('param_reg')
+    separator_reg = request.form.get('separator_reg')
+    file_bytesio = BytesIO(file.read())
+    file_bytesio.seek(0)
+    file_read_res = read_fmted_file((file.filename, file_bytesio))
+    
+    content = file_read_res.get('content')
+    if not separator_reg:
+        return content
+    
+    lines = re.split(separator_reg, content)
+    if not param_reg:
+        return jsonify(lines)
+    
+    res = []
+    for a in lines:
+        all = re.findall(param_reg, a)
+        if all:
+            res.append({
+                "findall": all,
+                "line": a,
+            })
+    return jsonify(res)
+    
 @bp.route('/tongyi/parse-word', methods=['POST'])
 def parse_word():
     files = request.json.get('files')
