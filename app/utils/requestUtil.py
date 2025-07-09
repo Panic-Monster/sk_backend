@@ -14,6 +14,9 @@ def request_model(
     authorization = None,
     response_type = 0,
     request_timeout = 300,
+    stream = None,
+    top_p = None,
+    presence_penalty = None,
     **kargs
 ):
     messages = []
@@ -32,6 +35,12 @@ def request_model(
     }
     if model:
         payload['model'] = model
+    if stream:
+        payload['stream'] = stream
+    if top_p:
+        payload['top_p'] = top_p
+    if presence_penalty:
+        payload['presence_penalty'] = presence_penalty
     headers = {
         'Content-Type': 'application/json;charset=utf-8',
         # 'Authorization': authorization

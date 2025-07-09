@@ -263,9 +263,9 @@ def calculate_mid_phase_selected_net_length(omega1, lambda_, l, x, H, d, Bk, Lb,
     B, = bfloats(B)
     # 计算中相绝缘网选定长度，公式: Lw = Bk/sinα + B/tanα + 2×Lb
     Lw = (Bk / math.sin(math.radians(alpha))) + (B / math.tan(math.radians(alpha))) + 2 * Lb
-    result = str(round(Lw, 2)) + " m"
-    print(f"中相绝缘网选定长度 = {result}") 
-    return result
+    # result = str(round(Lw, 2)) + " m"
+    print(f"中相绝缘网选定长度 = {round(Lw, 2)}")
+    return round(Lw, 2)
 
 
 # 边相绝缘网选定长度 = calculate_side_phase_selected_net_length(跨越架单根承索上导线自重力, 施工线路跨越档两端绝缘子串长度, 跨越档距, 跨越物至跨越线路邻近杆塔的水平距离, 跨越线路导线水平张力, 导线直径, 跨越物至跨越线路邻近杆塔的水平距离, 保护网长度, 交叉跨越角, 跨越架子导线根数)

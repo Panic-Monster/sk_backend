@@ -317,7 +317,7 @@ def html_to_word(out_path, file_content, img_dict):
             img_path = ""
             for key, value in img_dict.items():
                 if key in src_url:
-                    img_path = os.path.join(value, src_url.split("\\")[-1])
+                    img_path = os.path.join(value, src_url.split("/")[-1])
             print("图片地址：", img_path)
             if not img_path:
                 print(f"找不到图片: {img_path} 检查图片地址！")
@@ -654,7 +654,7 @@ def html_to_word(out_path, file_content, img_dict):
 
     set_page_header_from_page5(out_path, soup)
     output_directory = None  # 设置为None则使用Word文件所在目录
-    main(docx_path, output_directory)
+    main(out_path, output_directory)
 
 
 def set_page_header_from_page5(out_path, soup):
@@ -1074,8 +1074,8 @@ if __name__ == "__main__":
         "跨越高速公路侧面示意图": "<img src=\"/data/draw/out9_358f70ac-6f5c-4616-bfc4-7505b293939c.png\" />"
     }
     docx_name_prefix = '跨输电线630'
-    html_path = Path('app/static/test1/', f'{docx_name_prefix}.html').resolve()
-    images_dir = Path('app/static/test1/images').resolve()
+    html_path = Path('static/test1/', f'{docx_name_prefix}.html').resolve()
+    images_dir = Path('static/test1/images').resolve()
     img_dir = "http://120.26.193.92:90/data/draw/"
     img_dict = {"static": images_dir, "draw": img_dir}
     docx_path = Path(f'static/test1/', f'{docx_name_prefix}_{str(uuid.uuid4())}.docx').resolve()
