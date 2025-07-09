@@ -1,4 +1,7 @@
 import math
+import re
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from io import BytesIO
 import json
@@ -6,9 +9,12 @@ import os
 from pathlib import Path
 import re
 import time
+
+import fitz
 from PIL import Image
 from urllib.parse import urljoin
 import uuid
+
 from flask import Blueprint, Response, request, jsonify, current_app, stream_with_context
 import pandas as pd
 import requests
@@ -22,14 +28,18 @@ import logging
 
 from app.utils.html2docx import html_to_word
 from app.utils.jsonUtil import CustomJSONEncoder
+from app.utils.parseWordUtil import extract_text_from_docx, clean_text, convertWord, parse_word_file, \
+    AI_CHECK_SYSTEM_PROMPT
 from app.utils.requestProxy import request_proxy
 from app.utils.requestUtil import request_model
 from app.utils.sankuaUtil import count_set, tiqu_prompt, yitu_worker, TIQU_MIN_PROCESS, TIQU_MAX_PROCESS
 from app.utils.tplUtil import content2tpl_data, get_tpl_config, tpl_jisuan, tpl_tiqu, tpl_tuili, tpl_tuili_prompts, \
     tpl_tuili_v7, tpl_tiqu_v7, TUILI_MIN_PROGRESS
 from app.utils.uploadUtil import upload_json2xlsx, upload_markdown
-from app.utils.workflow_scripts import dict_merge, extract_intention_data, get_request_data, get_request_data_v7, read_files_v7, read_fmted_file, strs2dict
+from app.utils.workflow_scripts import dict_merge, extract_intention_data, get_request_data, get_request_data_v7, \
+    read_files_v7, strs2dict, get_file_bytes, save_file_to_static, read_fmted_file
 from configs.index import get_sankua_config
+from app.utils.verify import check_document_format_with_page
 import concurrent.futures
 from flask import current_app
 from threading import Lock
@@ -1036,12 +1046,12 @@ def test_get_prompt():
     file_bytesio.seek(0)
     file_read_res = read_fmted_file((file.filename, file_bytesio))
     content = file_read_res.get('content')
-    
+
     intention_data = extract_intention_data(intention_data)
     scheme_type = intention_data.get('方案类型')
     config_filename = f'{scheme_type}.xlsx'
     tpl_path = Path(f'app/static/{scheme_type}.html').resolve()
-    
+
     with open(tpl_path, "r", encoding="utf-8") as f:
         tpl_content = f.read()
     key_map_origin_key, tpl_default_data = content2tpl_data(tpl_content)
@@ -1057,13 +1067,13 @@ def test_get_prompt():
 def test_text():
     # 获取原始二进制数据
     raw_data = request.data
-    
+
     # 获取解码后的文本（自动使用请求头中的编码）
     # text_data = request.get_data(as_text=True)
-    
+
     # 或者明确指定编码（如UTF-8）
     text_data_utf8 = raw_data.decode('utf-8')
-    
+
     return jsonify(text_data_utf8)
 
 @bp.route('/test/tiqu', methods=['POST'])
@@ -1071,13 +1081,13 @@ def test_tiqu():
     intention_data = request.args.get('intention_data')  # 假设有一个名为 textField 的文本字段
     if not isinstance(intention_data, str):
         raise Exception('intention_data 必须是字符串')
-    
+
     intention_data = extract_intention_data(intention_data)
     scheme_type = intention_data.get('方案类型')
     # sleep(1200) 测试dify网关超时
     if not scheme_type:
         raise Exception('方案类型不能为空')
-    
+
     model = request.args.get('model')
     url = request.args.get('url')
     authorization = request.args.get('authorization')
@@ -1085,7 +1095,7 @@ def test_tiqu():
     user_content = request.data.decode('utf-8')
     res_content = request_model(url=url, model=model, user_content=user_content, temperature=temperature, authorization=authorization)
     res_dict = strs2dict(res_content)
-    
+
     config_filename = f'{scheme_type}.xlsx'
     tpl_path = Path(f'app/static/{scheme_type}.html').resolve()
     with open(tpl_path, "r", encoding="utf-8") as f:
@@ -1124,3 +1134,214 @@ def test_reg_find():
             })
     return jsonify(res)
     
+@bp.route('/tongyi/parse-word', methods=['POST'])
+def parse_word():
+    files = request.json.get('files')
+    parse_type = request.json.get('type')
+
+    if parse_type is None:
+        return jsonify({"error": "类型空"}), 400
+    if not files or not isinstance(files, list):
+        return jsonify({"error": "字段 'files' 必须为包含 URL/文件对象 的数组"}), 400
+
+    source = files[0]
+
+    try:
+        filename, file_bytes = get_file_bytes(source)
+        if not file_bytes:
+            return jsonify({"error": "无法获取文件内容"}), 400
+
+        if 'all' in parse_type:
+            content = extract_text_from_docx(file_bytes)
+            return jsonify({"result": content})
+
+        if 'page' in parse_type or 'line' in parse_type:
+            if not filename.endswith('.docx'):
+                return jsonify({"error": f"{filename} 不是有效的 .docx 文件"}), 400
+
+            with tempfile.TemporaryDirectory() as tmpdir:
+                docx_path = os.path.join(tmpdir, filename)
+                pdf_path = docx_path.replace(".docx", ".pdf")
+
+                with open(docx_path, 'wb') as f:
+                    f.write(file_bytes.read())
+                    file_bytes.seek(0)
+
+                # 转换 docx 为 pdf
+                convertWord(docx_path, pdf_path)
+
+                result_page = {}
+                result_line = []
+
+                with fitz.open(pdf_path) as doc:
+                    for i, page in enumerate(doc, start=1):
+                        lines = clean_text(page.get_text())
+
+                        if 'page' in parse_type:
+                            # 如果是第2页及以后，去掉首行（页眉）
+                            page_lines = lines[1:] if i >= 2 else lines
+                            result_page[f"page_{i}"] = {
+                                "content": "\n".join(page_lines)
+                            }
+
+                        if 'line' in parse_type:
+                            for j, line in enumerate(lines):
+                                # 第 1 页保留首行，其余页跳过首行
+                                if i == 1 and j == 0:
+                                    result_line.append(f"【第{i}页】{line}")
+                                else:
+                                    result_line.append(line)
+
+                if 'page' in parse_type:
+                    return jsonify(
+                       result_page
+                    )
+                else:
+                    return jsonify(
+                        result_line
+                    )
+
+        return jsonify({"error": "暂不支持的解析类型"}), 400
+
+    except Exception as e:
+        return jsonify({"filename": filename if 'filename' in locals() else 'unknown', "error": str(e)}), 500
+
+
+@bp.route('/tongyi/check/test', methods=['POST'])
+def tongyi_check_test():
+    req_json = request.get_json()
+    if req_json is None:
+        raise Exception("请求参数不能为空")
+    files = req_json.get("files", [])
+    intention_data = extract_intention_data(req_json.get("intention_data", ''))
+    scheme_type = intention_data.get('方案类型')
+    filePath = save_file_to_static(files[0])
+
+    text = parse_word_file(filePath, "page")
+    print("文档解析效果", text)
+
+    # 构建大模型请求数据
+    headers = {
+        "Authorization": "Bearer sk-8705f4338d454032a7b04beda4a9e7c5",
+        "Content-Type": "application/json"
+    }
+    agentRequestBody = {
+        "input": {"prompt": text},
+        "parameters": {},
+        "debug": {}
+    }
+    agentUrl = "https://dashscope.aliyuncs.com/api/v1/apps/ec81fe82eeb540bc8a452f592e36a212/completion"
+
+    # 异步并行两个耗时操作
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        future_format = executor.submit(check_document_format_with_page, filePath)
+        future_model = executor.submit(requests.post, agentUrl, headers=headers, data=json.dumps(agentRequestBody))
+
+        formatResultStr = future_format.result()
+        formatResult=json.loads(formatResultStr)
+        print("格式脚本检查效果", formatResult)
+
+        response = future_model.result()
+        response.raise_for_status()
+        response_json = response.json()
+        print("审查功能大模型返回", response_json)
+
+    # 用完之后删除文件
+    if os.path.exists(filePath):
+        os.remove(filePath)
+
+    try:
+        # 提取 JSON
+        raw_text = response_json.get("output", {}).get("text", "")
+        match = re.search(r'```json\n(.*?)\n```', raw_text, re.DOTALL)
+        if not match:
+            raise ValueError("未找到合法的 JSON 内容")
+        extracted_json_str = match.group(1)
+        page_data = json.loads(extracted_json_str)
+        print("模型审查返回数据", page_data)
+
+        # 合并
+        merged_result = {}
+        all_pages = set(formatResult.keys()).union(page_data.keys())
+        for page in all_pages:
+            merged_result[page] = formatResult.get(page, []) + page_data.get(page, [])
+        print("审查合并结果", merged_result)
+        return jsonify(merged_result)
+
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+@bp.route('/tongyi/check', methods=['POST'])
+def tongyi_check():
+    req_json = request.get_json()
+    if req_json is None:
+        raise Exception("请求参数不能为空")
+
+    files = req_json.get("files", [])
+    intention_data = extract_intention_data(req_json.get("intention_data", ''))
+    scheme_type = intention_data.get('方案类型')
+
+    file_path = save_file_to_static(files[0])
+    try:
+        # 先解析 word 文本
+        text = parse_word_file(file_path, "page")
+        print("文档解析效果", text)
+
+        # 准备大模型参数
+        big_model_url = current_app.config.get('LMP_CLOUD_IAS_SERVER') + current_app.config.get(
+            'LMP_CLOUD_IAS_MODEL_SUBPATH')
+        big_model_headers = {
+            'Content-Type': 'application/json;charset=utf-8',
+            'Authorization': current_app.config.get('LMP_CLOUD_IAS_AUTHORIZATION')
+        }
+        big_model_payload = {
+            "model": "SGGM-NLP-72B-1.3.4-R",
+            "messages": [
+                {"role": "system", "content": AI_CHECK_SYSTEM_PROMPT},
+                {"role": "user", "content": text}
+            ],
+            "stream": False,
+            "temperature": "0.1",
+            "top_p": "0.3",
+            "presence_penalty": "0"
+        }
+
+        # 使用 ThreadPoolExecutor 并发执行两个耗时操作
+        future_format = executor.submit(check_document_format_with_page, file_path)
+        future_model = executor.submit(requests.post, big_model_url, headers=big_model_headers,
+                                       data=json.dumps(big_model_payload))
+        # 等待执行结果
+        format_result_str = future_format.result()
+        response = future_model.result()
+        response.raise_for_status()
+        response_json = response.json()
+
+        print("格式脚本检查效果", format_result_str)
+        print("审查功能大模型返回", response_json)
+
+        format_result = json.loads(format_result_str)
+        raw_text = response_json.get("choices", [])[0].get("message", {}).get("content", "")
+
+        # 提取 JSON 内容
+        match = re.search(r'```json\n(.*?)\n```', raw_text, re.DOTALL)
+        if not match:
+            raise ValueError("未找到合法的 JSON 内容")
+
+        extracted_json_str = match.group(1)
+        page_data = json.loads(extracted_json_str)
+        print("模型审查格式化数据", page_data)
+
+        # 合并 formatResult 和 page_data
+        merged_result = {}
+        all_pages = set(format_result.keys()).union(set(page_data.keys()))
+        for page in all_pages:
+            merged_result[page] = format_result.get(page, []) + page_data.get(page, [])
+        print("审查合并结果", merged_result)
+
+        return jsonify(merged_result)
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+    finally:
+        if os.path.exists(file_path):
+            os.remove(file_path)
