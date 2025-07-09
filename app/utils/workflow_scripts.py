@@ -496,9 +496,9 @@ def save_file_to_static(url, source=None):
     with open(save_path, 'wb') as f:
         f.write(file_bytes.getbuffer())
 
-    print(f'[save_file_to_static] 文件已保存: {save_path}')
-    return save_path
-
+    rel_path = os.path.relpath(save_path, os.getcwd())
+    print(f'[save_file_to_static] 文件已保存: {rel_path}')
+    return rel_path
 
 
 
