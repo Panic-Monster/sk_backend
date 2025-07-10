@@ -21,6 +21,7 @@ import requests
 from app.extensions.process_pool_extension import process_request_model
 from app.services.message_service import MessageService
 from app.services.user_service import UserService
+from app.utils.banlanceUtil import balance_proxy_request
 from app.utils.baseUtil import bimports, bpath, gfloat
 from app.utils.docx2html import word_to_html
 from app.utils.exceptions import handle_error
@@ -30,7 +31,7 @@ from app.utils.html2docx import html_to_word
 from app.utils.jsonUtil import CustomJSONEncoder
 from app.utils.parseWordUtil import extract_text_from_docx, clean_text, convertWord, parse_word_file, \
     AI_CHECK_SYSTEM_PROMPT
-from app.utils.requestProxy import request_proxy
+from app.utils.requestProxy import proxy_request
 from app.utils.requestUtil import request_model
 from app.utils.sankuaUtil import count_set, tiqu_prompt, yitu_worker, TIQU_MIN_PROCESS, TIQU_MAX_PROCESS
 from app.utils.tplUtil import content2tpl_data, get_tpl_config, tpl_jisuan, tpl_tiqu, tpl_tuili, tpl_tuili_prompts, \
@@ -826,128 +827,54 @@ def test_upload():
 
 # 人工智能平台门户接口代理
 @bp.route('/lmp-cloud-ias-server/<path:subpath>', methods=['GET', 'POST', 'PUT', 'DELETE', 'PATCH'])
-def proxy_request(subpath):
-    # 1. 构建目标URL（保留原始查询参数）
-    query_string = request.query_string.decode('utf-8')
-    target_url = urljoin(current_app.config.get('LMP_CLOUD_IAS_SERVER'), subpath) + (f"?{query_string}" if query_string else "")
+def proxy_request1(subpath):
     content_type = request.headers.get('Content-Type')
+    on_url=lambda config: config.get('server')
+    user_id = request.cookies.get(current_app.config.get('LMP_CLOUD_IAS_SERVER_USER_ID_KEY'))
+    def on_parsed(data, files, json_data):
+        if current_app.config.get('LMP_CLOUD_IAS_RESPONSE_TYPE'):
+            question = json_data.get('text')
+        else:
+            question = next((a for a in json_data['messages'] if a.get('role') == 'user'), {}).get('content')
+        message_data = {k: json_data.get(k) for k in ['appKey', 'agentId', 'agentVersion', 'sessionId', 'files'] if json_data.get(k)}
+        return question, message_data
+
+    def success(answer, *args):
+        question, message_data = args
+        # print('success =', answer)
+        data = {
+            **message_data,
+            'question': question,
+            'answer': answer,
+        }
+        MessageService.create(data)  # 创建消息记录
+    
     if subpath == current_app.config.get('LMP_CLOUD_IAS_CHAT_SUBPATH'):
         if 'application/json' in content_type:
-            stream = request.get_json().get('stream')
-            body = request.get_json()
-            question = None
-            if current_app.config.get('LMP_CLOUD_IAS_RESPONSE_TYPE'):
-                question = body.get('text')
-            else:
-                question = next((a for a in body['messages'] if a.get('role') == 'user'), {}).get('content')
-            message_data = {k: body.get(k) for k in ['appKey', 'agentId', 'agentVersion', 'sessionId', 'files'] if body.get(k)}
-            if stream:
-                authorization = current_app.config.get('LMP_CLOUD_IAS_AUTHORIZATION')
-                headers = {k: v for k, v in request.headers if k.lower() != 'host'}
-                if authorization and 'Authorization' not in headers:
-                    headers['Authorization'] = authorization
-                json_data = request.get_json(silent=True) or {}
-
-                def generate():
-                    contents = []  # 用于收集流式内容
-                    try:
-                        with requests.request(
-                            method=request.method,
-                            url=target_url,
-                            headers=headers,
-                            json=json_data,
-                            cookies=request.cookies,
-                            stream=True,
-                            allow_redirects=False,
-                        ) as r:
-                            # 先处理流式响应
-                            for chunk in r.iter_content(chunk_size=None, decode_unicode=True):
-                                if chunk:
-                                    yield chunk  # 直接转发给前端
-                                    
-                                    # 解析 data: 行，提取 content 字段
-                                    lines = chunk.strip().splitlines()
-                                    for line in lines:
-                                        index = line.find('{')
-                                        if index < 0:
-                                            continue
-                                        data_str = line[index:]
-                                        if data_str:
-                                            try:
-                                                data = json.loads(data_str)
-                                                content = None
-                                                if current_app.config.get('LMP_CLOUD_IAS_RESPONSE_TYPE'):
-                                                    content = data['answer']
-                                                else:
-                                                    content = data['choices'][0]['delta']['content']
-                                                if content:
-                                                    contents.append(content)
-                                            except json.JSONDecodeError:
-                                                pass  # 忽略非 JSON 内容
-                            
-                            # 流式传输完成后，保存消息
-                            full_content = "".join(contents)
-                            data = {
-                                **message_data,
-                                'question': question,
-                                'answer': full_content,
-                            }
-                            MessageService.create(data)  # 创建消息记录
-                            
-                    except Exception as e:
-                        # 处理异常情况
-                        current_app.logger.error(f"Error during streaming: {str(e)}")
-                        # 可以选择在这里也保存部分内容或错误信息
-                        if contents:  # 如果有部分内容，尝试保存
-                            try:
-                                partial_content = "".join(contents)
-                                data = {
-                                    **message_data,
-                                    'question': question,
-                                    'answer': partial_content,
-                                }
-                                MessageService.create(data)
-                            except Exception as inner_e:
-                                current_app.logger.error(f"Error saving partial message: {str(inner_e)}")
-                        raise  # 重新抛出异常
-                
-                return Response(
-                    stream_with_context(generate()),
-                    status=200,
-                    # headers=response_headers,
-                    content_type='text/event-stream'
-                )
-            else:
-                res = request_proxy(request, target_url, current_app.config.get('LMP_CLOUD_IAS_AUTHORIZATION'))
-                answer = None
-                if current_app.config.get('LMP_CLOUD_IAS_RESPONSE_TYPE'):
-                    answer = res.json['result']
-                else:
-                    answer = res.json['choices'][0]['message']['content']
-                data = {
-                    **message_data,
-                    'question': question,
-                    'answer': answer,
-                }
-                message = MessageService.create(data)
-                return res
+            json_data = request.get_json(silent=True) or {}
+            stream = json_data.get('stream')
+            resp = balance_proxy_request(user_id, request=request, stream=stream, subpath=subpath, on_parsed=on_parsed, success=success, on_url=on_url)
+            return resp
+            # return Response(
+            #     stream_with_context(resp()),
+            #     status=200,
+            #     # headers=response_headers,
+            #     content_type='text/event-stream'
+            # )
         else:
             raise Exception('[proxy_request] 不支持的请求类型 = %s' % content_type)
     else:
-        res = request_proxy(request, target_url, current_app.config.get('LMP_CLOUD_IAS_AUTHORIZATION'))
-        return res
+        resp = balance_proxy_request(user_id, request=request, subpath=subpath, on_parsed=on_parsed, on_url=on_url)
+        return resp
 
 # 人工智能平台千问接口代理
 # http://25.215.212.21:80/xlm-gateway-jsvhhg/sfm-api-gateway/gateway/agent/api/clearSession
 @bp.route('/xlm-gateway-jsvhhg/<path:subpath>', methods=['GET', 'POST', 'PUT', 'DELETE', 'PATCH'])
-def proxy_request1(subpath):
-    # TODO: text/event-stream 返回会阻塞
-    # 1. 构建目标URL（保留原始查询参数）
-    query_string = request.query_string.decode('utf-8')
-    target_url = urljoin(current_app.config.get('XLM_GATEWAY_JSVHHG_SERVICE'), subpath) + (f"?{query_string}" if query_string else "")
-    
-    res = request_proxy(request, target_url, current_app.config.get('XLM_GATEWAY_JSVHHG_AUTHORIZATION'))
-    return res
+def proxy_request2(subpath):
+    on_url=lambda config: config.get('plantform_server')
+    user_id = request.cookies.get(current_app.config.get('LMP_CLOUD_IAS_SERVER_USER_ID_KEY'))
+    resp = balance_proxy_request(user_id, request=request, subpath=subpath, on_url=on_url)
+    return  resp
 
 @bp.route('/test/bigmodel', methods=['POST'])
 def test_bigmodel():
