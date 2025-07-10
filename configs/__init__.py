@@ -87,6 +87,7 @@ class AppConfig:
     LMP_CLOUD_IAS_MAIN_SERVER_MAP = {a.get('server'): a for a in LMP_CLOUD_IAS_SERVERS if not a.get('backup')}
     LMP_CLOUD_IAS_BACKUP_SERVER_MAP = {a.get('server'): a for a in LMP_CLOUD_IAS_SERVERS if a.get('backup')}
     LMP_CLOUD_IAS_SERVER_EXPIRE_TIME = parse_value('LMP_CLOUD_IAS_SERVER_EXPIRE_TIME')
+    LMP_CLOUD_IAS_SERVER_USER_ID_KEY = parse_value('LMP_CLOUD_IAS_SERVER_USER_ID_KEY')
     
     # 大模型服务
     BIGMODEL_SERVICES = parse_value('BIGMODEL_SERVICES')
