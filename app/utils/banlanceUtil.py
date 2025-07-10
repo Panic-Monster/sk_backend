@@ -81,7 +81,7 @@ def balance_proxy_request(user_id, subpath='', on_url=None, **kargs):
         inactive_server_key = get_inactive_server_key(active_server)
         RedisManager.set(inactive_server_key, 1, ex=app_config.LMP_CLOUD_IAS_SERVER_EXPIRE_TIME)  # 设置过期时间
         
-        resp = balance_proxy_request(user_id, subpath=subpath, **kargs)
+        resp = balance_proxy_request(user_id, subpath=subpath, on_url=on_url, **kargs)
         resp.set_cookie(app_config.LMP_CLOUD_IAS_SERVER_USER_ID_KEY, user_id)
         return resp
     

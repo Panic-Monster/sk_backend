@@ -99,166 +99,166 @@ def docx2html(docx: str | IO[bytes] | None = None, filename:str='', style_enable
 
             # 检查段落中是否包含图片
 
-        # elif element.tag.endswith('tbl'):
-        #     # 使用表格的XML元素来查找对应的表格对象
-        #     table_index = 0
-        #     for i, table in enumerate(doc.tables):
-        #         if table._element == element:
-        #             table_index = i
-        #             break
+        elif element.tag.endswith('tbl'):
+            # 使用表格的XML元素来查找对应的表格对象
+            table_index = 0
+            for i, table in enumerate(doc.tables):
+                if table._element == element:
+                    table_index = i
+                    break
 
-        #     # 获取表格上方的文字（前一个段落）
-        #     table_caption = ""
-        #     # 获取当前元素在文档中的位置
-        #     element_index = list(doc.element.body).index(element)
-        #     if element_index > 0:
-        #         # 获取前一个元素
-        #         prev_element = doc.element.body[element_index - 1]
-        #         if prev_element.tag.endswith('p'):
-        #             # 找到对应的段落对象
-        #             for para in doc.paragraphs:
-        #                 if para._element == prev_element:
-        #                     table_caption = para.text.strip()
-        #                     break
+            # 获取表格上方的文字（前一个段落）
+            table_caption = ""
+            # 获取当前元素在文档中的位置
+            element_index = list(doc.element.body).index(element)
+            if element_index > 0:
+                # 获取前一个元素
+                prev_element = doc.element.body[element_index - 1]
+                if prev_element.tag.endswith('p'):
+                    # 找到对应的段落对象
+                    for para in doc.paragraphs:
+                        if para._element == prev_element:
+                            table_caption = para.text.strip()
+                            break
 
-        #     # 使用表格的XML元素来查找对应的表格对象
-        #     table_index = 0
-        #     for i, table in enumerate(doc.tables):
-        #         if table._element == element:
-        #             table_index = i
-        #             break
+            # 使用表格的XML元素来查找对应的表格对象
+            table_index = 0
+            for i, table in enumerate(doc.tables):
+                if table._element == element:
+                    table_index = i
+                    break
 
-        #     table = doc.tables[table_index]
+            table = doc.tables[table_index]
 
-        #     # 获取实际的行列数（考虑合并单元格）
-        #     row_count = len(table.rows)
-        #     col_count = max(len(row.cells) for row in table.rows) if row_count > 0 else 0
+            # 获取实际的行列数（考虑合并单元格）
+            row_count = len(table.rows)
+            col_count = max(len(row.cells) for row in table.rows) if row_count > 0 else 0
 
-        #     # 创建HTML表格
-        #     table_style_item = ' style="width:100%; border-collapse:collapse; border:1px solid black; margin: 10px 0;"' if style_enable else ''
-        #     html_table = f'<table border="1"{table_style_item}>'
+            # 创建HTML表格
+            table_style_item = ' style="width:100%; border-collapse:collapse; border:1px solid black; margin: 10px 0;"' if style_enable else ''
+            html_table = f'<table border="1"{table_style_item}>'
 
-        #     # 初始化单元格信息矩阵
-        #     cell_info = [[{
-        #         'text': '',
-        #         'rowspan': 1,
-        #         'colspan': 1,
-        #         'is_merged': False,
-        #         'is_empty': True,
-        #         'style': {}
-        #     } for _ in range(col_count)] for _ in range(row_count)]
+            # 初始化单元格信息矩阵
+            cell_info = [[{
+                'text': '',
+                'rowspan': 1,
+                'colspan': 1,
+                'is_merged': False,
+                'is_empty': True,
+                'style': {}
+            } for _ in range(col_count)] for _ in range(row_count)]
 
-        #     def get_cell_text(cell):
-        #         """获取单元格文本，保留格式信息"""
-        #         text_parts = []
-        #         for paragraph in cell.paragraphs:
-        #             paragraph_text = []
-        #             for run in paragraph.runs:
-        #                 run_text = run.text
-        #                 # 保留原始格式
-        #                 if run.bold:
-        #                     run_text = f"<b>{run_text}</b>"
-        #                 if run.italic:
-        #                     run_text = f"<i>{run_text}</i>"
-        #                 if run.underline:
-        #                     run_text = f"<u>{run_text}</u>"
-        #                 if run.font.subscript:
-        #                     run_text = f"<sub>{run_text}</sub>"
-        #                 if run.font.superscript:
-        #                     run_text = f"<sup>{run_text}</sup>"
-        #                 paragraph_text.append(run_text)
-        #             text_parts.append(''.join(paragraph_text))
-        #         return ' '.join(text_parts).strip()
+            def get_cell_text(cell):
+                """获取单元格文本，保留格式信息"""
+                text_parts = []
+                for paragraph in cell.paragraphs:
+                    paragraph_text = []
+                    for run in paragraph.runs:
+                        run_text = run.text
+                        # 保留原始格式
+                        if run.bold:
+                            run_text = f"<b>{run_text}</b>"
+                        if run.italic:
+                            run_text = f"<i>{run_text}</i>"
+                        if run.underline:
+                            run_text = f"<u>{run_text}</u>"
+                        if run.font.subscript:
+                            run_text = f"<sub>{run_text}</sub>"
+                        if run.font.superscript:
+                            run_text = f"<sup>{run_text}</sup>"
+                        paragraph_text.append(run_text)
+                    text_parts.append(''.join(paragraph_text))
+                return ' '.join(text_parts).strip()
 
-        #     def get_cell_style(cell):
-        #         """获取单元格样式，包括文本格式"""
-        #         style = {
-        #             'font-family': '方正仿宋_GBK, serif',
-        #             'font-size': '10.5pt',
-        #             'padding': '5px',
-        #             'text-align': 'center'
-        #         }
+            def get_cell_style(cell):
+                """获取单元格样式，包括文本格式"""
+                style = {
+                    'font-family': '方正仿宋_GBK, serif',
+                    'font-size': '10.5pt',
+                    'padding': '5px',
+                    'text-align': 'center'
+                }
 
-        #         # 获取对齐方式
-        #         if cell.paragraphs:
-        #             para = cell.paragraphs[0]
-        #             if para.alignment == WD_PARAGRAPH_ALIGNMENT.LEFT:
-        #                 style['text-align'] = 'left'
-        #             elif para.alignment == WD_PARAGRAPH_ALIGNMENT.RIGHT:
-        #                 style['text-align'] = 'right'
-        #             elif para.alignment == WD_PARAGRAPH_ALIGNMENT.CENTER:
-        #                 style['text-align'] = 'center'
+                # 获取对齐方式
+                if cell.paragraphs:
+                    para = cell.paragraphs[0]
+                    if para.alignment == WD_PARAGRAPH_ALIGNMENT.LEFT:
+                        style['text-align'] = 'left'
+                    elif para.alignment == WD_PARAGRAPH_ALIGNMENT.RIGHT:
+                        style['text-align'] = 'right'
+                    elif para.alignment == WD_PARAGRAPH_ALIGNMENT.CENTER:
+                        style['text-align'] = 'center'
 
-        #         # 获取文本格式
-        #         if cell.paragraphs:
-        #             for run in cell.paragraphs[0].runs:
-        #                 if getattr(run.font, 'bold', False):
-        #                     style['font-weight'] = 'bold'
-        #                 if getattr(run.font, 'italic', False):
-        #                     style['font-style'] = 'italic'
-        #                 if getattr(run.font, 'subscript', False):
-        #                     style['vertical-align'] = 'sub'
-        #                 if getattr(run.font, 'superscript', False):
-        #                     style['vertical-align'] = 'super'
+                # 获取文本格式
+                if cell.paragraphs:
+                    for run in cell.paragraphs[0].runs:
+                        if getattr(run.font, 'bold', False):
+                            style['font-weight'] = 'bold'
+                        if getattr(run.font, 'italic', False):
+                            style['font-style'] = 'italic'
+                        if getattr(run.font, 'subscript', False):
+                            style['vertical-align'] = 'sub'
+                        if getattr(run.font, 'superscript', False):
+                            style['vertical-align'] = 'super'
 
-        #         return style
+                return style
 
-        #     # 填充单元格内容和样式
-        #     processed_cells = {}  # tc -> (text, style)
-        #     for i, row in enumerate(table.rows):
-        #         for j, cell in enumerate(row.cells):
-        #             if cell._tc not in processed_cells:
-        #                 processed_cells[cell._tc] = (get_cell_text(cell), get_cell_style(cell))
-        #             text, style = processed_cells[cell._tc]
-        #             cell_info[i][j] = {
-        #                 'text': text,
-        #                 'rowspan': 1,
-        #                 'colspan': 1,
-        #                 'is_merged': False,
-        #                 'is_empty': not bool(text),
-        #                 'style': style
-        #             }
+            # 填充单元格内容和样式
+            processed_cells = {}  # tc -> (text, style)
+            for i, row in enumerate(table.rows):
+                for j, cell in enumerate(row.cells):
+                    if cell._tc not in processed_cells:
+                        processed_cells[cell._tc] = (get_cell_text(cell), get_cell_style(cell))
+                    text, style = processed_cells[cell._tc]
+                    cell_info[i][j] = {
+                        'text': text,
+                        'rowspan': 1,
+                        'colspan': 1,
+                        'is_merged': False,
+                        'is_empty': not bool(text),
+                        'style': style
+                    }
 
-        #     # 使用新的合并检测函数
-        #     merge_info = detect_merged_cells(table, row_count, col_count)
+            # 使用新的合并检测函数
+            merge_info = detect_merged_cells(table, row_count, col_count)
 
-        #     # 生成HTML表格
-        #     for i in range(row_count):
-        #         html_table += "<tr>"
-        #         for j in range(col_count):
-        #             if merge_info[i][j]['is_merged']:
-        #                 continue
+            # 生成HTML表格
+            for i in range(row_count):
+                html_table += "<tr>"
+                for j in range(col_count):
+                    if merge_info[i][j]['is_merged']:
+                        continue
 
-        #             cell = cell_info[i][j]
-        #             text = cell['text'] if not cell['is_empty'] else "&nbsp;"
+                    cell = cell_info[i][j]
+                    text = cell['text'] if not cell['is_empty'] else "&nbsp;"
 
-        #             # 合并单元格属性
-        #             rowspan_attr = f" rowspan='{merge_info[i][j]['rowspan']}'" if merge_info[i][j][
-        #                                                                               'rowspan'] > 1 else ""
-        #             colspan_attr = f" colspan='{merge_info[i][j]['colspan']}'" if merge_info[i][j][
-        #                                                                               'colspan'] > 1 else ""
+                    # 合并单元格属性
+                    rowspan_attr = f" rowspan='{merge_info[i][j]['rowspan']}'" if merge_info[i][j][
+                                                                                      'rowspan'] > 1 else ""
+                    colspan_attr = f" colspan='{merge_info[i][j]['colspan']}'" if merge_info[i][j][
+                                                                                      'colspan'] > 1 else ""
 
-        #             # 单元格样式
-        #             style_dict = cell['style'].copy()
-        #             if i == 0:  # 表头样式
-        #                 style_dict.update({
-        #                     'font-weight': 'bold',
-        #                     'font-size': '12pt',
-        #                     'background-color': '#f6f8fa'
-        #                 })
+                    # 单元格样式
+                    style_dict = cell['style'].copy()
+                    if i == 0:  # 表头样式
+                        style_dict.update({
+                            'font-weight': 'bold',
+                            'font-size': '12pt',
+                            'background-color': '#f6f8fa'
+                        })
 
-        #             # 将样式字典转换为CSS字符串
-        #             style_str = '; '.join(f"{k}: {v}" for k, v in style_dict.items())
-        #             style_item = f' style="{style_str}"' if style_enable else ''
+                    # 将样式字典转换为CSS字符串
+                    style_str = '; '.join(f"{k}: {v}" for k, v in style_dict.items())
+                    style_item = f' style="{style_str}"' if style_enable else ''
 
-        #             # 生成单元格
-        #             tag = "th" if i == 0 else "td"
-        #             html_table += f"<{tag}{style_item}{rowspan_attr}{colspan_attr}>{text}</{tag}>"
+                    # 生成单元格
+                    tag = "th" if i == 0 else "td"
+                    html_table += f"<{tag}{style_item}{rowspan_attr}{colspan_attr}>{text}</{tag}>"
 
-        #         html_table += "</tr>"
+                html_table += "</tr>"
 
-        #     html_table += "</table>"
-        #     content.append(html_table)
+            html_table += "</table>"
+            content.append(html_table)
 
     new_context = ""
 

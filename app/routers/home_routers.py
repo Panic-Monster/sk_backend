@@ -864,7 +864,7 @@ def proxy_request1(subpath):
         else:
             raise Exception('[proxy_request] 不支持的请求类型 = %s' % content_type)
     else:
-        resp = balance_proxy_request(user_id, request=request, subpath=subpath, on_parsed=on_parsed, on_url=on_url)
+        resp = balance_proxy_request(user_id, request=request, subpath=subpath, on_url=on_url)
         return resp
 
 # 人工智能平台千问接口代理

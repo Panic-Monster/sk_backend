@@ -142,7 +142,7 @@ def proxy_request(request, url='', headers={}, stream=False, on_parsed=None, **k
             status=500,
             mimetype='text/plain'
         )
-    custom_data = tuple()
+    parsed_data = tuple()
     if on_parsed:
         # data, files, json_data, stream = on_parsed(data, files, json_data)
         parsed_data = on_parsed(data, files, json_data)
