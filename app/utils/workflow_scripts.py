@@ -164,7 +164,7 @@ def read_fmted_file(fmted_file):
             ws = wb[sheet]
             content += '\n'.join(['\t'.join([str(cell.value) for cell in row]) for row in ws.iter_rows()])
     elif filename.endswith('.docx'):
-        content = docx2html(file_bytes, filename=filename)
+        content = docx2html(file_bytes, filename=filename, style_enable=False)
     elif filename.endswith('.md') or filename.endswith('.html'):
         content = file_bytes.getvalue().decode('utf-8')
     else:

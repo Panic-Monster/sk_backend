@@ -853,7 +853,7 @@ def proxy_request1(subpath):
         if 'application/json' in content_type:
             json_data = request.get_json(silent=True) or {}
             stream = json_data.get('stream')
-            resp = balance_proxy_request(user_id, request=request, stream=stream, subpath=subpath, on_parsed=on_parsed, success=success, on_url=on_url)
+            resp = balance_proxy_request(user_id, request=request, stream=stream, subpath=subpath, on_parsed=on_parsed, success=success, on_url=on_url, timeout=3)
             return resp
             # return Response(
             #     stream_with_context(resp()),
@@ -864,7 +864,7 @@ def proxy_request1(subpath):
         else:
             raise Exception('[proxy_request] 不支持的请求类型 = %s' % content_type)
     else:
-        resp = balance_proxy_request(user_id, request=request, subpath=subpath, on_url=on_url)
+        resp = balance_proxy_request(user_id, request=request, subpath=subpath, on_url=on_url, timeout=3)
         return resp
 
 # 人工智能平台千问接口代理
@@ -873,7 +873,7 @@ def proxy_request1(subpath):
 def proxy_request2(subpath):
     on_url=lambda config: config.get('plantform_server')
     user_id = request.cookies.get(current_app.config.get('LMP_CLOUD_IAS_SERVER_USER_ID_KEY'))
-    resp = balance_proxy_request(user_id, request=request, subpath=subpath, on_url=on_url)
+    resp = balance_proxy_request(user_id, request=request, subpath=subpath, on_url=on_url, timeout=3)
     return  resp
 
 @bp.route('/test/bigmodel', methods=['POST'])
