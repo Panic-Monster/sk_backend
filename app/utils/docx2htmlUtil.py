@@ -5,88 +5,116 @@ from docx import Document
 from docx.enum.text import WD_PARAGRAPH_ALIGNMENT
 import time
 
-# def detect_merged_cells_fast(table, opts):
-#     cell_map, cell_id_map, g_cell_id = opts
+def sum_row(row_idx, col_idx, cid, cell_map, row_count):
+    # rowspan = sum(1 for i in range(row_idx + 1, row_count) if cell_map.get((i, col_idx)) == cid)
+    # colspan = sum(1 for j in range(col_idx + 1, col_count) if cell_map.get((row_idx, j)) == cid)
+    total = 0
+    for i in range(row_idx + 1, row_count):
+        if cell_map.get((i, col_idx)) == cid:
+            total += 1
+        else:
+            return total
+    return total
+        
+def sum_col(row_idx, col_idx, cid, cell_map, col_count):
+    # rowspan = sum(1 for i in range(row_idx + 1, row_count) if cell_map.get((i, col_idx)) == cid)
+    # colspan = sum(1 for j in range(col_idx + 1, col_count) if cell_map.get((row_idx, j)) == cid)
+    total = 0
+    for j in range(col_idx + 1, col_count):
+        if cell_map.get((row_idx, j)) == cid:
+            total += 1
+        else:
+            return total
+    return total
+    
+def detect_merged_cells_fast(table, opts):
+    g_cell_id, = opts
+    # (row_id, col_id): cell_id
+    cell_map = {}
+    # cell_id: (row_id, col_id)
+    cell_id_map = {}
 
-#     row_count = len(table.rows)
-#     col_count = max(len(row.cells) for row in table.rows) if row_count else 0
+    row_count = len(table.rows)
+    col_count = max(len(row.cells) for row in table.rows) if row_count else 0
 
-#     merge_info = [[{'rowspan': 1, 'colspan': 1, 'is_merged': False} for _ in range(col_count)] for _ in range(row_count)]
+    merge_info = [[{'rowspan': 1, 'colspan': 1, 'is_merged': False} for _ in range(col_count)] for _ in range(row_count)]
 
-#     for r_idx, row in enumerate(table.rows):
-#         for c_idx, cell in enumerate(row.cells):
-#             # cid = id(cell._tc)
-#             # cell_map[(r_idx, c_idx)] = cid
-#             # if cid not in cell_id_map:
-#             #     cell_id_map[cid] = (r_idx, c_idx)
-#             # 添加 _id 属性
-#             if not hasattr(cell, '_id'):
-#                 setattr(cell, '_id', g_cell_id)
-#                 g_cell_id = g_cell_id + 1
-#             cell_map[(r_idx, c_idx)] = getattr(cell, '_id')
-#             if getattr(cell, '_id') not in cell_id_map:
-#                 cell_id_map[getattr(cell, '_id')] = (r_idx, c_idx)
+    for r_idx, row in enumerate(table.rows):
+        for c_idx, cell in enumerate(row.cells):
+            # cid = id(cell._tc)
+            # cell_map[(r_idx, c_idx)] = cid
+            # if cid not in cell_id_map:
+            #     cell_id_map[cid] = (r_idx, c_idx)
+            # 添加 _id 属性
+            if not hasattr(cell, '_id'):
+                setattr(cell, '_id', g_cell_id)
+                g_cell_id = g_cell_id + 1
+            cell_map[(r_idx, c_idx)] = getattr(cell, '_id')
+            if getattr(cell, '_id') not in cell_id_map:
+                cell_id_map[getattr(cell, '_id')] = (r_idx, c_idx)
 
-#     for (r_idx, c_idx), cid in cell_map.items():
-#         top_left = cell_id_map[cid]
-#         if top_left != (r_idx, c_idx):
-#             merge_info[r_idx][c_idx]['is_merged'] = True
-#         else:
-#             rowspan = sum(1 for i in range(r_idx + 1, row_count) if cell_map.get((i, c_idx)) == cid)
-#             colspan = sum(1 for j in range(c_idx + 1, col_count) if cell_map.get((r_idx, j)) == cid)
-#             merge_info[r_idx][c_idx]['rowspan'] += rowspan
-#             merge_info[r_idx][c_idx]['colspan'] += colspan
-
-#     return merge_info
-
-def detect_merged_cells_fast(table, row_count, col_count):
-    """Detect merged cells from the table's XML structure"""
-    merge_info = [[{'rowspan': 1, 'colspan': 1, 'is_merged': False} for _ in range(col_count)] for _ in
-                  range(row_count)]
-
-    for r in range(row_count):
-        for c in range(col_count):
-            if merge_info[r][c]['is_merged']:
-                continue
-
-            # 安全访问
-            if c >= len(table.rows[r].cells):
-                continue
-            cell = table.rows[r].cells[c]
-
-            # Rowspan
-            rowspan = 1
-            for i in range(r + 1, row_count):
-                try:
-                    if c < len(table.rows[i].cells) and table.rows[i].cells[c]._tc is cell._tc:
-                        rowspan += 1
-                    else:
-                        break
-                except IndexError:
-                    break
-
-            # Colspan
-            colspan = 1
-            for j in range(c + 1, col_count):
-                try:
-                    if j < len(table.rows[r].cells) and table.rows[r].cells[j]._tc is cell._tc:
-                        colspan += 1
-                    else:
-                        break
-                except IndexError:
-                    break
-
-            if rowspan > 1 or colspan > 1:
-                merge_info[r][c]['rowspan'] = rowspan
-                merge_info[r][c]['colspan'] = colspan
-                for i in range(r, r + rowspan):
-                    for j in range(c, c + colspan):
-                        if i == r and j == c:
-                            continue
-                        if i < row_count and j < col_count:
-                            merge_info[i][j]['is_merged'] = True
+    for (r_idx, c_idx), cid in cell_map.items():
+        top_left = cell_id_map[cid]
+        if top_left != (r_idx, c_idx):
+            merge_info[r_idx][c_idx]['is_merged'] = True
+        else:
+            # rowspan = sum(1 for i in range(r_idx + 1, row_count) if cell_map.get((i, c_idx)) == cid)
+            # colspan = sum(1 for j in range(c_idx + 1, col_count) if cell_map.get((r_idx, j)) == cid)
+            rowspan = sum_row(r_idx, c_idx, cid, cell_map, row_count)
+            colspan = sum_col(r_idx, c_idx, cid, cell_map, col_count)
+            merge_info[r_idx][c_idx]['rowspan'] += rowspan
+            merge_info[r_idx][c_idx]['colspan'] += colspan
 
     return merge_info
+
+# def detect_merged_cells_fast(table, row_count, col_count):
+#     """Detect merged cells from the table's XML structure"""
+#     merge_info = [[{'rowspan': 1, 'colspan': 1, 'is_merged': False} for _ in range(col_count)] for _ in
+#                   range(row_count)]
+
+#     for r in range(row_count):
+#         for c in range(col_count):
+#             if merge_info[r][c]['is_merged']:
+#                 continue
+
+#             # 安全访问
+#             if c >= len(table.rows[r].cells):
+#                 continue
+#             cell = table.rows[r].cells[c]
+
+#             # Rowspan
+#             rowspan = 1
+#             for i in range(r + 1, row_count):
+#                 try:
+#                     if c < len(table.rows[i].cells) and table.rows[i].cells[c]._tc is cell._tc:
+#                         rowspan += 1
+#                     else:
+#                         break
+#                 except IndexError:
+#                     break
+
+#             # Colspan
+#             colspan = 1
+#             for j in range(c + 1, col_count):
+#                 try:
+#                     if j < len(table.rows[r].cells) and table.rows[r].cells[j]._tc is cell._tc:
+#                         colspan += 1
+#                     else:
+#                         break
+#                 except IndexError:
+#                     break
+
+#             if rowspan > 1 or colspan > 1:
+#                 merge_info[r][c]['rowspan'] = rowspan
+#                 merge_info[r][c]['colspan'] = colspan
+#                 for i in range(r, r + rowspan):
+#                     for j in range(c, c + colspan):
+#                         if i == r and j == c:
+#                             continue
+#                         if i < row_count and j < col_count:
+#                             merge_info[i][j]['is_merged'] = True
+
+#     return merge_info
 
 def text_alignment_normal(para, type=None):
     stype = ''
@@ -121,8 +149,6 @@ def docx2html(docx: str | IO[bytes], filename: str = '', style_enable=False):
 
     para_map = {p._element: p for p in doc.paragraphs}
     table_map = {t._element: t for t in doc.tables}
-    cell_map = {}
-    cell_id_map = {}
     cell_cache = {}
     g_cell_id = 0
 
@@ -143,8 +169,8 @@ def docx2html(docx: str | IO[bytes], filename: str = '', style_enable=False):
 
             row_count = len(table.rows)
             col_count = max(len(row.cells) for row in table.rows) if row_count else 0
-            # merge_info = detect_merged_cells_fast(table, (cell_map, cell_id_map, g_cell_id))
-            merge_info = detect_merged_cells_fast(table, row_count, col_count)
+            merge_info = detect_merged_cells_fast(table, (g_cell_id,))
+            # merge_info = detect_merged_cells_fast(table, row_count, col_count)
             table_style = ' style="width:100%; border-collapse:collapse; border:1px solid black; margin: 10px 0;"' if style_enable else ''
             html_table = f'<table border="1"{table_style}>'
 
@@ -215,7 +241,7 @@ def docx2html(docx: str | IO[bytes], filename: str = '', style_enable=False):
                         setattr(cell, '_id', g_cell_id)
                         g_cell_id = g_cell_id + 1
                     text = get_cell_text(cell) or "&nbsp;"
-                    print(getattr(cell, '_id'), text)
+                    # print(getattr(cell, '_id'), text)
                     rowspan = merge_info[i][j]['rowspan']
                     colspan = merge_info[i][j]['colspan']
                     rowspan_attr = f" rowspan='{rowspan}'" if rowspan > 1 else ""
