@@ -986,7 +986,9 @@ def test_get_prompt():
     tiqu_config = {a.get('参数名称'): a.get('提取') for a in sankua_config if a.get('参数名称') and a.get('提取') }
 
     # user_content = tiqu_prompt(content, tiqu_config)
-    user_content = '\n\n\n'.join([tiqu_prompt(a, tiqu_config) for a in cliped_contents])
+    tiqu_prompts = [tiqu_prompt(a, tiqu_config) for a in cliped_contents]
+    print('tiqu_prompts = %s' % [len(a) for a in tiqu_prompts])
+    user_content = '\n\n\n'.join(tiqu_prompts)
 
     # user_content = user_content.replace('"', r"\"")
     # return jsonify(user_content)

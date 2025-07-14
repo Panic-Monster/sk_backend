@@ -1,6 +1,6 @@
 import re
 symbols = ['.', ',']
-step = 32000
+step = 27000
 
 def get_symbol_index(s: str, opts: dict) -> dict | None:
     sindex1 = opts['eindex'] + (len(opts['symbol']) if opts['symbol'] is not None else 0)
