@@ -1132,13 +1132,16 @@ def tongyi_check_test():
     try:
         # 提取 JSON
         raw_text = response_json.get("output", {}).get("text", "")
-        match = re.search(r'```json\n(.*?)\n```', raw_text, re.DOTALL)
-        if not match:
-            raise ValueError("未找到合法的 JSON 内容")
-        extracted_json_str = match.group(1)
-        page_data = json.loads(extracted_json_str)
-        print("模型审查返回数据", page_data)
-
+        if "```json" in raw_text:
+            match = re.search(r'```json\n(.*?)\n```', raw_text, re.DOTALL)
+            if not match:
+                raise ValueError("未找到合法的 JSON 内容")
+            extracted_json_str = match.group(1)
+            page_data = json.loads(extracted_json_str)
+            print("模型审查返回数据", page_data)
+        else:
+            page_data=raw_text
+            print("未包含 ```json 标签，跳过 JSON 提取")
         # 合并
         merged_result = {}
         all_pages = set(formatResult.keys()).union(page_data.keys())
@@ -1203,12 +1206,16 @@ def tongyi_check():
         raw_text = response_json.get("choices", [])[0].get("message", {}).get("content", "")
 
         # 提取 JSON 内容
-        match = re.search(r'```json\n(.*?)\n```', raw_text, re.DOTALL)
-        if not match:
-            raise ValueError("未找到合法的 JSON 内容")
-
-        extracted_json_str = match.group(1)
-        page_data = json.loads(extracted_json_str)
+        if "```json" in raw_text:
+            match = re.search(r'```json\n(.*?)\n```', raw_text, re.DOTALL)
+            if not match:
+                raise ValueError("未找到合法的 JSON 内容")
+            extracted_json_str = match.group(1)
+            page_data = json.loads(extracted_json_str)
+            print("模型审查返回数据", page_data)
+        else:
+            page_data=raw_text
+            print("未包含 ```json 标签，跳过 JSON 提取")
         print("模型审查格式化数据", page_data)
 
         # 合并 formatResult 和 page_data
