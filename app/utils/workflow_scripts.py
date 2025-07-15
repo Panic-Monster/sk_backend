@@ -280,7 +280,7 @@ def fetch_large_file_to_bytesio(url, chunk_size=8192):
 
     try:
         if url.startswith('//'):
-            url = 'https:' + url
+            url = 'http:' + url
         response = requests.get(url, stream=True)
         response.raise_for_status()  # 检查请求是否成功
 
