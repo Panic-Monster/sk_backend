@@ -1,6 +1,6 @@
 import re
 symbols = ['.', ',']
-step = 32000
+step = 27000
 
 def get_symbol_index(s: str, opts: dict) -> dict | None:
     sindex1 = opts['eindex'] + (len(opts['symbol']) if opts['symbol'] is not None else 0)
@@ -55,6 +55,8 @@ def replace_match(match):
         return ','
     elif '。' in char:
         return '.'
+    elif ' ' in char:
+        return ' '
     elif '\n' in char or '\r' in char:
         return ' '
     # elif char.isspace() or char == '\r' or char ==:  # 空白字符
@@ -77,6 +79,8 @@ def main(arg1: list[str]) -> dict:
                 continue
             loop(arg, result, None)
 
+    print('[workflow_clip_contents] = %s' % [len(a) for a in result])
+    
     return {
         "result": result
     }

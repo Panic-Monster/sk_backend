@@ -500,6 +500,9 @@ def tpl_tiqu_v7(tpl_content: str, file_contents: list[str], tiankong_data: dict,
     tiqu_data = {**tiqu_prompt_merge1, **tiqu_python_data}
     # print('tiqu_data =')
     # print(json.dumps(tiqu_data, ensure_ascii=False, indent=4))
+    tiqu_config = {a.get('参数名称'): a.get('提取') for a in sankua_config if a.get('参数名称') and a.get('提取')}
+    loss_keys = [k for k, v in tiqu_config.items() if k not in tiqu_data]
+    print('提取 loss_keys = ', loss_keys, '\n\n')
     print('提取完成\n\n')
     # 排查提取时的默认值
     default_data = {k: v for k, v in default_data.items() if k in tiqu_data or k in tiankong_data}
