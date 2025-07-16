@@ -33,7 +33,7 @@ def get_sankua_config(filename, *row_keys):
     result = [a for a in data if a.get('参数名称') in names]
     return result
     
-def get_sankua_tuili_data(*sheet_names: str):
+def get_sankua_tuili_db_data(*sheet_names: str):
     """
     从Excel文件中按照指定表头获取参数
     

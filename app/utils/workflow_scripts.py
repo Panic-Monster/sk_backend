@@ -152,7 +152,7 @@ def extract_voltage_level(text):
 
 def read_fmted_file(fmted_file):
     filename, file_bytes = fmted_file
-    print(f'[read_fmted_file] = {filename} file_bytes file_bytes')
+    print(f'[read_fmted_file] = {filename}, file_bytes = {file_bytes}')
     content = ''
     t = time.time()
     if not file_bytes:
@@ -164,7 +164,28 @@ def read_fmted_file(fmted_file):
             ws = wb[sheet]
             content += '\n'.join(['\t'.join([str(cell.value) for cell in row]) for row in ws.iter_rows()])
     elif filename.endswith('.docx'):
-        content = docx2html(file_bytes, filename=filename, style_enable=False)
+        def image_enable(g_opts: dict, contents, type):
+            if not hasattr(g_opts, '_table_index') or not isinstance(g_opts['_table_index'], int):
+                g_opts['_table_index'] = 0
+            content = ''.join(contents)
+            if '现场勘察记录' in content:
+                g_opts['_table_index'] += 1
+            if g_opts['_table_index'] > 0:
+                if type == '<table>':
+                    return True
+                elif type == '</table>':
+                    g_opts['_table_index'] -= 1
+                    return g_opts['_table_index'] > 0
+                else:
+                    return False
+            return False
+        opts = {
+            # 'style_enable': False,
+            'image_enable': image_enable,
+            # 'enable_elements': ['table', 'img', 'title'],
+            # 'disable_elements': ['title'],
+        }
+        content = docx2html(file_bytes, filename=filename, opts=opts)
     elif filename.endswith('.md') or filename.endswith('.html'):
         content = file_bytes.getvalue().decode('utf-8')
     else:
@@ -402,7 +423,7 @@ def get_request_data_v7(request):
     
     return files, intention_data, scheme_type
 
-def read_files_v7(files, progress_callback=None, clip_content=True):
+def read_files_v7(files, progress_callback=None):
     fmted_files = []
     index = 0
     # 并行处理远程文件
@@ -453,15 +474,11 @@ def read_files_v7(files, progress_callback=None, clip_content=True):
         other_files.append(file)
 
     file_infos = read_fmted_files(other_files)
-    if clip_content:
-        file_contents_res = workflow_clip_contents.main([a.get('content') for a in file_infos])
-        file_contents = file_contents_res.get('result')
-    else:
-        file_contents = [a.get('content') for a in file_infos]
+    # file_contents = [a.get('content') for a in file_infos]
     data = read_fmted_params_file(param_file)
     if progress_callback:
         progress_callback(100)
-    return data, file_contents
+    return data, file_infos
 
 def save_file_to_static(url, source=None):
     """

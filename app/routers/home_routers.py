@@ -25,6 +25,7 @@ from app.utils import workflow_clip_contents
 from app.utils.banlanceUtil import balance_proxy_request
 from app.utils.baseUtil import bimports, bpath, gfloat
 from app.utils.docx2html import word_to_html
+from app.utils.docx2htmlUtil import del_style_element
 from app.utils.exceptions import handle_error
 import logging
 
@@ -659,22 +660,21 @@ def tongyi_tiqu_v7():
     files, intention_data, scheme_type = get_request_data_v7(request)
     filename = f'%s参数_提取_%s.xlsx' % (scheme_type, str(uuid.uuid4()))
     app = current_app._get_current_object()
-    # file_contents = [
-    #     "跨越线路名称=测试跨越线路,跨越线路电压等级=测试跨越线路电压等级,封网宽度='8米',导线风偏值='2.2米',导线直径='10nm',被跨越线路停电及封网日期='2025年9月13日-2025年9月14日',被跨越线路停电及拆除绝缘网日期='2025年9月18日-2025年9月19日'"
-    # ]
 
     def background_task():
         with app.app_context():
             try:
-                data, file_contents = read_files_v7(files, progress_callback = lambda progress: RedisManager.set(filename, {'status': 'pending','progress':math.floor(progress * TIQU_MIN_PROCESS/100), 'message':'文件读取中...'}))
-                tpl_path = Path(f'app/static/{scheme_type}.html').resolve()
-                with open(tpl_path, "r", encoding="utf-8") as f:
+                data, file_infos = read_files_v7(files, progress_callback = lambda progress: RedisManager.set(filename, {'status': 'pending','progress':math.floor(progress * TIQU_MIN_PROCESS/100), 'message':'文件读取中...'}))
+                
+                # file_contents = [del_style_element(a) for a in file_contents]
+                
+                tpl_path = Path(f'app/static/{scheme_type}.html')
+                with open(str(tpl_path), "r", encoding="utf-8") as f:
                     tpl_content = f.read()
 
                 config_filename = f'{scheme_type}.xlsx'
                 RedisManager.set(filename, {'status': 'pending', 'progress': TIQU_MIN_PROCESS, 'message': '参数提取中...'})
-                key_map, all_data = tpl_tiqu_v7(tpl_content, file_contents, data, config_filename,
-                         current_app.extensions["process_pool_extension"].process_pool,filename)
+                key_map, all_data = tpl_tiqu_v7(tpl_content, file_infos, data, config_filename, current_app.extensions["process_pool_extension"].process_pool,filename)
                 RedisManager.set(filename, {'status': 'pending','progress':TIQU_MAX_PROCESS, 'message':'生成文件中...'})
                 file_path = upload_json2xlsx(filename, all_data)
                 RedisManager.set(filename, {'status': 'done','progress':100, 'message':'提取完成'})
@@ -692,7 +692,7 @@ def tongyi_tuili_v7():
     app = current_app._get_current_object()
 
     def background_task():
-        data, file_contents = read_files_v7(files, progress_callback=lambda progress: RedisManager.set(filename, {'status': 'pending', 'progress': math.floor(progress * TUILI_MIN_PROGRESS/ 100), 'message': '文件读取中...'}))
+        data, file_infos = read_files_v7(files, progress_callback=lambda progress: RedisManager.set(filename, {'status': 'pending', 'progress': math.floor(progress * TUILI_MIN_PROGRESS/ 100), 'message': '文件读取中...'}))
         RedisManager.set(filename, {'status': 'pending', 'progress': TUILI_MIN_PROGRESS, 'message': '参数推理中...'})
         with app.app_context():
             try:

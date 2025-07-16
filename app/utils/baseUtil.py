@@ -5,18 +5,75 @@ import numbers
 import re
 from pathlib import Path
 import traceback
+from typing import Union
 
-def try_eval(*args):
-    if (len(args) < 1):
+# 动态导入
+def bimports(*module_paths):
+    """从模块导入函数、常量和类，返回字典"""
+    contents = {}
+    for module_path in module_paths:
+        # 导入模块
+        # module = importlib.import_module(module_name, module_path)
+        module_name = Path(module_path).name
+        spec = importlib.util.spec_from_file_location(module_name, module_path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        # 遍历模块所有成员
+        for name, obj in inspect.getmembers(module):
+            # 跳过特殊属性（以双下划线开头结尾）
+            if name.startswith('__') and name.endswith('__'):
+                continue
+                # 分类处理不同对象类型
+            if inspect.isfunction(obj):
+                contents[name] = obj
+            elif inspect.isclass(obj):
+                contents[name] = obj
+            elif isinstance(obj, (int, float, str, bool, tuple, list, dict, set)):
+                # 假设全大写变量为常量（常见约定）
+                if name.isupper():
+                    contents[name] = obj
+                else:
+                    contents[name] = obj
+    return contents
+
+module_map = {
+    'layerouted': bimports('app/utils/layerouted.py'),
+}
+
+def try_eval(expression:Union[str, None]=None, scope_data:dict={}):
+    if expression is None:
         return None
+    data = {k:v for k,v in scope_data.items() if k in expression}
     try:
-        res = eval(*args)
+        res = eval(expression, data)
         return res
     except Exception as e:
         print()
         # 打印完整错误堆栈信息
         print('%s\n%s' % (e, traceback.print_exc()))
-        return args[0]
+        print(f'expression = {expression}, data = {data}')
+        return expression
+    
+def try_eval_function(expression:Union[str, None]=None, scope_data:dict={}):
+    if expression is None:
+        return None
+    # 动态引入模块
+    finded = re.search(r'^([a-z]+)_[a-z_]+', expression, re.DOTALL)
+    if finded:
+        module_name = finded.group(1)
+        module_data = module_map.get(module_name, {})
+        scope_data.update(module_data)
+    data = {k:v for k,v in scope_data.items() if k in expression}
+    try:
+        res = eval(expression, data)
+        return res
+    except Exception as e:
+        print()
+        # 打印完整错误堆栈信息
+        print('%s\n%s' % (e, traceback.print_exc()))
+        print(f'expression = {expression}, data = {data}')
+        return expression
     
 def bfloat(s):
     """将带单位的字符串转换为浮点数"""
@@ -166,38 +223,6 @@ def bpath(path):
         return str(path)
     else:
         return str(path.resolve())
-
-
-# 动态导入
-def bimports(*module_paths):
-    """从模块导入函数、常量和类，返回字典"""
-    contents = {}
-    for module_path in module_paths:
-        # 导入模块
-        # module = importlib.import_module(module_name, module_path)
-        module_name = Path(module_path).name
-        spec = importlib.util.spec_from_file_location(module_name, module_path)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-
-        # 遍历模块所有成员
-        for name, obj in inspect.getmembers(module):
-            # 跳过特殊属性（以双下划线开头结尾）
-            if name.startswith('__') and name.endswith('__'):
-                continue
-                # 分类处理不同对象类型
-            if inspect.isfunction(obj):
-                contents[name] = obj
-            elif inspect.isclass(obj):
-                contents[name] = obj
-            elif isinstance(obj, (int, float, str, bool, tuple, list, dict, set)):
-                # 假设全大写变量为常量（常见约定）
-                if name.isupper():
-                    contents[name] = obj
-                else:
-                    contents[name] = obj
-    return contents
-
 
 def get_by_index(a: tuple | list, index: int, default_value=None):
     if not isinstance(a, (tuple, list)):
