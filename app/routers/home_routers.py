@@ -1,7 +1,7 @@
 import math
 import re
 import tempfile
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from io import BytesIO
 import json
@@ -1104,62 +1104,80 @@ def tongyi_check_test():
     scheme_type = intention_data.get('方案类型')
     filePath = save_file_to_static(files[0])
 
-    text = parse_word_file(filePath, "page")
+    # 按 section 解析文档
+    text = parse_word_file(filePath, "section")
     print("文档解析效果", text)
 
-    # 构建大模型请求数据
+    # 构建大模型请求公共参数
     headers = {
         "Authorization": "Bearer sk-8705f4338d454032a7b04beda4a9e7c5",
         "Content-Type": "application/json"
     }
-    agentRequestBody = {
-        "input": {"prompt": text},
-        "parameters": {},
-        "debug": {}
-    }
     agentUrl = "https://dashscope.aliyuncs.com/api/v1/apps/ec81fe82eeb540bc8a452f592e36a212/completion"
 
-    # 异步并行两个耗时操作
-    with ThreadPoolExecutor(max_workers=2) as executor:
-        future_format = executor.submit(check_document_format_with_page, filePath)
-        future_model = executor.submit(requests.post, agentUrl, headers=headers, data=json.dumps(agentRequestBody))
-
-        formatResultStr = future_format.result()
-        formatResult=json.loads(formatResultStr)
-        print("格式脚本检查效果", formatResult)
-
-        response = future_model.result()
+    def call_model_api(section_name, section_content):
+        agentRequestBody = {
+            "input": {"prompt": section_content},
+            "parameters": {},
+            "debug": {}
+        }
+        response = requests.post(agentUrl, headers=headers, data=json.dumps(agentRequestBody))
+        print("大模型返回",response)
         response.raise_for_status()
-        response_json = response.json()
-        print("审查功能大模型返回", response_json)
+        return section_name, response.json()
 
-    # 用完之后删除文件
-    if os.path.exists(filePath):
-        os.remove(filePath)
-
+    # 异步并行：格式检查 + 多section模型审查
     try:
-        # 提取 JSON
-        raw_text = response_json.get("output", {}).get("text", "")
-        if "```json" in raw_text:
-            match = re.search(r'```json\n(.*?)\n```', raw_text, re.DOTALL)
-            if not match:
-                raise ValueError("未找到合法的 JSON 内容")
-            extracted_json_str = match.group(1)
-            page_data = json.loads(extracted_json_str)
-            print("模型审查返回数据", page_data)
-        else:
-            page_data=raw_text
-            print("未包含 ```json 标签，跳过 JSON 提取")
-        # 合并
+        with ThreadPoolExecutor(max_workers=10) as executor:
+            # 1. 格式检查
+            future_format = executor.submit(check_document_format_with_page, filePath)
+
+            # 2. 多个section模型请求
+            futures_model = {
+                executor.submit(call_model_api, section_name, section_content): section_name
+                for section_name, section_content in text.items()
+            }
+
+            formatResultStr = future_format.result()
+            formatResult = json.loads(formatResultStr)
+            print("格式脚本检查效果", formatResult)
+
+            # 合并所有section的模型结果
+            model_page_data = {}
+            for future in as_completed(futures_model):
+                section_name, response_json = future.result()
+                print(f"{section_name} 模型返回：", response_json)
+
+                raw_text = response_json.get("output", {}).get("text", "")
+                if "```json" in raw_text:
+                    match = re.search(r'```json\n(.*?)\n```', raw_text, re.DOTALL)
+                    if not match:
+                        raise ValueError(f"{section_name} 未找到合法 JSON")
+                    extracted_json_str = match.group(1)
+                    section_page_data = json.loads(extracted_json_str)
+                else:
+                    section_page_data = json.loads(raw_text)
+
+                # 合并每个节返回的 page 数据
+                for page, issues in section_page_data.items():
+                    model_page_data.setdefault(page, []).extend(issues)
+
+        # 合并模型审查和格式检查结果
         merged_result = {}
-        all_pages = set(formatResult.keys()).union(page_data.keys())
+        all_pages = set(formatResult.keys()).union(model_page_data.keys())
         for page in all_pages:
-            merged_result[page] = formatResult.get(page, []) + page_data.get(page, [])
+            merged_result[page] = formatResult.get(page, []) + model_page_data.get(page, [])
+
         print("审查合并结果", merged_result)
         return jsonify(merged_result)
 
     except Exception as e:
         return jsonify({"error": str(e)}), 500
+
+    finally:
+        if os.path.exists(filePath):
+            os.remove(filePath)
+
 
 
 @bp.route('/tongyi/check', methods=['POST'])
@@ -1173,69 +1191,77 @@ def tongyi_check():
     scheme_type = intention_data.get('方案类型')
 
     file_path = save_file_to_static(files[0])
-    try:
-        # 先解析 word 文本
-        text = parse_word_file(file_path, "page")
-        print("文档解析效果", text)
 
-        # 准备大模型参数
-        big_model_url = current_app.config.get('LMP_CLOUD_IAS_SERVER') + current_app.config.get(
-            'LMP_CLOUD_IAS_MODEL_SUBPATH')
+    try:
+        # 按 section 解析文档，避免超大文本
+        text_sections = parse_word_file(file_path, "section")
+        print("文档解析效果（按section）", text_sections)
+
+        big_model_url = current_app.config.get('LMP_CLOUD_IAS_SERVER') + current_app.config.get('LMP_CLOUD_IAS_MODEL_SUBPATH')
         big_model_headers = {
             'Content-Type': 'application/json;charset=utf-8',
             'Authorization': current_app.config.get('LMP_CLOUD_IAS_AUTHORIZATION')
         }
-        big_model_payload = {
-            "model": "SGGM-NLP-72B-1.3.4-R",
-            "messages": [
-                {"role": "system", "content": AI_CHECK_SYSTEM_PROMPT},
-                {"role": "user", "content": text}
-            ],
-            "stream": False,
-            "temperature": "0.1",
-            "top_p": "0.3",
-            "presence_penalty": "0"
-        }
 
-        # 使用 ThreadPoolExecutor 并发执行两个耗时操作
-        future_format = executor.submit(check_document_format_with_page, file_path)
-        future_model = executor.submit(requests.post, big_model_url, headers=big_model_headers,
-                                       data=json.dumps(big_model_payload))
-        # 等待执行结果
-        format_result_str = future_format.result()
-        response = future_model.result()
-        response.raise_for_status()
-        response_json = response.json()
+        def call_model_api(section_name, section_content):
+            big_model_payload = {
+                "model": "SGGM-NLP-72B-1.3.4-R",
+                "messages": [
+                    {"role": "system", "content": AI_CHECK_SYSTEM_PROMPT},
+                    {"role": "user", "content": section_content}
+                ],
+                "stream": "false",
+                "temperature": "0.1",
+                "top_p": "0.3",
+                "presence_penalty": "0"
+            }
+            response = requests.post(big_model_url, headers=big_model_headers, data=json.dumps(big_model_payload))
+            response.raise_for_status()
+            return section_name, response.json()
 
-        print("格式脚本检查效果", format_result_str)
-        print("审查功能大模型返回", response_json)
+        with ThreadPoolExecutor(max_workers=10) as executor:
+            # 格式检查任务
+            future_format = executor.submit(check_document_format_with_page, file_path)
+            # 多个section模型并发请求
+            futures_model = {
+                executor.submit(call_model_api, sec_name, sec_content): sec_name
+                for sec_name, sec_content in text_sections.items()
+            }
 
-        format_result = json.loads(format_result_str)
-        raw_text = response_json.get("choices", [])[0].get("message", {}).get("content", "")
+            format_result_str = future_format.result()
+            format_result = json.loads(format_result_str)
+            print("格式脚本检查效果", format_result)
 
-        # 提取 JSON 内容
-        if "```json" in raw_text:
-            match = re.search(r'```json\n(.*?)\n```', raw_text, re.DOTALL)
-            if not match:
-                raise ValueError("未找到合法的 JSON 内容")
-            extracted_json_str = match.group(1)
-            page_data = json.loads(extracted_json_str)
-            print("模型审查返回数据", page_data)
-        else:
-            page_data=raw_text
-            print("未包含 ```json 标签，跳过 JSON 提取")
-        print("模型审查格式化数据", page_data)
+            model_page_data = {}
+            for future in as_completed(futures_model):
+                section_name, response_json = future.result()
+                print(f"{section_name} 模型返回：", response_json)
 
-        # 合并 formatResult 和 page_data
+                raw_text = response_json.get("choices", [])[0].get("message", {}).get("content", "")
+                if "```json" in raw_text:
+                    match = re.search(r'```json\n(.*?)\n```', raw_text, re.DOTALL)
+                    if not match:
+                        raise ValueError(f"{section_name} 未找到合法 JSON")
+                    extracted_json_str = match.group(1)
+                    section_page_data = json.loads(extracted_json_str)
+                else:
+                    section_page_data = json.loads(raw_text)
+
+                for page, issues in section_page_data.items():
+                    model_page_data.setdefault(page, []).extend(issues)
+
+        # 合并格式检查和模型检查结果
         merged_result = {}
-        all_pages = set(format_result.keys()).union(set(page_data.keys()))
+        all_pages = set(format_result.keys()).union(model_page_data.keys())
         for page in all_pages:
-            merged_result[page] = format_result.get(page, []) + page_data.get(page, [])
-        print("审查合并结果", merged_result)
+            merged_result[page] = format_result.get(page, []) + model_page_data.get(page, [])
 
-        return jsonify(merged_result)
+        print("审查合并结果", merged_result)
+        return jsonify({"result": merged_result})
+
     except Exception as e:
         return jsonify({"error": str(e)}), 500
+
     finally:
         if os.path.exists(file_path):
             os.remove(file_path)
