@@ -1,0 +1,20 @@
+flask:
+  secret_key: 'abcdefghijklmnopqrstuvwxyz'
+  debug: false
+  testing: true
+  CORS_ORIGINS: '*'
+  SQLALCHEMY_DATABASE_URI: 'mysql+pymysql://root:qwer123@192.168.122.1/db_sk'
+  SQLALCHEMY_TRACK_MODIFICATIONS: true
+  SQLALCHEMY_ECHO: false
+  SQLALCHEMY_POOL_SIZE: 5
+  SQLALCHEMY_POOL_TIMEOUT: 10
+  SQLALCHEMY_POOL_RECYCLE: 500
+  REDIS_URL: "redis://192.168.122.1:16379?db=0"
+
+log:
+  level: DEBUG
+  filename: logs/owl.log
+  filesize: 100MB
+  filenum: 10
+  formatter:
+    fmt: '%(asctime)s - %(levelname)s - %(filename)s:%(lineno)d - %(message)s'

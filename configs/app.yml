@@ -1,0 +1,16 @@
+owl:
+  name: 'ruoyi-vue-flask'
+  version: '1.0.0'
+  author: 'shaw'
+  host: '0.0.0.0'
+  port: 5000
+  use_server_name: true
+  api:
+    version: '/'
+  env: 'dev'
+  profile: D:/owl/uploadPath
+
+token:
+    header: 'Authorization'
+    secret: 'abcdefghijklmnopqrstuvwxyz'
+    expireTime: 30

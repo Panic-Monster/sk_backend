@@ -4,30 +4,46 @@ from app.extensions.db_extension import init_db_extension
 from app.utils.exceptions import register_error_handlers
 import logging
 from app.routers import home_routers, message_routes, user_routes
-from app.extensions.db_extension import db 
+from app.extensions.db_extension import db
+import os, sys
+
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.append(PROJECT_ROOT)
+
 
 def create_app(config_class=AppConfig) -> Flask:
     """应用工厂函数"""
-    
+
+    from owl_admin.ext import db, fredis, lm, cors, owl
+    from owl_common.base.signal import app_completed
+
     # 初始化Flask核心
     app = Flask(__name__, static_folder='static')
     app.config.from_object(config_class)
-    
+
     # 配置日志
     configure_logging(app)
-    
+
     # 初始化扩展
-    init_db_extension(app)
-    
+    # init_db_extension(app)
+
     # 注册蓝图
     register_blueprints(app)
-    
+
     # 注册错误处理器
     # register_error_handlers(app)
-    
+
     # 初始化CLI命令
     register_commands(app)
-    
+
+    # 若依核心
+    owl.init_app(app, PROJECT_ROOT)
+    cors.init_app(app)
+    fredis.init_app(app)
+    db.init_app(app)
+    lm.init_app(app)
+    app_completed.send(app)
+
     # print(app.url_map)
     print("Static folder:", app.static_folder)
     
