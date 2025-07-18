@@ -3,13 +3,13 @@ flask:
   debug: false
   testing: true
   CORS_ORIGINS: '*'
-  SQLALCHEMY_DATABASE_URI: 'mysql+pymysql://root:qwer123@192.168.122.1/db_sk'
+  SQLALCHEMY_DATABASE_URI: 'mysql+pymysql://root:qwer123@sk_mysql/db_sk'
   SQLALCHEMY_TRACK_MODIFICATIONS: true
   SQLALCHEMY_ECHO: false
   SQLALCHEMY_POOL_SIZE: 5
   SQLALCHEMY_POOL_TIMEOUT: 10
   SQLALCHEMY_POOL_RECYCLE: 500
-  REDIS_URL: "redis://192.168.122.1:16379?db=0"
+  REDIS_URL: "redis://sk_redis?db=0&password=qwer123"
 
 log:
   level: DEBUG
