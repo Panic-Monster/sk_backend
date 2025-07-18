@@ -19,7 +19,7 @@ def get_sankua_config(filename, *row_keys):
     # 构造同级文件的绝对路径
     file_path = current_dir / filename
 
-    col_keys = ['参数名称', '默认值', '类型', '格式化', '提取', '推理', '计算', '绘图', '表格', '推理规则']
+    col_keys = ['参数名称', '默认值', '类型', '格式化', '提取', '推理', '计算', '绘图', '表格', '推理规则', '父文本格式']
     loop_include_keys = ['推理', '计算', '绘图', '表格']
     data = read_xlsx(file_path, col_keys = col_keys)
     data = [a for a in data if a.get('参数名称') is not None]

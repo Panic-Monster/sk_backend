@@ -9,6 +9,7 @@ import re
 
 import  requests
 
+from app.utils.layerouted import layerouted_fwbgs
 from configs.index import get_sankua_config, get_sankua_tuili_db_data
 from app.utils.baseUtil import bimports, bpath, btranslate, gfloat, try_eval, try_eval_function
 from app.utils.sankuaUtil import huitu_thread_pool_executor, tiqu_prompt, tiqu_thread_pool_executor, tuili_prompt, \
@@ -452,6 +453,10 @@ def tpl_tiqu_v7(tpl_content: str, file_infos: dict, tiankong_data: dict, config_
     
     sankua_config = get_sankua_config(config_filename, *key_map_origin_key.keys())
     fmt_config = {a.get('参数名称'): a.get('格式化') for a in sankua_config if a.get('格式化')}
+    
+    # 格式和父文本处理
+    fwb_expression_map = {a.get('参数名称'):a.get('父文本格式') for a in sankua_config if a.get('参数名称') and a.get('父文本格式')}
+    layerouted_fwbgs(file_infos, fwb_expression_map)
 
     print()
     print('默认数据start')
