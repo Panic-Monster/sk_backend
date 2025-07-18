@@ -1,4 +1,5 @@
 import os
+import platform
 import re
 import subprocess
 import sys
@@ -163,50 +164,105 @@ def extract_text_from_docx(file_bytes):
 
 
 def convertWord(docx_path, pdf_path=None):
-    """跨平台 Word 转 PDF：Windows 使用 docx2pdf，Linux 使用 libreoffice"""
-    if sys.platform.startswith('win'):
+    """
+    将Word文档转换为PDF，支持 Windows 和 Linux 系统。
+    - Windows 优先使用 docx2pdf，其次 win32com，最后尝试 LibreOffice
+    - Linux 仅支持 LibreOffice
+    :param input_path: Word文件路径（.doc 或 .docx）
+    :param output_path: 目标PDF文件路径
+    """
+    if not os.path.exists(docx_path):
+        raise FileNotFoundError(f"Word 文件不存在: {docx_path}")
+
+    pf = platform.system()
+
+    if "Windows" in pf:
         try:
+            # 方法1：尝试使用 docx2pdf
             import pythoncom
-            pythoncom.CoInitialize()  # 显式初始化 COM
-
-            from docx2pdf import convert as docx2pdf_convert
-        except ImportError:
-            raise RuntimeError("请先安装 docx2pdf：pip install docx2pdf")
-
-        try:
-            if pdf_path:
-                output_dir = os.path.dirname(pdf_path)
-                os.makedirs(output_dir, exist_ok=True)
-                docx2pdf_convert(docx_path, output_dir)
-
-                generated_pdf = os.path.join(output_dir, os.path.splitext(os.path.basename(docx_path))[0] + ".pdf")
-                if generated_pdf != pdf_path:
-                    os.rename(generated_pdf, pdf_path)
-            else:
-                docx2pdf_convert(docx_path)
-        finally:
-            pythoncom.CoUninitialize()  # 清理 COM 环境
-
-    else:
-        outdir = os.path.dirname(docx_path)
-        libreoffice_cmd = 'libreoffice'
+            from docx2pdf import convert
+            pythoncom.CoInitialize()
+            try:
+                convert(docx_path, pdf_path)
+                return
+            finally:
+                pythoncom.CoUninitialize()
+        except Exception as e:
+            print(f"docx2pdf 转换失败，尝试 win32com 方法: {e}")
 
         try:
-            subprocess.run([
-                libreoffice_cmd,
+            # 方法2：使用 win32com
+            import win32com.client
+            import time
+
+            word = win32com.client.Dispatch("Word.Application")
+            word.Visible = False
+            word.DisplayAlerts = False
+
+            try:
+                doc = word.Documents.Open(str(docx_path))
+                doc.SaveAs(str(pdf_path), FileFormat=17)  # 17 表示 PDF
+                doc.Close()
+                return
+            except Exception as inner_e:
+                print(f"win32com 转换失败: {inner_e}")
+                raise
+            finally:
+                try:
+                    word.Quit()
+                except:
+                    pass
+                try:
+                    del word
+                except:
+                    pass
+                time.sleep(1)
+        except ImportError as e:
+            print(f"win32com 不可用: {e}")
+
+        # 方法3：尝试使用 LibreOffice
+        try:
+            cmd = [
+                'soffice',
                 '--headless',
                 '--convert-to', 'pdf',
-                '--outdir', outdir,
-                docx_path
-            ], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        except FileNotFoundError:
-            raise RuntimeError("LibreOffice 未安装或未加入环境变量，请先安装 libreoffice")
-        except subprocess.CalledProcessError as e:
-            raise RuntimeError(f"LibreOffice 转换失败: {e.stderr.decode()}")
+                '--outdir', os.path.dirname(pdf_path),
+                str(docx_path)
+            ]
+            subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
-        generated_pdf = os.path.splitext(docx_path)[0] + '.pdf'
-        if pdf_path and pdf_path != generated_pdf:
-            os.rename(generated_pdf, pdf_path)
+            generated_pdf = os.path.join(
+                os.path.dirname(pdf_path),
+                os.path.splitext(os.path.basename(docx_path))[0] + ".pdf"
+            )
+            if generated_pdf != pdf_path:
+                os.rename(generated_pdf, pdf_path)
+            return
+        except (subprocess.CalledProcessError, FileNotFoundError) as e:
+            raise RuntimeError(f"LibreOffice 转换失败: {e}")
+
+    elif "Linux" in pf:
+        try:
+            cmd = [
+                'libreoffice',
+                '--headless',
+                '--convert-to', 'pdf:writer_pdf_Export',
+                '--outdir', os.path.dirname(pdf_path),
+                docx_path
+            ]
+            subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+            generated_pdf = os.path.join(
+                os.path.dirname(pdf_path),
+                os.path.splitext(os.path.basename(docx_path))[0] + ".pdf"
+            )
+            if generated_pdf != pdf_path:
+                os.rename(generated_pdf, pdf_path)
+            return
+        except subprocess.CalledProcessError as e:
+            raise RuntimeError(f"LibreOffice 转换失败: {str(e)}")
+    else:
+        raise RuntimeError(f"当前系统不支持 Word 转 PDF 操作: {pf}")
 
 
 def parse_word_file(file_path: str, parse_type: str):
@@ -242,14 +298,15 @@ def parse_word_file(file_path: str, parse_type: str):
             result_page = {}
             result_line = []
             section_map = {}
-
+            skipped_pages = []  # 存储所有跳过的页内容
             current_section = "section_1"
             section_index = 1
             title_count = 0
             found_attachment = False  # 附件:计算书
 
-            # 匹配类似“1.标题”或“二、标题”类大标题（兼容格式）
-            title_pattern = re.compile(r"^\s*(\d{1,2}[\.\、])\s*[\u4e00-\u9fa5]{2,30}\s*$")
+            title_pattern = re.compile(
+                r"^\s*(?:\d{1,2}|[一二三四五六七八九十]{1,3})[\.、]\s*[\u4e00-\u9fa5]{2,30}\s*$"
+            )
 
             with fitz.open(pdf_path) as doc:
                 for i, page in enumerate(doc, start=1):
@@ -267,22 +324,31 @@ def parse_word_file(file_path: str, parse_type: str):
                                 result_line.append(line)
 
                     if 'section' in parse_type:
-                        is_new_title = any(re.match(title_pattern, line.strip()) for line in lines)
+                        if re.search(r"\.{6,}", page_content):
+                            skipped_pages.append({f"page_{i}": {"content": page_content}})
+                            continue
+
+                        is_new_title = any(
+                            re.match(title_pattern, line.strip())
+                            for line in lines
+                        )
+
                         if "附件:计算书" in page_content and not found_attachment:
-                            # 附件归为最后一节
                             section_index += 1
                             current_section = f"section_{section_index}"
                             found_attachment = True
                         elif is_new_title:
                             title_count += 1
-                            if title_count % 2 == 1 and title_count > 1 and not found_attachment:
+                            if title_count > 1 and not found_attachment:
                                 section_index += 1
                                 current_section = f"section_{section_index}"
 
                         section_map.setdefault(current_section, []).append(
                             {f"page_{i}": {"content": page_content}}
                         )
-
+            # ✅ 将跳过的页统一加到最后一个 section 中
+            if 'section' in parse_type and skipped_pages:
+                section_map = {"section_0": skipped_pages, **section_map}  # 插入最前面
             if 'section' in parse_type:
                 return section_map
             elif 'page' in parse_type:

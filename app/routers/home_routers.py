@@ -1208,18 +1208,18 @@ def tongyi_check():
                 "model": "SGGM-NLP-72B-1.3.4-R",
                 "messages": [
                     {"role": "system", "content": AI_CHECK_SYSTEM_PROMPT},
-                    {"role": "user", "content": section_content}
+                    {"role": "user", "content": str(section_content)}
                 ],
                 "stream": "false",
                 "temperature": "0.1",
                 "top_p": "0.3",
                 "presence_penalty": "0"
             }
-            response = requests.post(big_model_url, headers=big_model_headers, data=json.dumps(big_model_payload))
+            response = requests.post(big_model_url, headers=big_model_headers, json=big_model_payload,timeout=300)
             response.raise_for_status()
             return section_name, response.json()
 
-        with ThreadPoolExecutor(max_workers=10) as executor:
+        with ThreadPoolExecutor(max_workers=20) as executor:
             # 格式检查任务
             future_format = executor.submit(check_document_format_with_page, file_path)
             # 多个section模型并发请求
