@@ -11,7 +11,7 @@ from PIL import Image
 images_dir = Path('app/static/images')
 # 创建该目录及其所有不存在的父目录（包括祖父文件夹）
 images_dir.mkdir(parents=True, exist_ok=True)
-images_proxy = 'http://localhost:5000/images'
+images_proxy = '/static/images'
 
 # 表格名称：表格的上一行是xxx表 > table_names > n
 # 图片命名：图片的下一行是xxx图 > 表格名称 + n > n
