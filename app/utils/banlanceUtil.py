@@ -13,7 +13,7 @@ from app.utils.requestProxy import proxy_request
 from configs import app_config
 
 
-def get_active_server(user_id):
+def get_active_server(user_id) -> tuple[str, dict]:
     t = time.time()
     active_server = None
     server_key = get_user_server_key(user_id)
@@ -25,22 +25,20 @@ def get_active_server(user_id):
     
     if not active_server:
         active_main_servers = [v for k,v in app_config.LMP_CLOUD_IAS_MAIN_SERVER_MAP.items() if not RedisManager.get(get_inactive_server_key(k))]
-        active_server_item = select_server(active_main_servers)  # 如果没有分配服务器，则选择一个
-        if not active_server_item:
+        active_server = select_server(active_main_servers)  # 如果没有分配服务器，则选择一个
+        if not active_server:
             active_backup_servers = [v for k,v in app_config.LMP_CLOUD_IAS_BACKUP_SERVER_MAP.items() if not RedisManager.get(get_inactive_server_key(k))]
-            active_server_item = select_server(active_backup_servers)  # 如果没有分配服务器，则选择一个
-        if not active_server_item:
+            active_server = select_server(active_backup_servers)  # 如果没有分配服务器，则选择一个
+        if not active_server:
             raise Exception('has no active_server')
-        active_server = str(active_server_item.get('server'))
         RedisManager.set(server_key, active_server, ex=app_config.LMP_CLOUD_IAS_SERVER_EXPIRE_TIME)  # 设置过期时间
     else:
         inactive_server = RedisManager.get(get_inactive_server_key(active_server))
         if inactive_server:
             active_backup_servers = [v for k,v in app_config.LMP_CLOUD_IAS_BACKUP_SERVER_MAP.items() if not RedisManager.get(get_inactive_server_key(k))]
-            active_server_item = select_server(active_backup_servers)  # 如果没有分配服务器，则选择一个
-            if not active_server_item:
+            active_server = select_server(active_backup_servers)  # 如果没有分配服务器，则选择一个
+            if not active_server:
                 raise Exception('has no active_server')
-            active_server = str(active_server_item.get('server'))
     print('get_active_server const time = ', time.time() - t)
     return user_id, active_server
 
@@ -66,16 +64,15 @@ def balance_proxy_request(user_id, subpath='', on_url=None, **kargs):
     if not active_server:
         return None
     
-    active_server_config = app_config.LMP_CLOUD_IAS_MAIN_SERVER_MAP.get(active_server) if active_server in app_config.LMP_CLOUD_IAS_MAIN_SERVER_MAP else app_config.LMP_CLOUD_IAS_BACKUP_SERVER_MAP.get(active_server)
-    
     url = ''
     if on_url:
-        url0 = on_url(active_server_config)
+        url0 = on_url(active_server)
         url = urljoin(url0, subpath)
     else:
-        url = urljoin(active_server, subpath)
+        url0 = str(active_server.get('server'))
+        url = urljoin(url0, subpath)
     
-    headers = { 'Authorization': active_server_config.get('authorization') }
+    headers = { 'Authorization': active_server.get('authorization') }
     
     def fail():
         inactive_server_key = get_inactive_server_key(active_server)
