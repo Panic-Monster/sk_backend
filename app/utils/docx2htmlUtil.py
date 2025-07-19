@@ -3,15 +3,11 @@ import os
 from pathlib import Path
 import re
 from typing import IO, Callable, Union
+import uuid
 from docx import Document
 from docx.enum.text import WD_PARAGRAPH_ALIGNMENT
 import time
 from PIL import Image
-
-images_dir = Path('app/static/images')
-# 创建该目录及其所有不存在的父目录（包括祖父文件夹）
-images_dir.mkdir(parents=True, exist_ok=True)
-images_proxy = '/static/images'
 
 # 表格名称：表格的上一行是xxx表 > table_names > n
 # 图片命名：图片的下一行是xxx图 > 表格名称 + n > n
@@ -132,9 +128,9 @@ def extract_images_from_cell(cell, doc, g_opts:dict={}):
             image_data = rel.target_part.blob
             image = Image.open(io.BytesIO(image_data))
             image_style = f"width: {image.width / 2}px; height: {image.height / 2}px"
-            image_name = f'image_{g_opts['image_index']}.png'
+            image_name = f'image_{str(uuid.uuid4())}.png'
             g_opts['image_index'] += 1
-            image_path = images_dir / image_name
+            image_path = f'{opts.get('images_dir')}/{image_name}' if opts.get('images_dir') else image_name
             image_url = f'{images_proxy}/{image_name}'
             image.save(image_path, format='PNG')
             image.close()
@@ -266,8 +262,8 @@ def docx2html(docx: str | IO[bytes], filename: str = '', opts:dict = {}):
                                 g_opts['image_index'] += 1
                     image_style = f"width: {image.width / 2}px; height: {image.height / 2}px"
                     image_name = f'{cleaned_text}.png' if cleaned_text else f'image_{g_opts['image_index']}.png'
-                    image_path = images_dir/image_name
-                    image_url = f'{images_proxy}/{image_name}'
+                    image_path = f'{opts.get('images_dir')}/{image_name}' if opts.get('images_dir') else image_name
+                    image_url = f'{opts.get('images_proxy')}/{image_name}' if opts.get('images_proxy') else image_name
                     image.save(image_path, format='PNG')
                     image.close()
                     if g_opts.get('style_enable'):
@@ -342,9 +338,20 @@ if __name__ == "__main__":
     docx_name_prefix = '1'
     docx = Path(__file__).parent/f'{docx_name_prefix}.docx'
     out_path = Path(__file__).parent/f'{docx_name_prefix}.html'
+    
+    images_dir = Path('app/static/images')
+    # 创建该目录及其所有不存在的父目录（包括祖父文件夹）
+    images_dir.mkdir(parents=True, exist_ok=True)
+    images_proxy = '/static/images'
+    
+    opts = {
+        'images_proxy': images_proxy,
+        'images_dir': images_dir,
+    }
+
     # 处理docx文件
     time1 = time.time()
-    content = docx2html(str(docx))
+    content = docx2html(str(docx), opts=opts)
     # 将内容写入txt文件
     with open(out_path.resolve(), 'w', encoding='utf-8') as f:
         f.write(content)

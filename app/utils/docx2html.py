@@ -122,6 +122,7 @@ def word_to_html(docx_path, images_dir, images_proxy,tables_dir):
     content = ['<meta charset="UTF-8">',
                 f'<title>{os.path.basename(docx_path)}</title>', ]
     image_index = 0
+    image__logo_index = 0
     found_calculation_book = False  # 是否遇到计算书标题
     found_survey_record = False     # 是否遇到现场勘察记录标题
     between_titles_placeholder_added = False
@@ -202,14 +203,14 @@ def word_to_html(docx_path, images_dir, images_proxy,tables_dir):
                                     next_para = doc.paragraphs[i + 1]
                                     image_caption = next_para.text.strip().split(" ")[-1]
                                     cleaned_text = re.sub(r'\${.*?}|～', '', image_caption)
-                                    image_index += 1
+                                    image__logo_index += 1
                         image_style = f"width: {image.width / 2}px; height: {image.height / 2}px"
-                        image_name = f'{cleaned_text}.png' if cleaned_text else f'image_{image_index}.png'
+                        image_name = f'{cleaned_text}.png' if cleaned_text else f'logo_{image__logo_index}.png'
                         image_path = os.path.join(images_dir, image_name)
                         image_url = f'{images_proxy}/{image_name}'
                         image.save(image_path, format='PNG')
                         image.close()
-                        if "image" in image_name:
+                        if "logo" in image_name:
                             content.append(
                             f"""<div style=\"text-align: center\"><img style=\"{image_style}\" src=\"{image_url}\" alt=\"Image\"></div>""")
                         elif  "公式" in cleaned_text:
@@ -652,31 +653,7 @@ def detect_merged_cells_fast(table, g_opts:dict):
 
     return merge_info
 
-def text_alignment_normal(para, type=None):
-    stype = ''
-    if para.alignment:
-        if para.alignment.value == 1:
-            stype += "text-align: center;"
-        elif para.alignment.value == 2:
-            stype += "text-align: right;"
-        elif para.alignment.value == 0:
-            stype += "text-align: left;"
-    else:
-        stype += "text-align: left;"
 
-    if type in ['Normal', ' ', 'List']:
-        stype += "text-indent: 2em"
-    return stype
-
-def text_alignment_title(para, text_alignment_style, style_enable=False):
-    level = int(para.style.name.split()[1])
-    if level in [1, 4]:
-        style_item = f' style="{text_alignment_style + "text-indent: 2em;"}"' if style_enable else ''
-        return f"""<h{level}{style_item}>{para.text}</h{level}>"""
-    elif level in [2, 3]:
-        style_item = f' style="{text_alignment_style + "font-weight:bold;text-indent: 2em;"}"' if style_enable else ''
-        return f"""<h{level}{style_item}">{para.text}</h{level}>"""
-    
 def extract_images_from_cell(cell, doc, g_opts:dict={}):
     # 查找所有图片节点
     img_htmls = []
@@ -778,11 +755,11 @@ def docx2html(docx: str | IO[bytes], filename: str = '', style_enable=False, ima
             if element.tag.endswith('p'):
                 para = para_map.get(element, None)
                 if para and para.text.strip():
-                  align_style = text_alignment_normal(para, para.style.name) if style_enable else ''
-                style_attr = f' style="{align_style}"' if style_enable else ''
-                if para.style.name.startswith("Heading") and  "现场勘察记录" in para.text.strip():
-                # if para and  "现场勘察记录" in para.text.strip():
-                    found_title = True
+                    align_style = text_alignment_normal(para, para.style.name) if style_enable else ''
+                    style_attr = f' style="{align_style}"' if style_enable else ''
+                    if para.style.name.startswith("Heading") and  "现场勘察记录" in para.text.strip():
+                    # if para and  "现场勘察记录" in para.text.strip():
+                        found_title = True
             continue  # 没找到标题前，跳过后续处理
         
         # 下面的内容只会在找到标题后执行
@@ -883,7 +860,7 @@ def test_docx2html_speed(docx_path, image_enable_callback):
     return html
 
 if __name__ == "__main__":
-    docx_name_prefix = '跨铁路'
+    docx_name_prefix = '跨输电线718'
     # docx_name_prefix = sys.argv[1]
     # img_names = ['xxx示意图', 'xxx示意图']
     # 设置文件路径

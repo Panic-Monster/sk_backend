@@ -150,8 +150,25 @@ def extract_voltage_level(text):
         return voltage
     return None
 
+def image_enable(g_opts: dict, contents, type):
+    if not hasattr(g_opts, '_table_index') or not isinstance(g_opts['_table_index'], int):
+        g_opts['_table_index'] = 0
+    content = ''.join(contents)
+    if '现场勘察记录' in content:
+        g_opts['_table_index'] += 1
+    if g_opts['_table_index'] > 0:
+        if type == '<table>':
+            return True
+        elif type == '</table>':
+            g_opts['_table_index'] -= 1
+            return g_opts['_table_index'] > 0
+        else:
+            return False
+    return False
+
+
 def read_fmted_file(fmted_file):
-    filename, file_bytes = fmted_file
+    filename, file_bytes, opts = fmted_file
     print(f'[read_fmted_file] = {filename}, file_bytes = {file_bytes}')
     content = ''
     t = time.time()
@@ -164,28 +181,20 @@ def read_fmted_file(fmted_file):
             ws = wb[sheet]
             content += '\n'.join(['\t'.join([str(cell.value) for cell in row]) for row in ws.iter_rows()])
     elif filename.endswith('.docx'):
-        def image_enable(g_opts: dict, contents, type):
-            if not hasattr(g_opts, '_table_index') or not isinstance(g_opts['_table_index'], int):
-                g_opts['_table_index'] = 0
-            content = ''.join(contents)
-            if '现场勘察记录' in content:
-                g_opts['_table_index'] += 1
-            if g_opts['_table_index'] > 0:
-                if type == '<table>':
-                    return True
-                elif type == '</table>':
-                    g_opts['_table_index'] -= 1
-                    return g_opts['_table_index'] > 0
-                else:
-                    return False
-            return False
-        opts = {
+        scheme_type = opts.get('scheme_type')
+        images_dir = Path(f'app/static/images/{scheme_type}' if scheme_type else 'app/static/images')
+        # 创建该目录及其所有不存在的父目录（包括祖父文件夹）
+        images_dir.mkdir(parents=True, exist_ok=True)
+        
+        file_opts = {
             # 'style_enable': False,
             'image_enable': image_enable,
             # 'enable_elements': ['table', 'img', 'title'],
             # 'disable_elements': ['title'],
+            'images_proxy': f'/static/images/{scheme_type}' if scheme_type else 'app/static/images',
+            'images_dir': images_dir,
         }
-        content = docx2html(file_bytes, filename=filename, opts=opts)
+        content = docx2html(file_bytes, filename=filename, opts=file_opts)
     elif filename.endswith('.md') or filename.endswith('.html'):
         content = file_bytes.getvalue().decode('utf-8')
     else:
@@ -425,7 +434,7 @@ def get_request_data_v7(request):
     
     return files, intention_data, scheme_type
 
-def read_files_v7(files, progress_callback=None):
+def read_files_v7(files, progress_callback=None, opts={}):
     fmted_files = []
     index = 0
     # 并行处理远程文件
@@ -439,7 +448,7 @@ def read_files_v7(files, progress_callback=None):
                     filename, file_bytes = future.result()
                     if file_bytes:
                         # file_bytes.seek(0)
-                        fmted_files.append((filename, file_bytes))
+                        fmted_files.append((filename, file_bytes, opts))
                 except Exception as e:
                     print(f"获取 {url} 失败: {str(e)}")
                     # 可以选择添加一个空的BytesIO或者跳过

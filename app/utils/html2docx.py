@@ -23,7 +23,7 @@ from docx.text.paragraph import Paragraph
 import tempfile
 import shutil
 import sys
-# import uno
+import uno
 import traceback
 
 def set_fixed_line_spacing(paragraph, line_spacing_pt=28):
@@ -280,13 +280,13 @@ def html_to_word(out_path, file_content, img_dict):
                 #     doc.add_section()
                 # run = paragraph.add_run("".join(text.split(" ")[:-1]) + "."*30 + text.split(" ")[-1])
                 # continue
-        # elif tag.name == 'h1':
-        #     run = paragraph.add_run(text)
-        #     text = tag.get_text().strip()
-        #     if "编制说明" in text:
-        #         # new_paragraph = .insert_paragraph_before()
-        #         paragraph.add_run().add_break(WD_BREAK.PAGE)
-                # run.add_break(WD_BREAK.LINE)
+        elif tag.name == 'h1':
+            run = paragraph.add_run(text)
+            text = tag.get_text().strip()
+            if "编制说明" in text:
+                # new_paragraph = .insert_paragraph_before()
+                paragraph.add_run().add_break(WD_BREAK.PAGE)
+                run.add_break(WD_BREAK.LINE)
             
         # 处理图片（div下有img）
         elif tag.name == 'div' and tag.find('img'):
@@ -814,6 +814,7 @@ def html_to_word(out_path, file_content, img_dict):
     set_page_header_from_page5(out_path, soup)
     # output_directory = None  # 设置为None则使用Word文件所在目录
     # main(out_path, output_directory)
+    add_toc_with_libreoffice_final(out_path)
 
 def set_page_header_from_page5(out_path, soup):
     doc = Document(out_path)
@@ -1254,7 +1255,7 @@ def add_toc_with_libreoffice_final(docx_path):
                     return
             
             print("执行目录添加脚本...")
-            # add_table_of_contents(docx_path)
+            add_table_of_contents(docx_path)
             
         except subprocess.TimeoutExpired:
             print("LibreOffice操作超时")
@@ -1302,60 +1303,60 @@ def main(docx_path, output_dir=None):
     except Exception as e:
         print(f"处理过程中出错: {e}")
 
-# def add_table_of_contents(doc_path):
-#     try:
-#         localContext = uno.getComponentContext()
-#         resolver = localContext.ServiceManager.createInstanceWithContext(
-#             "com.sun.star.bridge.UnoUrlResolver", localContext)
-#         context = resolver.resolve("uno:socket,host=localhost,port=2003;urp;StarOffice.ComponentContext")
-#         desktop = context.ServiceManager.createInstanceWithContext("com.sun.star.frame.Desktop", context)
-#         print("连接成功")
-#         # 打开文档
-#         url = uno.systemPathToFileUrl(str(doc_path))
-#         doc = desktop.loadComponentFromURL(url, "_blank", 0, ())
+def add_table_of_contents(doc_path):
+    try:
+        localContext = uno.getComponentContext()
+        resolver = localContext.ServiceManager.createInstanceWithContext(
+            "com.sun.star.bridge.UnoUrlResolver", localContext)
+        context = resolver.resolve("uno:socket,host=localhost,port=2003;urp;StarOffice.ComponentContext")
+        desktop = context.ServiceManager.createInstanceWithContext("com.sun.star.frame.Desktop", context)
+        print("连接成功")
+        # 打开文档
+        url = uno.systemPathToFileUrl(str(doc_path))
+        doc = desktop.loadComponentFromURL(url, "_blank", 0, ())
 
-#         if not doc.supportsService("com.sun.star.text.TextDocument"):
-#             print("不是Writer文档，无法添加目录")
-#             doc.close(True)
-#             return
+        if not doc.supportsService("com.sun.star.text.TextDocument"):
+            print("不是Writer文档，无法添加目录")
+            doc.close(True)
+            return
 
-#         text = doc.Text
-#         cursor = text.createTextCursor()
-#         cursor.gotoStart(False)
+        text = doc.Text
+        cursor = text.createTextCursor()
+        cursor.gotoStart(False)
 
-#         toc = doc.createInstance("com.sun.star.text.ContentIndex")
-#         toc.setPropertyValue("Title", "")
-#         toc.setPropertyValue("Level", 2)
-#         toc.setPropertyValue("CreateFromOutline", True)
-#         # toc.setPropertyValue("UseHyperlinks", True)
-#         # toc.setPropertyValue("UseOutlineLevels", True)
-#         # toc.setPropertyValue("Protected", False)
-#         # toc.setPropertyValue("Bookmark", "TOC")  # 删除此行，因不被支持
-#         n = 52  # 第几个段落后
-#         count = 0
-#         enum = text.createEnumeration()
-#         while enum.hasMoreElements():
-#             para = enum.nextElement()
-#             if para.supportsService("com.sun.star.text.Paragraph"):
-#                 count += 1
-#                 if count == n:
-#                     cursor.gotoRange(para.End, False)
-#                     text.insertTextContent(cursor, toc, False)
-#                     break
-#         # text.insertTextContent(cursor, toc, False)
-#         # 刷新所有目录字段，确保目录页码和实际页码一致
-#         for index in doc.getDocumentIndexes():
-#             index.update()
-#         doc.store()
-#         doc.close(True)
-#         print("目录添加成功")
-#     except Exception as e:
-#         traceback.print_exc()
-#         print(f"添加目录时出错: {e}")
-#         try:
-#             doc.close(False)
-#         except:
-#             pass
+        toc = doc.createInstance("com.sun.star.text.ContentIndex")
+        toc.setPropertyValue("Title", "")
+        toc.setPropertyValue("Level", 2)
+        toc.setPropertyValue("CreateFromOutline", True)
+        # toc.setPropertyValue("UseHyperlinks", True)
+        # toc.setPropertyValue("UseOutlineLevels", True)
+        # toc.setPropertyValue("Protected", False)
+        # toc.setPropertyValue("Bookmark", "TOC")  # 删除此行，因不被支持
+        n = 52  # 第几个段落后
+        count = 0
+        enum = text.createEnumeration()
+        while enum.hasMoreElements():
+            para = enum.nextElement()
+            if para.supportsService("com.sun.star.text.Paragraph"):
+                count += 1
+                if count == n:
+                    cursor.gotoRange(para.End, False)
+                    text.insertTextContent(cursor, toc, False)
+                    break
+        # text.insertTextContent(cursor, toc, False)
+        # 刷新所有目录字段，确保目录页码和实际页码一致
+        for index in doc.getDocumentIndexes():
+            index.update()
+        doc.store()
+        doc.close(True)
+        print("目录添加成功")
+    except Exception as e:
+        traceback.print_exc()
+        print(f"添加目录时出错: {e}")
+        try:
+            doc.close(False)
+        except:
+            pass
 
 if __name__ == "__main__":
     data = {
@@ -1368,17 +1369,17 @@ if __name__ == "__main__":
           "跨越架正面示意图_小号侧": "<img src=\"/data/draw/out10_f9b0e19d-0b14-4557-b939-9a8d0ef1bc23.png\" />",
           "跨越高速公路侧面示意图": "<img src=\"/data/draw/out9_358f70ac-6f5c-4616-bfc4-7505b293939c.png\" />"
       }
-    docx_name_prefix = '跨输电线703'
-    html_path = Path('static/test1/', f'{docx_name_prefix}.html').resolve()
-    images_dir = Path(f"app/static/images/",docx_name_prefix).resolve()
+    docx_name_prefix = '跨铁路0618'
+    #html_path = Path('static/test1/', f'{docx_name_prefix}.html').resolve()
+    #images_dir = Path(f"app/static/images/",docx_name_prefix).resolve()
+    #img_dir = "http://120.26.193.92:90/data/draw/"
+    #img_dict = {"static":images_dir,"draw":img_dir}
+    #docx_path = Path(f'static/test1/', f'{docx_name_prefix}_{str(uuid.uuid4())}.docx').resolve()
+    html_path = Path(f'{docx_name_prefix}.html').resolve()
+    images_dir = Path('images').resolve()
     img_dir = "http://120.26.193.92:90/data/draw/"
     img_dict = {"static":images_dir,"draw":img_dir}
-    docx_path = Path(f'static/test1/', f'{docx_name_prefix}_{str(uuid.uuid4())}.docx').resolve()
-    # html_path = Path(f'{docx_name_prefix}.html').resolve()
-    # images_dir = Path('images').resolve()
-    # img_dir = "http://120.26.193.92:90/data/draw/"
-    # img_dict = {"static":images_dir,"draw":img_dir}
-    # docx_path = Path(f'{docx_name_prefix}_{str(uuid.uuid4())}.docx').resolve()
+    docx_path = Path(f'{docx_name_prefix}_{str(uuid.uuid4())}.docx').resolve()
     # 打开并读取HTML文件
     with open(html_path, 'r', encoding='utf-8') as file:
         content = file.read()

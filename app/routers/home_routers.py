@@ -690,6 +690,10 @@ def tongyi_tuili_v7():
     files, intention_data, scheme_type = get_request_data_v7(request)
     filename = f'{scheme_type}参数_推理_{uuid.uuid4()}.xlsx'
     app = current_app._get_current_object()
+    
+    opts = {
+        'scheme_type': scheme_type
+    }
 
     def background_task():
         data, file_infos = read_files_v7(files, progress_callback=lambda progress: RedisManager.set(filename, {'status': 'pending', 'progress': math.floor(progress * TUILI_MIN_PROGRESS/ 100), 'message': '文件读取中...'}))
@@ -964,19 +968,28 @@ def test_get_prompt():
     intention_data = request.form.get('intention_data')  # 假设有一个名为 textField 的文本字段
     if not isinstance(intention_data, str):
         raise Exception('intention_data 必须是字符串')
+    intention_data = extract_intention_data(intention_data)
+    scheme_type = intention_data.get('方案类型')
+    
     file = request.files.get('file')
     # 获取文件内容为 BytesIO 对象
     file_bytesio = BytesIO(file.read())
     # 重置文件指针位置（因为 read() 会移动指针到末尾）
     file_bytesio.seek(0)
-    file_read_res = read_fmted_file((file.filename, file_bytesio))
+    
+    images_dir = Path(f'app/static/images/{scheme_type}')
+    # 创建该目录及其所有不存在的父目录（包括祖父文件夹）
+    images_dir.mkdir(parents=True, exist_ok=True)
+    
+    opts = {
+        'scheme_type': scheme_type,
+    }
+    file_read_res = read_fmted_file((file.filename, file_bytesio), opts=opts)
     content = file_read_res.get('content')
 
     cliped_res = workflow_clip_contents.main([content])
     cliped_contents = cliped_res.get('result', [])
 
-    intention_data = extract_intention_data(intention_data)
-    scheme_type = intention_data.get('方案类型')
     config_filename = f'{scheme_type}.xlsx'
     tpl_path = Path(f'app/static/{scheme_type}.html').resolve()
 
