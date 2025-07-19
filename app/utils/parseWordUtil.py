@@ -310,7 +310,8 @@ def parse_word_file(file_path: str, parse_type: str):
                 r"^\s*(?:\d{1,2}|[一二三四五六七八九十]{1,3})[\.、]\s*[\u4e00-\u9fa5]{2,30}\s*$"
             )
 
-            with fitz.open(pdf_path) as doc:
+            doc = fitz.Document(pdf_path)
+            try:
                 for i, page in enumerate(doc, start=1):
                     lines = clean_text(page.get_text())
                     page_content = "\n".join(lines)
@@ -359,7 +360,8 @@ def parse_word_file(file_path: str, parse_type: str):
                             {f"page_{i}": {"content": page_content}}
                         )
                         section_char_count += page_len
-
+            finally:
+                doc.close()
             # 将跳过的页统一加到最前面
             if 'section' in parse_type and skipped_pages:
                 section_map = {"section_0": skipped_pages, **section_map}

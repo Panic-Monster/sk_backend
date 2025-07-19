@@ -3,7 +3,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.models.message import Message
 from app.utils.database import paginate_query
 from app.utils.exceptions import DatabaseError
-from app.extensions.db_extension import db
+# from app.extensions.db_extension import db
+from owl_admin.ext import db
 from app.utils.jsonUtil import toJson
 
 class MessageService:

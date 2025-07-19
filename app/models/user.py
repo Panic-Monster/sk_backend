@@ -1,4 +1,5 @@
-from app.extensions.db_extension import db
+# from app.extensions.db_extension import db
+from owl_admin.ext import db
 from werkzeug.security import generate_password_hash, check_password_hash
 
 class User(db.Model):

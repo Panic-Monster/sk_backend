@@ -1,7 +1,8 @@
 from contextlib import contextmanager
 from typing import Iterator
 from sqlalchemy.orm import Session
-from app.extensions.db_extension import db
+# from app.extensions.db_extension import db
+from owl_admin.ext import db
 from app.utils.exceptions import DatabaseError
 
 @contextmanager
