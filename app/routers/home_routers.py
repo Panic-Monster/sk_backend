@@ -1215,6 +1215,7 @@ def tongyi_check():
                 "top_p": "0.3",
                 "presence_penalty": "0"
             }
+            print(section_name+f"请求体总字符数: {len(json.dumps(big_model_payload))}")
             response = requests.post(big_model_url, headers=big_model_headers, json=big_model_payload,timeout=300)
             response.raise_for_status()
             return section_name, response.json()

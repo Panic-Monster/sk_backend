@@ -304,6 +304,8 @@ def parse_word_file(file_path: str, parse_type: str):
             title_count = 0
             found_attachment = False  # 附件:计算书
 
+            section_char_count = 0  # 当前 section 的字符数
+
             title_pattern = re.compile(
                 r"^\s*(?:\d{1,2}|[一二三四五六七八九十]{1,3})[\.、]\s*[\u4e00-\u9fa5]{2,30}\s*$"
             )
@@ -312,6 +314,7 @@ def parse_word_file(file_path: str, parse_type: str):
                 for i, page in enumerate(doc, start=1):
                     lines = clean_text(page.get_text())
                     page_content = "\n".join(lines)
+                    page_len = len(page_content)
 
                     if 'page' in parse_type:
                         result_page[f"page_{i}"] = {"content": page_content}
@@ -333,22 +336,34 @@ def parse_word_file(file_path: str, parse_type: str):
                             for line in lines
                         )
 
+                        # 标题逻辑
                         if "附件:计算书" in page_content and not found_attachment:
                             section_index += 1
                             current_section = f"section_{section_index}"
+                            section_char_count = 0
                             found_attachment = True
                         elif is_new_title:
                             title_count += 1
                             if title_count > 1 and not found_attachment:
                                 section_index += 1
                                 current_section = f"section_{section_index}"
+                                section_char_count = 0
+
+                        # 如果当前 section 已经超过 10000 字符，则拆成新的 section
+                        if section_char_count + page_len > 3000:
+                            section_index += 1
+                            current_section = f"section_{section_index}"
+                            section_char_count = 0
 
                         section_map.setdefault(current_section, []).append(
                             {f"page_{i}": {"content": page_content}}
                         )
-            # ✅ 将跳过的页统一加到最后一个 section 中
+                        section_char_count += page_len
+
+            # 将跳过的页统一加到最前面
             if 'section' in parse_type and skipped_pages:
-                section_map = {"section_0": skipped_pages, **section_map}  # 插入最前面
+                section_map = {"section_0": skipped_pages, **section_map}
+
             if 'section' in parse_type:
                 return section_map
             elif 'page' in parse_type:
@@ -357,3 +372,4 @@ def parse_word_file(file_path: str, parse_type: str):
                 return result_line
 
     raise ValueError("暂不支持的解析类型")
+
