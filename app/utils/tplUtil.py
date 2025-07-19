@@ -9,6 +9,7 @@ import re
 
 import  requests
 
+from app.utils import workflow_clip_contents
 from configs.index import get_sankua_config, get_sankua_tuili_db_data
 from app.utils.baseUtil import bimports, bpath, btranslate, gfloat, try_eval, try_eval_function
 from app.utils.sankuaUtil import huitu_thread_pool_executor, tiqu_prompt, tiqu_thread_pool_executor, tuili_prompt, \
@@ -485,7 +486,9 @@ def tpl_tiqu_v7(tpl_content: str, file_infos: dict, tiankong_data: dict, config_
         dict(tiqu_prompt_items[i:i + app_config.TIQU_SIZE])
         for i in range(0, len(tiqu_prompt_items), app_config.TIQU_SIZE)
     ]
-    file_contents = [a.get('content') for a in file_infos if a.get('content')]
+    # 文本切割
+    file_contents = workflow_clip_contents.main([a.get('content') for a in file_infos if a.get('content')])
+    
     tiqu_prompt_data = process_pool.apply(tiqu_thread_pool_executor, [(file_contents, tiqu_prompt_chunks, taskId)])
     tiqu_prompt_data1 = [fmt_param_data(a, fmt_config) for a in tiqu_prompt_data]
     tiqu_prompt_merge1, tiqu_prompt_merge = dict_merge(*tiqu_prompt_data1)

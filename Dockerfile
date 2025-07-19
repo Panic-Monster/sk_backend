@@ -55,8 +55,8 @@ WORKDIR /app
 # 先单独拷贝requirements文件（利用Docker缓存层）
 COPY requirements.txt .
 
-# 升级 pip 并安装依赖
-RUN pip install --upgrade pip -i https://pypi.tuna.tsinghua.edu.cn/simple && pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
+# 升级 pip 并安装依赖 + 卸载错误的 pathlib 包
+RUN pip install --upgrade pip -i https://pypi.tuna.tsinghua.edu.cn/simple && pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple && rm -f /usr/local/lib/python3.12/site-packages/pathlib.py && rm -rf /usr/local/lib/python3.12/site-packages/pathlib.*
 
 COPY . ./
 

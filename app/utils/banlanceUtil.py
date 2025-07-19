@@ -57,7 +57,7 @@ def select_server(*weighted_serverss) -> dict|None:
     return chosen_server
 
 # 请求代理函数
-def balance_proxy_request(user_id, subpath='', on_url=None, **kargs):
+def balance_proxy_request(user_id, subpath='', on_url=None, on_authorization=None, **kargs):
     # t = time.time()
     # 获取当前活动服务器
     user_id, active_server = get_active_server(user_id)
@@ -71,8 +71,14 @@ def balance_proxy_request(user_id, subpath='', on_url=None, **kargs):
     else:
         url0 = str(active_server.get('server'))
         url = urljoin(url0, subpath)
+        
+    authorization = ''
+    if on_authorization:
+        authorization = on_authorization(active_server)
+    else:
+        authorization = active_server.get('authorization')
     
-    headers = { 'Authorization': active_server.get('authorization') }
+    headers = { 'Authorization': authorization }
     
     def fail():
         inactive_server_key = get_inactive_server_key(active_server)

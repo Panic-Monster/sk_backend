@@ -873,8 +873,9 @@ def proxy_request1(subpath):
 @bp.route('/xlm-gateway-jsvhhg/<path:subpath>', methods=['GET', 'POST', 'PUT', 'DELETE', 'PATCH'])
 def proxy_request2(subpath):
     on_url=lambda config: config.get('plantform_server')
+    on_authorization=lambda config: config.get('plantform_authorization')
     user_id = request.cookies.get(current_app.config.get('LMP_CLOUD_IAS_SERVER_USER_ID_KEY'))
-    resp = balance_proxy_request(user_id, request=request, subpath=subpath, on_url=on_url, timeout=3)
+    resp = balance_proxy_request(user_id, request=request, subpath=subpath, on_url=on_url, on_authorization=on_authorization, timeout=3)
     return  resp
 
 @bp.route('/test/bigmodel', methods=['POST'])
