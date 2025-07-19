@@ -115,7 +115,7 @@ def text_alignment_title(el: str, text, text_alignment_style, opts: dict):
         style_item = f' style="{text_alignment_style + "font-weight:bold;text-indent: 2em;"}"' if opts.get('style_enable', True) else ''
         return f"""<{el}{style_item}">{text}</{el}>"""
     
-def extract_images_from_cell(cell, doc, g_opts:dict={}):
+def extract_images_from_cell(cell, doc, g_opts:dict={}, opts={}):
     # 查找所有图片节点
     img_htmls = []
     if not g_opts['image_enable']:
@@ -131,7 +131,7 @@ def extract_images_from_cell(cell, doc, g_opts:dict={}):
             image_name = f'image_{str(uuid.uuid4())}.png'
             g_opts['image_index'] += 1
             image_path = f'{opts.get('images_dir')}/{image_name}' if opts.get('images_dir') else image_name
-            image_url = f'{images_proxy}/{image_name}'
+            image_url = f'{opts.get('images_proxy')}/{image_name}'
             image.save(image_path, format='PNG')
             image.close()
             if g_opts.get('style_enable'):
@@ -140,12 +140,12 @@ def extract_images_from_cell(cell, doc, g_opts:dict={}):
                 img_htmls.append(f"""<img src="{image_url}" alt="Image">""")
     return img_htmls
 
-def get_cell_text(cell, cell_cache, doc=None, g_opts:dict = {}):
+def get_cell_text(cell, cell_cache, doc=None, g_opts:dict = {}, opts={}):
     # if id(cell._tc) in cell_cache:
     #     return cell_cache[id(cell._tc)]
     if hasattr(cell, '_id') and getattr(cell, '_id') in cell_cache:
         return cell_cache[getattr(cell, '_id')]
-    img_htmls = extract_images_from_cell(cell, doc, g_opts)
+    img_htmls = extract_images_from_cell(cell, doc, g_opts, opts)
     # 先插入图片，再插入文本
     text_parts = []
     if img_htmls:
@@ -261,9 +261,12 @@ def docx2html(docx: str | IO[bytes], filename: str = '', opts:dict = {}):
 
                                 g_opts['image_index'] += 1
                     image_style = f"width: {image.width / 2}px; height: {image.height / 2}px"
-                    image_name = f'{cleaned_text}.png' if cleaned_text else f'image_{g_opts['image_index']}.png'
+                    # image_name = f'{cleaned_text}.png' if cleaned_text else f'image_{g_opts['image_index']}.png'
+                    # image_path = f'{opts.get('images_dir')}/{image_name}' if opts.get('images_dir') else image_name
+                    # image_url = f'{opts.get('images_proxy')}/{image_name}' if opts.get('images_proxy') else image_name
+                    image_name = f'image_{str(uuid.uuid4())}.png'
                     image_path = f'{opts.get('images_dir')}/{image_name}' if opts.get('images_dir') else image_name
-                    image_url = f'{opts.get('images_proxy')}/{image_name}' if opts.get('images_proxy') else image_name
+                    image_url = f'{opts.get('images_proxy')}/{image_name}'
                     image.save(image_path, format='PNG')
                     image.close()
                     if g_opts.get('style_enable'):
@@ -299,7 +302,7 @@ def docx2html(docx: str | IO[bytes], filename: str = '', opts:dict = {}):
                         setattr(cell, '_id', g_opts['cell_id'])
                         g_opts['cell_id'] = g_opts['cell_id'] + 1
 
-                    text = get_cell_text(cell, cell_cache, doc, g_opts) or "&nbsp;"
+                    text = get_cell_text(cell, cell_cache, doc, g_opts, opts) or "&nbsp;"
                     # print(getattr(cell, '_id'), text)
                     rowspan = merge_info[i][j]['rowspan']
                     colspan = merge_info[i][j]['colspan']

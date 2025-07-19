@@ -23,7 +23,7 @@ from docx.text.paragraph import Paragraph
 import tempfile
 import shutil
 import sys
-import uno
+# import uno
 import traceback
 
 def set_fixed_line_spacing(paragraph, line_spacing_pt=28):
@@ -1303,60 +1303,60 @@ def main(docx_path, output_dir=None):
     except Exception as e:
         print(f"处理过程中出错: {e}")
 
-def add_table_of_contents(doc_path):
-    try:
-        localContext = uno.getComponentContext()
-        resolver = localContext.ServiceManager.createInstanceWithContext(
-            "com.sun.star.bridge.UnoUrlResolver", localContext)
-        context = resolver.resolve("uno:socket,host=localhost,port=2003;urp;StarOffice.ComponentContext")
-        desktop = context.ServiceManager.createInstanceWithContext("com.sun.star.frame.Desktop", context)
-        print("连接成功")
-        # 打开文档
-        url = uno.systemPathToFileUrl(str(doc_path))
-        doc = desktop.loadComponentFromURL(url, "_blank", 0, ())
+# def add_table_of_contents(doc_path):
+#     try:
+#         localContext = uno.getComponentContext()
+#         resolver = localContext.ServiceManager.createInstanceWithContext(
+#             "com.sun.star.bridge.UnoUrlResolver", localContext)
+#         context = resolver.resolve("uno:socket,host=localhost,port=2003;urp;StarOffice.ComponentContext")
+#         desktop = context.ServiceManager.createInstanceWithContext("com.sun.star.frame.Desktop", context)
+#         print("连接成功")
+#         # 打开文档
+#         url = uno.systemPathToFileUrl(str(doc_path))
+#         doc = desktop.loadComponentFromURL(url, "_blank", 0, ())
 
-        if not doc.supportsService("com.sun.star.text.TextDocument"):
-            print("不是Writer文档，无法添加目录")
-            doc.close(True)
-            return
+#         if not doc.supportsService("com.sun.star.text.TextDocument"):
+#             print("不是Writer文档，无法添加目录")
+#             doc.close(True)
+#             return
 
-        text = doc.Text
-        cursor = text.createTextCursor()
-        cursor.gotoStart(False)
+#         text = doc.Text
+#         cursor = text.createTextCursor()
+#         cursor.gotoStart(False)
 
-        toc = doc.createInstance("com.sun.star.text.ContentIndex")
-        toc.setPropertyValue("Title", "")
-        toc.setPropertyValue("Level", 2)
-        toc.setPropertyValue("CreateFromOutline", True)
-        # toc.setPropertyValue("UseHyperlinks", True)
-        # toc.setPropertyValue("UseOutlineLevels", True)
-        # toc.setPropertyValue("Protected", False)
-        # toc.setPropertyValue("Bookmark", "TOC")  # 删除此行，因不被支持
-        n = 52  # 第几个段落后
-        count = 0
-        enum = text.createEnumeration()
-        while enum.hasMoreElements():
-            para = enum.nextElement()
-            if para.supportsService("com.sun.star.text.Paragraph"):
-                count += 1
-                if count == n:
-                    cursor.gotoRange(para.End, False)
-                    text.insertTextContent(cursor, toc, False)
-                    break
-        # text.insertTextContent(cursor, toc, False)
-        # 刷新所有目录字段，确保目录页码和实际页码一致
-        for index in doc.getDocumentIndexes():
-            index.update()
-        doc.store()
-        doc.close(True)
-        print("目录添加成功")
-    except Exception as e:
-        traceback.print_exc()
-        print(f"添加目录时出错: {e}")
-        try:
-            doc.close(False)
-        except:
-            pass
+#         toc = doc.createInstance("com.sun.star.text.ContentIndex")
+#         toc.setPropertyValue("Title", "")
+#         toc.setPropertyValue("Level", 2)
+#         toc.setPropertyValue("CreateFromOutline", True)
+#         # toc.setPropertyValue("UseHyperlinks", True)
+#         # toc.setPropertyValue("UseOutlineLevels", True)
+#         # toc.setPropertyValue("Protected", False)
+#         # toc.setPropertyValue("Bookmark", "TOC")  # 删除此行，因不被支持
+#         n = 52  # 第几个段落后
+#         count = 0
+#         enum = text.createEnumeration()
+#         while enum.hasMoreElements():
+#             para = enum.nextElement()
+#             if para.supportsService("com.sun.star.text.Paragraph"):
+#                 count += 1
+#                 if count == n:
+#                     cursor.gotoRange(para.End, False)
+#                     text.insertTextContent(cursor, toc, False)
+#                     break
+#         # text.insertTextContent(cursor, toc, False)
+#         # 刷新所有目录字段，确保目录页码和实际页码一致
+#         for index in doc.getDocumentIndexes():
+#             index.update()
+#         doc.store()
+#         doc.close(True)
+#         print("目录添加成功")
+#     except Exception as e:
+#         traceback.print_exc()
+#         print(f"添加目录时出错: {e}")
+#         try:
+#             doc.close(False)
+#         except:
+#             pass
 
 if __name__ == "__main__":
     data = {

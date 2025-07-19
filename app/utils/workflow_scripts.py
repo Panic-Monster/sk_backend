@@ -153,8 +153,7 @@ def extract_voltage_level(text):
 def image_enable(g_opts: dict, contents, type):
     if not hasattr(g_opts, '_table_index') or not isinstance(g_opts['_table_index'], int):
         g_opts['_table_index'] = 0
-    content = ''.join(contents)
-    if '现场勘察记录' in content:
+    if '现场勘察记录' in contents[:-1]:
         g_opts['_table_index'] += 1
     if g_opts['_table_index'] > 0:
         if type == '<table>':
