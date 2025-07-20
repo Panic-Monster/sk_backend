@@ -9,7 +9,7 @@ import platform
 import subprocess
 import os, json
 from docx2pdf import convert
-import fitz  # PyMuPDF - this is the correct import
+import pymupdf as fitz  # PyMuPDF - this is the correct import
 
 
 def check_document_format(doc_path):

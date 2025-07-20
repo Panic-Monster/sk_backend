@@ -18,7 +18,7 @@ from io import BytesIO
 from docx.opc.exceptions import PackageNotFoundError
 import platform
 from docx2pdf import convert
-import fitz  # PyMuPDF - this is the correct import
+import pymupdf as fitz # PyMuPDF - this is the correct import
 from docx.text.paragraph import Paragraph
 import tempfile
 import shutil

@@ -10,7 +10,7 @@ from pathlib import Path
 import re
 import time
 
-import fitz
+import pymupdf as fitz
 from PIL import Image
 from urllib.parse import urljoin
 import uuid
