@@ -60,7 +60,7 @@ RUN pip install --upgrade pip -i https://pypi.tuna.tsinghua.edu.cn/simple \
     && pip uninstall -y fitz || true \
     && pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple \
     && rm -f /usr/local/lib/python3.12/site-packages/pathlib.py \
-    && rm -rf /usr/local/lib/python3.12/site-packages/pathlib.* \
+    && rm -rf /usr/local/lib/python3.12/site-packages/pathlib.*
 
 
 COPY . ./
