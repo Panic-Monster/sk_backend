@@ -1079,7 +1079,7 @@ def find_page_numbers(pdf_path, headings):
     :return: 带页码的标题列表，每个元素是(级别, 文本, 页码)的元组
     """
     try:
-        doc = fitz.Document(pdf_path)
+        doc = fitz.open(pdf_path)
         headings_with_pages = []
         
         for level, text in headings:
