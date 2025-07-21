@@ -1374,4 +1374,4 @@ def tongyi_check():
         'message': '任务已提交'
     })
     start_document_review_task(task_id, files, intention_data)
-    return jsonify({"result": task_id, "status": "started"})
+    return jsonify({'output': task_id})
