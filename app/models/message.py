@@ -2,8 +2,8 @@
 from datetime import datetime
 
 from sqlalchemy import text
-from app.extensions.db_extension import db
-
+# from app.extensions.db_extension import db
+from owl_admin.ext import db
 class Message(db.Model):
     __tablename__ = 'message'
     

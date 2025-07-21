@@ -1,8 +1,8 @@
 from sqlalchemy.exc import SQLAlchemyError
 from app.models.user import User
 from app.utils.exceptions import DatabaseError
-from app.extensions.db_extension import db
-
+# from app.extensions.db_extension import db
+from owl_admin.ext import db
 class UserService:
     @staticmethod
     def create_user(data: dict) -> User:

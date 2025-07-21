@@ -78,7 +78,7 @@ def main(arg1: list[str]) -> dict:
             if len(arg) == 0:
                 continue
             loop(arg, result, None)
-
+    print()
     print('[workflow_clip_contents] = %s' % [len(a) for a in result])
     
     return {

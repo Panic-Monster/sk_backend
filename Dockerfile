@@ -1,43 +1,67 @@
 FROM python:3.12.9-slim
 # FROM python:3.12.9
 
-# 设置阿里云APT源
-# 设置清华APT源
-RUN echo 'deb https://mirrors.tuna.tsinghua.edu.cn/debian/ bookworm main non-free contrib' > /etc/apt/sources.list && \
-    echo 'deb-src https://mirrors.tuna.tsinghua.edu.cn/debian/ bookworm main non-free contrib' >> /etc/apt/sources.list && \
-    echo 'deb https://mirrors.tuna.tsinghua.edu.cn/debian-security bookworm-security main' >> /etc/apt/sources.list && \
-    echo 'deb-src https://mirrors.tuna.tsinghua.edu.cn/debian-security bookworm-security main' >> /etc/apt/sources.list && \
-    echo 'deb https://mirrors.tuna.tsinghua.edu.cn/debian/ bookworm-updates main non-free contrib' >> /etc/apt/sources.list && \
-    echo 'deb-src https://mirrors.tuna.tsinghua.edu.cn/debian/ bookworm-updates main non-free contrib' >> /etc/apt/sources.list
-# 安装必要的软件包
+# 设置清华源
+RUN echo "deb https://mirrors.tuna.tsinghua.edu.cn/debian/ bookworm main contrib non-free" > /etc/apt/sources.list && \
+    echo "deb https://mirrors.tuna.tsinghua.edu.cn/debian/ bookworm-updates main contrib non-free" >> /etc/apt/sources.list && \
+    echo "deb https://mirrors.tuna.tsinghua.edu.cn/debian-security bookworm-security main contrib non-free" >> /etc/apt/sources.list
+
+# 设置时区
+ENV TZ=Asia/Shanghai
+RUN ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone
+
+# 安装LibreOffice和Python支持
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        # Pillow依赖
+        # 基础依赖
         libjpeg-dev \
         zlib1g-dev \
         libpng-dev \
-        # 其他常见依赖
         libpq-dev \
-        libmupdf-dev \
         libffi-dev \
         libssl-dev \
         # 中文字体
         fonts-wqy-zenhei \
         fonts-noto-cjk \
-        fonts-arphic-ukai \
-        fonts-arphic-uming \
-        ttf-mscorefonts-installer \
-        # 安装LibreOffice (使用Deb包而不是RPM)
+        # LibreOffice核心
         libreoffice \
-        unoconv \
+        # Python支持包
+        python3-uno \
+        libreoffice-script-provider-python \
+        # 系统Python3（确保兼容性）
+        python3 \
+        python3-dev \
     && rm -rf /var/lib/apt/lists/*
+
+# 关键：创建Python符号链接
+RUN ln -sf /usr/local/bin/python3 /usr/bin/python3 && \
+    ln -sf /usr/local/bin/python3 /usr/bin/python && \
+    ln -sf /usr/local/bin/python3 /usr/lib/libreoffice/program/python && \
+    ln -sf /usr/local/bin/python3 /usr/lib/libreoffice/program/python3
+
+# 设置环境变量
+ENV PYTHONPATH=/usr/lib/python3/dist-packages:/usr/local/lib/python3.12/site-packages
+ENV UNO_PATH=/usr/lib/libreoffice/program
+ENV PATH=$PATH:/usr/lib/libreoffice/program
+
+# 创建LibreOffice Python目录结构
+RUN mkdir -p /usr/lib/libreoffice/program/python-core-3.12.0/lib/python3.12 && \
+    ln -sf /usr/local/lib/python3.12 /usr/lib/libreoffice/program/python-core-3.12.0/lib/python3.12
+
+# 复制uno模块到Python路径
+RUN cp -r /usr/lib/python3/dist-packages/uno* /usr/local/lib/python3.12/site-packages/ 2>/dev/null || true
 
 WORKDIR /app
 
 # 先单独拷贝requirements文件（利用Docker缓存层）
 COPY requirements.txt .
 
-# 升级 pip 并安装依赖
-RUN pip install --upgrade pip -i https://pypi.tuna.tsinghua.edu.cn/simple && pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
+# 升级 pip 并安装依赖 + 卸载错误的 pathlib、fitz 包
+RUN pip install --upgrade pip -i https://pypi.tuna.tsinghua.edu.cn/simple \
+    && pip uninstall -y fitz || true \
+    && pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple \
+    && rm -f /usr/local/lib/python3.12/site-packages/pathlib.py \
+    && rm -rf /usr/local/lib/python3.12/site-packages/pathlib.*
+
 
 COPY . ./
 
