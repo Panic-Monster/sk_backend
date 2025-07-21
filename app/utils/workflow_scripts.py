@@ -213,7 +213,7 @@ def read_fmted_files(fmted_files):
 def read_fmted_params_file(fmted_file):
     if not fmted_file:
         return {}
-    filename, file_bytes = fmted_file
+    filename, file_bytes, opts = fmted_file
     print('[read_fmted_params_file] = %s %s' % (filename, file_bytes))
     if not file_bytes:
         return {}
@@ -364,7 +364,7 @@ def get_request_data(request, clip_content=True):
                     filename, file_bytes = future.result()
                     if file_bytes:
                         # file_bytes.seek(0)
-                        fmted_files.append((filename, file_bytes))
+                        fmted_files.append((filename, file_bytes, None))
                 except Exception as e:
                     print(f"获取 {url} 失败: {str(e)}")
                     # 可以选择添加一个空的BytesIO或者跳过
