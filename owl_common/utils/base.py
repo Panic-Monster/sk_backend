@@ -409,19 +409,32 @@ class IpUtil:
     
     @classmethod
     def get_ip(cls):
-        '''
-        获取请求ip
-        
+        """
+        获取客户端真实 IP 地址
+        支持本地调试、Docker、Nginx 代理等环境
         Returns:
             str: ip
-        '''
+        """
         ip = None
-        if 'HTTP_X_FORWARDED_FOR' in request.headers:
-            ip = request.headers['HTTP_X_FORWARDED_FOR']
-        elif 'REMOTE_ADDR' in request.headers:
-            ip = request.headers['REMOTE_ADDR']
-        ip, _ = request.host.rsplit(':', 1)
-        ip = "127.0.0.1" if ip == "localhost" else ip
+
+        # 优先从 X-Forwarded-For 获取（通常代理服务器会设置这个头）
+        x_forwarded_for = request.headers.get('X-Forwarded-For')
+        if x_forwarded_for:
+            # 可能会有多个IP，用逗号分隔，取第一个
+            ip = x_forwarded_for.split(',')[0].strip()
+
+        # 如果没有 X-Forwarded-For，尝试从 X-Real-IP 获取
+        if not ip:
+            ip = request.headers.get('X-Real-IP')
+
+        # 如果都没有，直接取 remote_addr（客户端直接连接）
+        if not ip:
+            ip = request.remote_addr
+
+        # 将 localhost 和 IPv6 回环地址统一为 127.0.0.1
+        if ip in ("localhost", "::1", "0:0:0:0:0:0:0:1"):
+            ip = "127.0.0.1"
+
         return ip
     
     @classmethod
