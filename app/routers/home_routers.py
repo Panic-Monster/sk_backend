@@ -1143,7 +1143,7 @@ def start_document_review_task_test(filename, files, intention_data):
                 response.raise_for_status()
                 return section_name, response.json()
 
-            with ThreadPoolExecutor(max_workers=10) as executor:
+            with ThreadPoolExecutor(max_workers=40) as executor:
                 future_format = executor.submit(check_document_format_with_page, filePath)
 
                 futures_model = {
@@ -1275,7 +1275,7 @@ def start_document_review_task(filename, files, intention_data):
                 response.raise_for_status()
                 return section_name, response.json()
 
-            with ThreadPoolExecutor(max_workers=20) as executor:
+            with ThreadPoolExecutor(max_workers=40) as executor:
                 future_format = executor.submit(check_document_format_with_page, filePath)
 
                 # 多个section模型并发请求
@@ -1374,4 +1374,4 @@ def tongyi_check():
         'message': '任务已提交'
     })
     start_document_review_task(task_id, files, intention_data)
-    return jsonify({"result": task_id, "status": "started"})
+    return jsonify({'output': task_id})

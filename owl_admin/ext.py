@@ -21,4 +21,12 @@ redis_cache:Redis = LocalProxy(
     lambda: current_app.extensions["redis"]._redis_client
 ) 
 lm = LoginManager()
-db = SQLAlchemy()
+db = SQLAlchemy(
+    engine_options={
+        "pool_pre_ping": True,
+        "pool_recycle": 3600,
+        "pool_size": 10,
+        "max_overflow": 20,
+        "connect_args": {"connect_timeout": 5}
+    }
+)
