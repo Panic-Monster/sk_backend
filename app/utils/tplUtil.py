@@ -487,7 +487,7 @@ def tpl_tiqu_v7(tpl_content: str, file_infos: dict, tiankong_data: dict, config_
         for i in range(0, len(tiqu_prompt_items), app_config.TIQU_SIZE)
     ]
     # 文本切割
-    file_contents = workflow_clip_contents.main([a.get('content') for a in file_infos if a.get('content')])
+    file_contents = workflow_clip_contents.main([a.get('content') for a in file_infos if a.get('content')]).get('result', [])
     
     tiqu_prompt_data = process_pool.apply(tiqu_thread_pool_executor, [(file_contents, tiqu_prompt_chunks, taskId)])
     tiqu_prompt_data1 = [fmt_param_data(a, fmt_config) for a in tiqu_prompt_data]
