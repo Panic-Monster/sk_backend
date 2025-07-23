@@ -457,7 +457,7 @@ def tpl_tiqu_v7(tpl_content: str, file_infos: dict, tiankong_data: dict, config_
     
     # 格式和父文本处理
     fwb_expression_map = {a.get('参数名称'):a.get('父文本格式') for a in sankua_config if a.get('参数名称') and a.get('父文本格式')}
-    layerouted_fwbgs(file_infos, fwb_expression_map)
+    new_file_infos = layerouted_fwbgs(file_infos, fwb_expression_map)
 
     print()
     print('默认数据start')
@@ -481,9 +481,9 @@ def tpl_tiqu_v7(tpl_content: str, file_infos: dict, tiankong_data: dict, config_
     tiqu_dict = {a.get('参数名称'): a.get('提取') for a in tiqu_config}
     tiqu_type_group = tpl_config_group(tiqu_config, '类型')
     # python脚本执行
-    tiqu_python_data = {a.get('参数名称'):try_eval(str(a.get('提取')).translate(translation_table), {**default_data, **tiankong_data, '_files': file_infos}) for a in tiqu_type_group.get('python', {})}
+    tiqu_python_data = {a.get('参数名称'):try_eval(str(a.get('提取')).translate(translation_table), {**default_data, **tiankong_data, '_files': new_file_infos}) for a in tiqu_type_group.get('python', {})}
     # function
-    tiqu_function_data = {a.get('参数名称'):try_eval_function(str(a.get('提取')).translate(translation_table), {**default_data, **tiqu_python_data, **tiankong_data, '_files': file_infos}) for a in tiqu_type_group.get('function', {})}
+    tiqu_function_data = {a.get('参数名称'):try_eval_function(str(a.get('提取')).translate(translation_table), {**default_data, **tiqu_python_data, **tiankong_data, '_files': new_file_infos}) for a in tiqu_type_group.get('function', {})}
     # 提示词提取
     tiqu_prompt_dict = {a.get('参数名称'): a.get('提取') for a in [*tiqu_type_group.get('tiqu_prompt', []), *tiqu_type_group.get(None, [])]}
     tiqu_prompt_items = list(tiqu_prompt_dict.items())
@@ -492,7 +492,7 @@ def tpl_tiqu_v7(tpl_content: str, file_infos: dict, tiankong_data: dict, config_
         for i in range(0, len(tiqu_prompt_items), app_config.TIQU_SIZE)
     ]
     # 文本切割
-    file_contents = workflow_clip_contents.main([a.get('content') for a in file_infos if a.get('content')]).get('result', [])
+    file_contents = workflow_clip_contents.main([a.get('content') for a in new_file_infos if a.get('content')]).get('result', [])
     
     tiqu_prompt_data = process_pool.apply(tiqu_thread_pool_executor, [(file_contents, tiqu_prompt_chunks, taskId)])
     tiqu_prompt_data1 = [fmt_param_data(a, fmt_config) for a in tiqu_prompt_data]
