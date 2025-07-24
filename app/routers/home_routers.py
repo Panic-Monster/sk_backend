@@ -26,7 +26,6 @@ from app.utils import workflow_clip_contents
 from app.utils.banlanceUtil import balance_proxy_request
 from app.utils.baseUtil import bimports, bpath, gfloat
 from app.utils.docx2html import word_to_html
-from app.utils.docx2htmlUtil import del_style_element
 from app.utils.exceptions import handle_error
 import logging
 
@@ -670,7 +669,7 @@ def tongyi_tiqu_v7():
                 }
                 data, file_infos = read_files_v7(files, progress_callback = lambda progress: RedisManager.set(filename, {'status': 'pending','progress':math.floor(progress * TIQU_MIN_PROCESS/100), 'message':'文件读取中...'}), opts=opts)
                 
-                # file_contents = [del_style_element(a) for a in file_contents]
+                # file_contents = [del_element(a) for a in file_contents]
                 
                 tpl_path = Path(f'app/static/{scheme_type}.html')
                 with open(str(tpl_path), "r", encoding="utf-8") as f:

@@ -328,15 +328,6 @@ def docx2html(docx: str | IO[bytes], filename: str = '', opts:dict = {}):
             content.append(html_table)
     return ''.join(content)
 
-def del_style_element(html_content: str):
-    # 删除样式
-    html_content = re.sub(r'(</?\S*)[^>]*(>)', r'\1\2', html_content)
-    # 删除标签
-    html_content = re.sub(r'</?(?:(?!table|tr|td|th)[^>])*>', '', html_content)
-    # 删除空白字符
-    html_content = re.sub(r'(?:\s|&nbsp;?|)*', '', html_content)
-    return html_content
-
 if __name__ == "__main__":
     docx_name_prefix = '1'
     docx = Path(__file__).parent/f'{docx_name_prefix}.docx'

@@ -37,33 +37,9 @@ def bimports(*module_paths):
                     contents[name] = obj
     return contents
 
-module_map = {
-    'layerouted': bimports('app/utils/layerouted.py'),
-}
-
 def try_eval(expression:Union[str, None]=None, scope_data:dict={}):
     if expression is None:
         return None
-    data = {k:v for k,v in scope_data.items() if k in expression}
-    try:
-        res = eval(expression, data)
-        return res
-    except Exception as e:
-        print()
-        # 打印完整错误堆栈信息
-        print('%s\n%s' % (e, traceback.print_exc()))
-        print(f'expression = {expression}, data = {data}')
-        return expression
-    
-def try_eval_function(expression:Union[str, None]=None, scope_data:dict={}):
-    if expression is None:
-        return None
-    # 动态引入模块
-    finded = re.search(r'^([a-z]+)_[a-z_]+', expression, re.DOTALL)
-    if finded:
-        module_name = finded.group(1)
-        module_data = module_map.get(module_name, {})
-        scope_data.update(module_data)
     data = {k:v for k,v in scope_data.items() if k in expression}
     try:
         res = eval(expression, data)

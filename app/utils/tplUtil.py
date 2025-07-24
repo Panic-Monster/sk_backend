@@ -12,7 +12,7 @@ import  requests
 from app.utils.layerouted import layerouted_fwbgs
 from app.utils import workflow_clip_contents
 from configs.index import get_sankua_config, get_sankua_tuili_db_data
-from app.utils.baseUtil import bimports, bpath, btranslate, gfloat, try_eval, try_eval_function
+from app.utils.baseUtil import bimports, bpath, btranslate, gfloat, try_eval
 from app.utils.sankuaUtil import huitu_thread_pool_executor, tiqu_prompt, tiqu_thread_pool_executor, tuili_prompt, \
     tuili_thread_pool_executor,count_set
 from app.utils.workflow_scripts import dict_merge
@@ -37,6 +37,7 @@ fmt_util = bimports(bpath('app/utils/fmtUtil.py'))
 
 table_util = bimports(bpath('app/utils/tableUtil.py'))
 base_type_util = bimports(bpath('app/utils/baseTypeUtil.py'))
+layerouted_util = bimports(bpath('app/utils/layerouted.py'))
 
 
 def fmt_param_value(value, fmt_config_item):
@@ -457,7 +458,7 @@ def tpl_tiqu_v7(tpl_content: str, file_infos: dict, tiankong_data: dict, config_
     
     # 格式和父文本处理
     fwb_expression_map = {a.get('参数名称'):a.get('父文本格式') for a in sankua_config if a.get('参数名称') and a.get('父文本格式')}
-    new_file_infos = layerouted_fwbgs(file_infos, fwb_expression_map)
+    new_file_infos = layerouted_fwbgs(process_pool, file_infos, fwb_expression_map)
 
     print()
     print('默认数据start')
@@ -481,9 +482,9 @@ def tpl_tiqu_v7(tpl_content: str, file_infos: dict, tiankong_data: dict, config_
     tiqu_dict = {a.get('参数名称'): a.get('提取') for a in tiqu_config}
     tiqu_type_group = tpl_config_group(tiqu_config, '类型')
     # python脚本执行
-    tiqu_python_data = {a.get('参数名称'):try_eval(str(a.get('提取')).translate(translation_table), {**default_data, **tiankong_data, '_files': new_file_infos}) for a in tiqu_type_group.get('python', {})}
+    tiqu_python_data = {a.get('参数名称'):try_eval(str(a.get('提取')).translate(translation_table), {**default_data, **tiankong_data}) for a in tiqu_type_group.get('python', {})}
     # function
-    tiqu_function_data = {a.get('参数名称'):try_eval_function(str(a.get('提取')).translate(translation_table), {**default_data, **tiqu_python_data, **tiankong_data, '_files': new_file_infos}) for a in tiqu_type_group.get('function', {})}
+    tiqu_function_data = {a.get('参数名称'):try_eval(str(a.get('提取')).translate(translation_table), {**default_data, **tiqu_python_data, **tiankong_data, '_files': file_infos, **layerouted_util}) for a in tiqu_type_group.get('function', {})}
     # 提示词提取
     tiqu_prompt_dict = {a.get('参数名称'): a.get('提取') for a in [*tiqu_type_group.get('tiqu_prompt', []), *tiqu_type_group.get(None, [])]}
     tiqu_prompt_items = list(tiqu_prompt_dict.items())
