@@ -18,12 +18,8 @@ from io import BytesIO
 from docx.opc.exceptions import PackageNotFoundError
 import platform
 from docx2pdf import convert
-import pymupdf as fitz # PyMuPDF - this is the correct import
 from docx.text.paragraph import Paragraph
-import tempfile
-import shutil
-import sys
-# import uno
+import uno
 import traceback
 
 def set_fixed_line_spacing(paragraph, line_spacing_pt=28):
@@ -209,7 +205,7 @@ def html_to_word(out_path, file_content, img_dict):
                     text_alignment_normal(tag.get('style', '').split(";"), paragraph)
                     # set_font_style(run, level=None)
 
-                if "审批页" in text or "目  录" in text or "目录" in text:
+                if "审批页" in text or "目  录" in text or "目录" in text: 
                     new_paragraph = paragraph.insert_paragraph_before() 
                     new_paragraph.add_run().add_break(WD_BREAK.PAGE)
                     run.add_break(WD_BREAK.LINE)
@@ -219,74 +215,9 @@ def html_to_word(out_path, file_content, img_dict):
                     run.font.size = Pt(16)  # 小二
                     run.font.bold = True   # 不加粗
                     paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.CENTER  # 居中
-                    # run.add_break(WD_BREAK.LINE)
-                    # paragraph.add_run().add_break(WD_BREAK.LINE)
-            # elif tag.name == 'div':
-            #     # 获取段落字体设置
-            #     # font_name = '宋体'
-            #     # font_size = Pt(12)
-            #     # # 创建新段落
-            #     # paragraph = doc.add_paragraph()
-            #     # 设置段落格式 - 使用制表位实现点状填充
-            #     tab_stop = paragraph.paragraph_format.tab_stops.add_tab_stop(
-            #         doc.sections[0].page_width - doc.sections[0].right_margin - Pt(50),  # 右侧留50磅空白
-            #         alignment=WD_TAB_ALIGNMENT.RIGHT,
-            #         leader=WD_TAB_LEADER.DOTS
-            #     )
-                
-            #     # 分割文本（假设最后一个单词是页码）
-            #     words = text.split()
-            #     if len(words) > 1:
-            #         title_part = "".join(words[0])
-            #         page_part = words[-1]
-            #     else:
-            #         title_part = text
-            #         page_part = ""
-                
-            #     # 添加内容到段落
-            #     run = paragraph.add_run(title_part)
-            #     run.font.name = "SimSun"
-            #     run._element.rPr.rFonts.set(qn("w:eastAsia"), "宋体")
-            #     # 添加制表符和页码
-            #     if page_part:
-            #         run = paragraph.add_run("\t" + page_part)  # 制表符触发点状填充
-            #         run.font.name = "SimSun"
-            #         run._element.rPr.rFonts.set(qn("w:eastAsia"), "宋体")
-                
-            #     # 设置特殊格式
-            #     if text.count('.') == 1 or "：" in text:
-            #         for run in paragraph.runs:
-            #             run.bold = True
-            #             run.font.size = Pt(14)
-            #     elif text.count('.') == 2:
-            #         for run in paragraph.runs:
-            #             run.font.size = Pt(13)
-            #         paragraph.paragraph_format.left_indent = Inches(0.2)
-            #     else:
-            #         for run in paragraph.runs:
-            #             run.font.size = Pt(12)
-            #         paragraph.paragraph_format.left_indent = Inches(0.4)
-                
-            #     # 检查是否是最后一个div标签
-            #     next_tag = tag.find_next_sibling()
-            #     if next_tag is None or next_tag.name != 'div':
-            #         # 添加分页符
-            #         paragraph.add_run().add_break(WD_BREAK.PAGE)
-                    # 添加分节符
-                    # doc.add_section(WD_SECTION_START.NEW_PAGE)
-                # if "附录" in text:
-                #     paragraph.add_run().add_break(WD_BREAK.LINE)
-                #     # 添加一个分节符
-                #     doc.add_section()
-                # run = paragraph.add_run("".join(text.split(" ")[:-1]) + "."*30 + text.split(" ")[-1])
-                # continue
-        elif tag.name == 'h1':
-            run = paragraph.add_run(text)
-            text = tag.get_text().strip()
-            if "编制说明" in text:
-                # new_paragraph = .insert_paragraph_before()
-                paragraph.add_run().add_break(WD_BREAK.PAGE)
-                run.add_break(WD_BREAK.LINE)
+                if "目  录" in text or "目录" in text:
+                    # 插入唯一标识的空段落，便于后续插入分页符
+                    toc_break_paragraph = doc.add_paragraph("__TOC_BREAK__")
             
         # 处理图片（div下有img）
         elif tag.name == 'div' and tag.find('img'):
@@ -1018,160 +949,6 @@ def set_font_style(run, level=None):
         run.font.size = Pt(14)  # 4号字
     run.font.color.rgb = RGBColor(0, 0, 0)  # 纯黑色
 
-def word_to_pdf(input_path, output_path):
-    """
-    将Word文档转换为PDF
-    :param input_path: Word文件路径
-    :param output_path: PDF输出路径
-    """
-    try:
-        pf = platform.system()
-        if "Windows" in pf:
-            convert(input_path, output_path)
-        elif "Linux" in pf:
-            try:
-                output_path = os.path.dirname(output_path)
-                cmd = [
-                            'libreoffice',
-                            '--headless',
-                            '--convert-to', 'pdf:writer_pdf_Export',
-                            '--outdir', output_path,
-                            input_path
-                        ]
-                        
-                subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            except subprocess.CalledProcessError as e:
-                raise RuntimeError(f"unoconv转换失败: {str(e)}")
-        
-    except Exception as e:
-        print(f"Word转PDF失败: {e}")
-        raise
-
-def extract_headings_from_docx(docx_path):
-    """
-    从Word文档中提取一二级标题，先删除目录内容
-    :param docx_path: Word文件路径
-    :return: 标题列表，每个标题是(级别, 文本)的元组
-    """
-    try:
-        doc = Document(docx_path)
-        headings = []
-        paragraphs = doc.paragraphs
-        # 提取一二级标题
-        for paragraph in paragraphs:
-            if paragraph.style.name.startswith('Heading'):
-                level = int(paragraph.style.name.split()[-1])
-                if level <= 2:  # 只提取一级和二级标题
-                    headings.append((level, paragraph.text))
-        return headings
-    except PackageNotFoundError:
-        print("无法打开Word文档，请检查路径是否正确")
-        raise
-    except Exception as e:
-        print(f"提取标题失败: {e}")
-        raise
-
-def find_page_numbers(pdf_path, headings):
-    """
-    在PDF中查找标题对应的页码
-    :param pdf_path: PDF文件路径
-    :param headings: 标题列表
-    :return: 带页码的标题列表，每个元素是(级别, 文本, 页码)的元组
-    """
-    try:
-        doc = fitz.open(pdf_path)
-        headings_with_pages = []
-        
-        for level, text in headings:
-            found = False
-            for page_num in range(len(doc)):
-                page = doc.load_page(page_num)
-                if text in page.get_text():
-                    headings_with_pages.append((level, text, page_num + 1))  # 页码从1开始
-                    found = True
-                    break
-            
-            if not found:
-                headings_with_pages.append((level, text, -1))  # 未找到标记为-1
-        
-        doc.close()
-        return headings_with_pages
-    except Exception as e:
-        print(f"查找页码失败: {e}")
-        raise
-
-def save_headings_to_file(headings_with_pages, output_file):
-    """
-    将标题和页码保存到文件
-    :param headings_with_pages: 带页码的标题列表
-    :param output_file: 输出文件路径
-    """
-    try:
-        with open(output_file, 'w', encoding='utf-8') as f:
-            for level, text, page in headings_with_pages:
-                indent = '\t' * (level - 1)
-                f.write(f"{indent}{text} (第{page}页)\n")
-        print(f"标题和页码已保存到: {output_file}")
-    except Exception as e:
-        print(f"保存文件失败: {e}")
-        raise
-
-def insert_paragraph_after(paragraph, text=None, style=None):
-    new_p = OxmlElement("w:p")
-    paragraph._element.addnext(new_p)
-    new_para = Paragraph(new_p, paragraph._parent)
-    if text:
-        new_para.add_run(text)
-    if style is not None:
-        new_para.style = style
-    return new_para
-
-def insert_headings_to_docx(docx_path, headings_with_pages):
-    """
-    将标题和页码插入到Word文档目录段落下方，并在后面加分页符
-    :param docx_path: Word文件路径
-    :param headings_with_pages: [(level, text, page), ...]
-    """
-    doc = Document(docx_path)
-    # 找到"目录"段落
-    len_headings = len(headings_with_pages)
-    offset = len_headings/23
-    offset = int(str(offset).split(".")[0])+1
-    insert_idx = None
-    for i, p in enumerate(doc.paragraphs):
-        if '目录' in p.text or "目  录" in p.text:
-            insert_idx = i
-            break
-    if insert_idx is None:
-        print('未找到"目录"段落，未插入目录内容')
-        return
-    current_para = doc.paragraphs[insert_idx]
-    for level, text, page in headings_with_pages:
-        para = insert_paragraph_after(current_para)
-        # 设置右对齐制表位，带虚线
-        tab_stops = para.paragraph_format.tab_stops
-        tab_stops.add_tab_stop(Inches(6.0), alignment=WD_TAB_ALIGNMENT.RIGHT, leader=WD_TAB_LEADER.DOTS)
-        # 设置行间距为28磅
-        para.paragraph_format.line_spacing_rule = WD_LINE_SPACING.EXACTLY
-        para.paragraph_format.line_spacing = Pt(28)
-        
-        # 设置样式
-        indent = ''
-        if level == 2:
-            indent = '　　'  # 两个全角空格
-        run = para.add_run(indent + text + '\t' + str(page+offset))
-        run.font.name = "宋体"
-        run._element.rPr.rFonts.set(qn("w:eastAsia"), "宋体")
-        if level == 1:
-            run.font.size = Pt(14)
-            run.bold = True
-        elif level == 2:
-            run.font.size = Pt(13)
-            run.bold = False
-
-        current_para = para
-    current_para.add_run().add_break(WD_BREAK.PAGE)
-    doc.save(docx_path)
 
 def add_toc_with_libreoffice_final(docx_path):
     """
@@ -1192,20 +969,6 @@ def add_toc_with_libreoffice_final(docx_path):
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired, FileNotFoundError):
             print("LibreOffice未安装或不可用，跳过目录添加")
             return
-        
-        # 创建临时目录
-        #temp_dir = tempfile.mkdtemp()
-        #temp_docx = Path("temp.docx").resolve
-        
-        # 复制原文件到临时目录
-        #shutil.copy2(docx_path, temp_docx)
-        
-        # 检查add_toc.py脚本是否存在
-        script_path = Path('add_toc.py').resolve()
-        if not script_path.exists():
-            print("add_toc.py脚本不存在，跳过LibreOffice目录添加")
-            return
-
         try:
             # 启动LibreOffice服务（增加超时时间）
             print("启动LibreOffice服务...")
@@ -1264,99 +1027,117 @@ def add_toc_with_libreoffice_final(docx_path):
         print("LibreOffice目录添加成功")
     except Exception as e:
         print(f"添加目录失败: {e}")
+    # 插入目录后，插入分页符
+    insert_page_break_after_toc_break(docx_path)
 
-def main(docx_path, output_dir=None):
-    """
-    主函数
-    :param docx_path: Word文件路径
-    :param output_dir: 输出目录(可选)
-    """
+def add_table_of_contents(doc_path):
     try:
-        # 设置输出目录
-        if output_dir is None:
-            output_dir = os.path.dirname(docx_path)
+        localContext = uno.getComponentContext()
+        resolver = localContext.ServiceManager.createInstanceWithContext(
+            "com.sun.star.bridge.UnoUrlResolver", localContext)
+        context = resolver.resolve("uno:socket,host=localhost,port=2003;urp;StarOffice.ComponentContext")
+        desktop = context.ServiceManager.createInstanceWithContext("com.sun.star.frame.Desktop", context)
+        print("连接成功")
+        # 打开文档
+        url = uno.systemPathToFileUrl(str(doc_path))
+        doc = desktop.loadComponentFromURL(url, "_blank", 0, ())
+
+        if not doc.supportsService("com.sun.star.text.TextDocument"):
+            print("不是Writer文档，无法添加目录")
+            doc.close(True)
+            return
+
+        text = doc.Text
+        cursor = text.createTextCursor()
+        cursor.gotoStart(False)
+
+        toc = doc.createInstance("com.sun.star.text.ContentIndex")
+        toc.setPropertyValue("Title", "")
+        toc.setPropertyValue("Level", 2)
+        toc.setPropertyValue("CreateFromOutline", True)
+
+        # 遍历段落，查找“目  录”或“目录”
+        enum = text.createEnumeration()
+        found = False
+        while enum.hasMoreElements():
+            para = enum.nextElement()
+            if para.supportsService("com.sun.star.text.Paragraph"):
+                para_text = para.getString().replace(" ", "")
+                if "目录" in para_text:
+                    cursor.gotoRange(para.End, False)
+                    text.insertTextContent(cursor, toc, False)
+                    found = True
+                    break
+
+        if not found:
+            print("未找到“目录”段落，目录未插入。")
+
+        # 先设置目录样式字体
+        styles = doc.StyleFamilies.getByName("ParagraphStyles")
+        for i in range(1, 10):
+            style_name = f"Contents {i}"
+            if styles.hasByName(style_name):
+                style = styles.getByName(style_name)
+                style.CharFontName = "SimSun"
+                style.CharHeight = 14
+
+        # 再递归设置内容（可选）
+        def set_font_recursively(element):
+            try:
+                if hasattr(element, 'CharFontName'):
+                    element.CharFontName = "SimSun"
+                    element.CharHeight = 14
+                if hasattr(element, 'createEnumeration'):
+                    enum = element.createEnumeration()
+                    while enum.hasMoreElements():
+                        set_font_recursively(enum.nextElement())
+            except Exception as e:
+                pass  # 忽略个别对象不支持属性
+
+        for index in doc.getDocumentIndexes():
+            toc_text = index.Anchor
+            set_font_recursively(toc_text)
+            # 刷新所有目录字段，确保目录页码和实际页码一致
+            index.update()
         
-        # 生成输出文件路径
-        base_name = os.path.splitext(os.path.basename(docx_path))[0]
-        pdf_path = os.path.join(output_dir, f"{base_name}.pdf")
-        
-        # 执行转换和处理
-        print("正在将Word转换为PDF...")
-        word_to_pdf(docx_path, pdf_path)
-        print("正在提取标题...")
-        headings = extract_headings_from_docx(docx_path)
-        
-        print("正在查找标题对应的页码...")
-        headings_with_pages = find_page_numbers(pdf_path, headings)
-        
-        print("正在插入目录内容到Word...")
-        insert_headings_to_docx(docx_path, headings_with_pages)
-        
-        
-        
-        print("处理完成!")
-        # 删除生成的PDF文件
-        if os.path.exists(pdf_path):
-            os.remove(pdf_path)
-            print(f"已删除PDF文件: {pdf_path}")
-        
+        doc.store()
+        doc.close(True)
+        print("目录添加成功")
+
     except Exception as e:
-        print(f"处理过程中出错: {e}")
+        traceback.print_exc()
+        print(f"添加目录时出错: {e}")
+        try:
+            doc.close(False)
+        except:
+            pass
 
-# def add_table_of_contents(doc_path):
-#     try:
-#         localContext = uno.getComponentContext()
-#         resolver = localContext.ServiceManager.createInstanceWithContext(
-#             "com.sun.star.bridge.UnoUrlResolver", localContext)
-#         context = resolver.resolve("uno:socket,host=localhost,port=2003;urp;StarOffice.ComponentContext")
-#         desktop = context.ServiceManager.createInstanceWithContext("com.sun.star.frame.Desktop", context)
-#         print("连接成功")
-#         # 打开文档
-#         url = uno.systemPathToFileUrl(str(doc_path))
-#         doc = desktop.loadComponentFromURL(url, "_blank", 0, ())
-
-#         if not doc.supportsService("com.sun.star.text.TextDocument"):
-#             print("不是Writer文档，无法添加目录")
-#             doc.close(True)
-#             return
-
-#         text = doc.Text
-#         cursor = text.createTextCursor()
-#         cursor.gotoStart(False)
-
-#         toc = doc.createInstance("com.sun.star.text.ContentIndex")
-#         toc.setPropertyValue("Title", "")
-#         toc.setPropertyValue("Level", 2)
-#         toc.setPropertyValue("CreateFromOutline", True)
-#         # toc.setPropertyValue("UseHyperlinks", True)
-#         # toc.setPropertyValue("UseOutlineLevels", True)
-#         # toc.setPropertyValue("Protected", False)
-#         # toc.setPropertyValue("Bookmark", "TOC")  # 删除此行，因不被支持
-#         n = 52  # 第几个段落后
-#         count = 0
-#         enum = text.createEnumeration()
-#         while enum.hasMoreElements():
-#             para = enum.nextElement()
-#             if para.supportsService("com.sun.star.text.Paragraph"):
-#                 count += 1
-#                 if count == n:
-#                     cursor.gotoRange(para.End, False)
-#                     text.insertTextContent(cursor, toc, False)
-#                     break
-#         # text.insertTextContent(cursor, toc, False)
-#         # 刷新所有目录字段，确保目录页码和实际页码一致
-#         for index in doc.getDocumentIndexes():
-#             index.update()
-#         doc.store()
-#         doc.close(True)
-#         print("目录添加成功")
-#     except Exception as e:
-#         traceback.print_exc()
-#         print(f"添加目录时出错: {e}")
-#         try:
-#             doc.close(False)
-#         except:
-#             pass
+def insert_page_break_after_toc_break(docx_path):
+    """
+    找到内容为__TOC_BREAK__的段落，在其后插入分页符，并删除该段落。
+    """
+    from docx import Document
+    from docx.enum.text import WD_BREAK
+    doc = Document(docx_path)
+    paragraphs = doc.paragraphs
+    idx = None
+    for i, p in enumerate(paragraphs):
+        if p.text.strip() == "__TOC_BREAK__":
+            idx = i
+            break
+    if idx is not None:
+        # 在该段落后插入分页符
+        if idx + 1 < len(paragraphs):
+            next_para = paragraphs[idx + 1]
+            next_para.insert_paragraph_before().add_run().add_break(WD_BREAK.PAGE)
+        else:
+            # 如果是最后一个段落，直接加分页符
+            p = doc.add_paragraph()
+            p.add_run().add_break(WD_BREAK.PAGE)
+        # 删除该标识段落
+        p = paragraphs[idx]
+        p._element.getparent().remove(p._element)
+        doc.save(docx_path)
 
 if __name__ == "__main__":
     data = {
@@ -1369,12 +1150,12 @@ if __name__ == "__main__":
           "跨越架正面示意图_小号侧": "<img src=\"/data/draw/out10_f9b0e19d-0b14-4557-b939-9a8d0ef1bc23.png\" />",
           "跨越高速公路侧面示意图": "<img src=\"/data/draw/out9_358f70ac-6f5c-4616-bfc4-7505b293939c.png\" />"
       }
-    docx_name_prefix = '跨铁路0618'
-    #html_path = Path('static/test1/', f'{docx_name_prefix}.html').resolve()
-    #images_dir = Path(f"app/static/images/",docx_name_prefix).resolve()
-    #img_dir = "http://120.26.193.92:90/data/draw/"
-    #img_dict = {"static":images_dir,"draw":img_dir}
-    #docx_path = Path(f'static/test1/', f'{docx_name_prefix}_{str(uuid.uuid4())}.docx').resolve()
+    docx_name_prefix = '跨输电线'
+    # html_path = Path('static/test1/', f'{docx_name_prefix}.html').resolve()
+    # images_dir = Path(f"app/static/images/",docx_name_prefix).resolve()
+    # img_dir = "http://120.26.193.92:90/data/draw/"
+    # img_dict = {"static":images_dir,"draw":img_dir}
+    # docx_path = Path(f'static/test1/', f'{docx_name_prefix}_{str(uuid.uuid4())}.docx').resolve()
     html_path = Path(f'{docx_name_prefix}.html').resolve()
     images_dir = Path('images').resolve()
     img_dir = "http://120.26.193.92:90/data/draw/"
@@ -1388,6 +1169,4 @@ if __name__ == "__main__":
     print(images_dir, img_dir)
     html_to_word(docx_path, content, img_dict)
     # 在Linux系统下使用LibreOffice添加带超链接的目录
-    add_toc_with_libreoffice_final(docx_path)
-    # output_directory = None  # 设置为None则使用Word文件所在目录
-    # main(docx_path, output_directory)
+    # add_toc_with_libreoffice_final(docx_path)

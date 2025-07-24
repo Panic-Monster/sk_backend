@@ -148,6 +148,8 @@ def word_to_html(docx_path, images_dir, images_proxy,tables_dir):
                     found_calculation_book = True
                     text_alignment_normal_style = text_alignment_normal(para, 'Heading')
                     text_alignment_title_style = text_alignment_title(para, text_alignment_normal_style)
+                    text = text_alignment_title_style
+                    content.append(text)
                     content.append('<p style="text-align: center;">${计算书}</p>')
                     between_titles_placeholder_added = False  # 重置
                     continue  # 跳过后续处理
@@ -156,6 +158,8 @@ def word_to_html(docx_path, images_dir, images_proxy,tables_dir):
                     found_survey_record = True
                     text_alignment_normal_style = text_alignment_normal(para, 'Heading')
                     text_alignment_title_style = text_alignment_title(para, text_alignment_normal_style)
+                    text = text_alignment_title_style
+                    content.append(text)
                     # 插入现场勘察记录标题
                     content.append('<p style="text-align: center;">${现场勘察记录}</p>')
                     # 插入占位符并跳出循环
@@ -860,7 +864,7 @@ def test_docx2html_speed(docx_path, image_enable_callback):
     return html
 
 if __name__ == "__main__":
-    docx_name_prefix = '跨输电线718'
+    docx_name_prefix = '跨输电线'
     # docx_name_prefix = sys.argv[1]
     # img_names = ['xxx示意图', 'xxx示意图']
     # 设置文件路径
