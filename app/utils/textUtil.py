@@ -101,7 +101,7 @@ def del_element(html_content: str):
     # 删除空格：使用负向预查删除非标签空白字符（保留标签属性内的空格）    
     pattern = re.compile(r'''
         (?<!\w)          # 负向回顾，确保前面不是单词字符
-        \s+              # 匹配空白字符
+        (?:\s|\r|\n|\t|&nbsp;|&ensp;)+              # 匹配空白字符
         (?![^<>]*>)      # 负向预查，确保后面没有>（即不在标签内）
     ''', re.VERBOSE)
     html_content = pattern.sub('', html_content)

@@ -23,6 +23,7 @@ from app.extensions.process_pool_extension import process_request_model
 from app.services.message_service import MessageService
 from app.services.user_service import UserService
 from app.utils import workflow_clip_contents
+from app.utils import workflow_scripts
 from app.utils.banlanceUtil import balance_proxy_request
 from app.utils.baseUtil import bimports, bpath, gfloat
 from app.utils.docx2html import word_to_html
@@ -36,6 +37,7 @@ from app.utils.parseWordUtil import extract_text_from_docx, clean_text, convertW
 from app.utils.requestProxy import proxy_request
 from app.utils.requestUtil import request_model
 from app.utils.sankuaUtil import count_set, tiqu_prompt, yitu_worker, TIQU_MIN_PROCESS, TIQU_MAX_PROCESS
+from app.utils.textUtil import del_element
 from app.utils.tplUtil import content2tpl_data, get_tpl_config, tpl_jisuan, tpl_tiqu, tpl_tuili, tpl_tuili_prompts, \
     tpl_tuili_v7, tpl_tiqu_v7, TUILI_MIN_PROGRESS
 from app.utils.uploadUtil import upload_json2xlsx, upload_markdown
@@ -950,14 +952,29 @@ def test_tiqu():
     # authorization = request.args.get('authorization')
     # temperature = gfloat(request.args.get('temperature', 0))
     user_content = request.data.decode('utf-8')
-    user_contents = user_content.split('\n\n\n')
+    match = re.search(r'(.*?【文本】：.*?\"\"\")(.*?)(\"\"\".*)', user_content, re.DOTALL)
+    if not match:
+        raise Exception('reg 未匹配')
+    content = match.groups()[1]
+    match1 = re.search(r'<\s*title.*?>(.*?)</\s*title\s*>', content, re.DOTALL)
+    filename = match1.groups()[0] if match1 else 'test.html'
+    file_path = Path(filename)
+    filename = f'{file_path.stem}.html'
+    
+    # content = del_element(match.groups()[1])
+    # contents = workflow_clip_contents.main([content]).get('result', [])
+    # user_contents = [f'{match.groups()[0]}{a}{match.groups()[2]}' for a in contents]
+    file_info = {
+        'filename': filename,
+        'content': content
+    }
 
     config_filename = f'{scheme_type}.xlsx'
     tpl_path = Path(f'app/static/{scheme_type}.html').resolve()
     with open(tpl_path, "r", encoding="utf-8") as f:
         tpl_content = f.read()
 
-    key_map, all_data = tpl_tiqu_v7(tpl_content, user_contents, {}, config_filename,
+    key_map, all_data = tpl_tiqu_v7(tpl_content, [file_info], {}, config_filename,
                          current_app.extensions["process_pool_extension"].process_pool, None)
     
     # tiqu_data = {k: v for k, v in merged_res.items() if k in tiqu_config}
@@ -975,6 +992,8 @@ def test_get_prompt():
     scheme_type = intention_data.get('方案类型')
     
     file = request.files.get('file')
+    if not file:
+        raise Exception('请通过 form-data 上传文件')
     # 获取文件内容为 BytesIO 对象
     file_bytesio = BytesIO(file.read())
     # 重置文件指针位置（因为 read() 会移动指针到末尾）
@@ -987,11 +1006,11 @@ def test_get_prompt():
     opts = {
         'scheme_type': scheme_type,
     }
-    file_read_res = read_fmted_file((file.filename, file_bytesio), opts=opts)
+    file_read_res = read_fmted_file((file.filename, file_bytesio, opts))
     content = file_read_res.get('content')
+    # content = del_element(content)
 
-    cliped_res = workflow_clip_contents.main([content])
-    cliped_contents = cliped_res.get('result', [])
+    # cliped_contents = workflow_clip_contents.main([content]).get('result', [])
 
     config_filename = f'{scheme_type}.xlsx'
     tpl_path = Path(f'app/static/{scheme_type}.html').resolve()
@@ -1002,10 +1021,7 @@ def test_get_prompt():
     sankua_config = get_sankua_config(config_filename, *key_map_origin_key.keys())
     tiqu_config = {a.get('参数名称'): a.get('提取') for a in sankua_config if a.get('参数名称') and a.get('提取') }
 
-    # user_content = tiqu_prompt(content, tiqu_config)
-    tiqu_prompts = [tiqu_prompt(a, tiqu_config) for a in cliped_contents]
-    print('tiqu_prompts = %s' % [len(a) for a in tiqu_prompts])
-    user_content = '\n\n\n'.join(tiqu_prompts)
+    user_content = tiqu_prompt(content, tiqu_config)
 
     # user_content = user_content.replace('"', r"\"")
     # return jsonify(user_content)

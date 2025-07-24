@@ -448,7 +448,7 @@ def tpl_tiqu(tpl_content: str, file_contents: list[str], tiankong_data: dict, co
     return key_map_origin_key, all_data
 
 
-def tpl_tiqu_v7(tpl_content: str, file_infos: dict, tiankong_data: dict, config_filename: str, process_pool, taskId):
+def tpl_tiqu_v7(tpl_content: str, file_infos: list, tiankong_data: dict, config_filename: str, process_pool, taskId):
     key_map_origin_key, tpl_default_data = content2tpl_data(tpl_content)
     # TEST: 手动添加key
     # key_map_origin_key['现场勘察记录'] = None
