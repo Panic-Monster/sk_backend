@@ -9,7 +9,7 @@ mkdir -p /home/nsc/sk_backend/static
 若依版sk_backend启动：
 docker run -d \
   --name sk_backend \
-  --net sk_backend \
+  --net sk_network \
   -p 5000:5000 \
   -v /home/nsc/sk_backend/static:/app/app/static \
   -v /home/nsc/sk_backend/configs:/app/configs \
