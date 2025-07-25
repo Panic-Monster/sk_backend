@@ -1,0 +1,349 @@
+from flask import request, send_file, jsonify, Blueprint
+import uuid
+import json
+import subprocess
+import platform
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+import requests
+import os
+from docx2pdf import convert
+
+bp = Blueprint('thirdparty', __name__, url_prefix='/v7')
+
+@bp.route('/word_to_pdf', methods=['POST'])
+def word_pdf():
+    try:
+
+        file_url = request.form.get('file_url')
+        if not file_url:
+            return jsonify({'error': '缺少文件地址'}), 400
+
+        # 下载file_url到本地临时文件
+        with NamedTemporaryFile(delete=False, suffix='.docx') as tmp_file:
+            response = requests.get(file_url, timeout=30)
+            response.raise_for_status()
+            tmp_file.write(response.content)
+            tmp_file_path = tmp_file.name
+        pdf_path = str(tmp_file_path).replace('.docx', '.pdf')
+        word_to_pdf(str(tmp_file_path), pdf_path)
+        # 删除临时文件
+        import os
+        os.unlink(tmp_file_path)
+
+        # 返回Word文档
+        return send_file(
+            pdf_path,
+            as_attachment=False,
+            download_name='审核方案.pdf',
+            mimetype='application/pdf'
+        )
+
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@bp.route('/convert_to_word', methods=['POST'])
+def convert_to_word():
+    add_comment_to_paragraph()
+    """带批注的Word文档"""
+    try:
+        # 获取POST请求中的HTML内容
+        content = request.form.get('content')
+        file_url = request.form.get('file_url')
+        if not content:
+            return jsonify({'error': '缺少审核内容'}), 400
+
+        # 下载file_url到本地临时文件
+        with NamedTemporaryFile(delete=False, suffix='.docx') as tmp_file:
+            response = requests.get(file_url, timeout=30)
+            response.raise_for_status()
+            tmp_file.write(response.content)
+            tmp_file_path = tmp_file.name
+
+        # docx_name_prefix = '高速公路专项施工方案1'
+        # # docx_name_prefix = '高速公路专项施工方案'
+        # docx_path = Path(f'static/test1/', f'{docx_name_prefix}.docx').resolve()
+        # 生成带批注的新文档
+        output_path = Path(f'审核方案_带批注_{str(uuid.uuid4())}.docx').resolve()
+        # 转换为Word文档
+        add_comment_libreoffice(tmp_file_path, content, output_path)
+
+        # 删除临时文件
+        import os
+        os.unlink(tmp_file_path)
+
+        # 返回Word文档
+        return send_file(
+            output_path,
+            as_attachment=True,
+            download_name='审核方案.docx',
+            mimetype='application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+        )
+
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+def add_comment_to_paragraph():
+    pf = platform.system()
+    if "Linux" not in pf:
+        print("当前系统不是Linux，跳过LibreOffice目录添加")
+        return
+
+    print("正在使用LibreOffice添加目录...")
+
+    # 检查LibreOffice是否已安装
+    try:
+        subprocess.run(['soffice', '--version'], capture_output=True, check=True, timeout=10)
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, FileNotFoundError):
+        print("LibreOffice未安装或不可用，跳过目录添加")
+        return
+    try:
+        # 启动LibreOffice服务（增加超时时间）
+        print("启动LibreOffice服务...")
+        try:
+            # 使用更长的超时时间和更好的参数
+            subprocess.run([
+                'soffice',
+                '--headless',
+                '--accept=socket,host=localhost,port=2002;urp;StarOffice.ComponentContext',
+                '--nofirststartwizard'
+            ], capture_output=True, timeout=30)
+
+            # 等待服务启动
+            print("等待服务启动...")
+            import time
+            time.sleep(10)  # 增加等待时间
+
+            # 检查服务是否成功启动
+            try:
+                import socket
+                sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                sock.settimeout(5)
+                result = sock.connect_ex(('localhost', 2002))
+                sock.close()
+                if result != 0:
+                    print("LibreOffice服务启动失败，端口2002不可用")
+                    return
+            except Exception as e:
+                print(f"检查服务状态失败: {e}")
+                return
+
+        except subprocess.TimeoutExpired:
+            print("LibreOffice服务启动超时，尝试使用备用方法")
+            # 尝试使用不同的端口
+            try:
+                subprocess.run([
+                    'soffice',
+                    '--headless',
+                    '--accept=socket,host=localhost,port=2003;urp;StarOffice.ComponentContext',
+                    '--nofirststartwizard'
+                ], capture_output=True, timeout=30)
+                import time
+                print("LibreOffice服务启动成功！！！")
+                time.sleep(10)
+            except subprocess.TimeoutExpired:
+                print("备用端口也启动失败，跳过LibreOffice目录添加")
+                return
+
+    except subprocess.TimeoutExpired:
+        print("LibreOffice操作超时")
+
+
+def add_comment_libreoffice(doc_path, result, output_path=None):
+    import uno
+    from com.sun.star.beans import PropertyValue
+
+    # 连接到 LibreOffice
+    local_context = uno.getComponentContext()
+    resolver = local_context.ServiceManager.createInstanceWithContext(
+        "com.sun.star.bridge.UnoUrlResolver", local_context
+    )
+    ctx = resolver.resolve("uno:socket,host=localhost,port=2003;urp;StarOffice.ComponentContext")
+    smgr = ctx.ServiceManager
+    desktop = smgr.createInstanceWithContext("com.sun.star.frame.Desktop", ctx)
+    # 打开文档
+    url = uno.systemPathToFileUrl(str(doc_path))
+    doc = desktop.loadComponentFromURL(
+        url, "_blank", 0, tuple([PropertyValue()])
+    )
+
+    # 查找文本并添加批注
+    result_dict = json.loads(result)
+
+    # 更精确的目录检测和跳过机制
+    def is_in_toc_region(text_cursor):
+        """检查文本光标是否在目录区域内"""
+        try:
+            # 获取光标所在的段落
+            para_cursor = text_cursor.getText().createTextCursorByRange(text_cursor)
+            para_cursor.gotoStartOfParagraph(False)
+            para_cursor.gotoEndOfParagraph(True)
+
+            # 获取段落文本
+            para_text = para_cursor.getString()
+
+            # 检查是否是目录相关文本
+            toc_keywords = ['目录', 'CONTENTS', '目 录', '目    录', 'TOC']
+            if any(keyword in para_text for keyword in toc_keywords):
+                return True
+
+            # 检查段落格式特征（目录通常有特殊格式）
+            try:
+                # 检查段落样式
+                para_props = para_cursor.getPropertySetInfo()
+                if para_props.hasPropertyByName("ParaStyleName"):
+                    style_name = para_cursor.getPropertyValue("ParaStyleName")
+                    if "toc" in style_name.lower() or "目录" in style_name:
+                        return True
+            except:
+                pass
+
+            # 检查是否包含页码模式（如 "1" 或 "..."）
+            if re.search(r'\d+\s*\.{2,}\s*\d+', para_text):
+                return True
+
+            # 检查是否包含章节编号模式（如 "1.1", "第一章" 等）
+            if re.search(r'^\d+\.\d+', para_text.strip()) or re.search(r'^第[一二三四五六七八九十\d]+章',
+                                                                       para_text.strip()):
+                # 如果段落很短且包含页码，可能是目录项
+                if len(para_text.strip()) < 50 and re.search(r'\d+$', para_text.strip()):
+                    return True
+
+            return False
+
+        except Exception as e:
+            print(f"检查目录区域时出错: {e}")
+            return False
+
+    # 导入正则表达式模块
+    import re
+
+    for items in result_dict.values():
+        for item in items:
+            search = doc.createSearchDescriptor()
+            search.SearchString = item['content']
+            found = doc.findFirst(search)
+            while found:
+                if is_in_toc_region(found):
+                    print(f"跳过目录区域内的文本: '{item['content']}'")
+                else:
+                    text_cursor = found.getText().createTextCursorByRange(found)
+                    doc.Text.insertString(text_cursor, "", False)
+                    annotation = doc.createInstance("com.sun.star.text.TextField.Annotation")
+                    annotation.Content = item['suggestDeal']
+                    annotation.Author = "智能体"
+                    doc.Text.insertTextContent(text_cursor, annotation, False)
+                    print(f"批注已添加到: '{item['content']}'")
+                # 继续查找下一个匹配项
+                found = doc.findNext(found.End, search)
+
+    # 保存文档
+    if output_path:
+        output_url = uno.systemPathToFileUrl(str(output_path))
+        from com.sun.star.beans import PropertyValue
+        properties = []
+        prop = PropertyValue()
+        prop.Name = "FilterName"
+        prop.Value = "MS Word 2007 XML"
+        properties.append(prop)
+        doc.storeToURL(output_url, tuple(properties))
+        print(f"文档已保存至: {output_path}")
+    else:
+        print("未指定输出路径，修改未保存。")
+
+    # 关闭文档（可选）
+    doc.close(True)
+
+
+def word_to_pdf(input_path, output_path):
+    """
+    将Word文档转换为PDF
+    :param input_path: Word文件路径
+    :param output_path: PDF输出路径
+    """
+    try:
+        pf = platform.system()
+        if "Windows" in pf:
+            # 使用更稳定的方法进行转换
+            try:
+                # 方法1: 尝试使用 docx2pdf
+                convert(input_path, output_path)
+            except Exception as e:
+                print(f"docx2pdf 转换失败，尝试备用方法: {e}")
+                # 方法2: 使用 win32com 直接操作 Word
+                try:
+                    import win32com.client
+                    import time
+
+                    # 创建 Word 应用程序对象
+                    word = win32com.client.Dispatch("Word.Application")
+                    word.Visible = False
+                    word.DisplayAlerts = False
+
+                    try:
+                        # 打开文档
+                        doc = word.Documents.Open(str(input_path))
+
+                        # 转换为 PDF
+                        doc.SaveAs(str(output_path), FileFormat=17)  # 17 = PDF format
+
+                        # 关闭文档
+                        doc.Close()
+
+                    except Exception as inner_e:
+                        print(f"Word COM 转换失败: {inner_e}")
+                        raise
+                    finally:
+                        # 确保 Word 应用程序被正确关闭
+                        try:
+                            word.Quit()
+                        except:
+                            pass
+                        # 强制释放 COM 对象
+                        try:
+                            del word
+                        except:
+                            pass
+                        # 给系统一些时间来清理
+                        time.sleep(1)
+
+                except ImportError:
+                    print("win32com 不可用，尝试使用 LibreOffice")
+                    # 方法3: 尝试使用 LibreOffice (如果安装了)
+                    try:
+                        cmd = [
+                            'soffice',
+                            '--headless',
+                            '--convert-to', 'pdf',
+                            '--outdir', os.path.dirname(output_path),
+                            str(input_path)
+                        ]
+                        subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                        # LibreOffice 输出文件名可能不同，需要重命名
+                        libreoffice_output = str(input_path).replace('.docx', '.pdf')
+                        if os.path.exists(libreoffice_output) and libreoffice_output != output_path:
+                            os.rename(libreoffice_output, output_path)
+                    except (subprocess.CalledProcessError, FileNotFoundError):
+                        raise RuntimeError("所有转换方法都失败了，请确保安装了 Microsoft Word 或 LibreOffice")
+
+        elif "Linux" in pf:
+            try:
+                output_dir = os.path.dirname(output_path)
+                cmd = [
+                    'libreoffice',
+                    '--headless',
+                    '--convert-to', 'pdf:writer_pdf_Export',
+                    '--outdir', output_dir,
+                    input_path
+                ]
+                subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            except subprocess.CalledProcessError as e:
+                raise RuntimeError(f"LibreOffice 转换失败: {str(e)}")
+
+    except Exception as e:
+        print(f"Word转PDF失败: {e}")
+        raise
+
+
+

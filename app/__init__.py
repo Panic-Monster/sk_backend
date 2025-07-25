@@ -5,7 +5,8 @@ from configs import AppConfig
 from app.extensions.db_extension import init_db_extension
 from app.utils.exceptions import register_error_handlers
 import logging
-from app.routers import home_routers, message_routes, user_routes
+from app.routers import (home_routers, message_routes,
+                         user_routes,thirdparty_routes,conversation_routes)
 # from app.extensions.db_extension import db
 import os, sys
 
@@ -72,6 +73,10 @@ def register_blueprints(app: Flask):
     app.register_blueprint(home_routers.bp)
     # app.register_blueprint(user_routes.bp)
     app.register_blueprint(message_routes.bp)
+    # 注册第三方接口路由
+    app.register_blueprint(thirdparty_routes.bp)
+    # # 注册会话列表路由
+    # app.register_blueprint(conversation_routes.bp)
 
 def register_commands(app: Flask):
     """自定义CLI命令"""
