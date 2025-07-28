@@ -22,8 +22,8 @@ from owl_common.base.schema_excel import ExcelAccess
 from owl_common.base.transformer import to_datetime
 from owl_common.constant import HttpStatus
 from owl_common.utils.base import DateUtil
-
-
+from typing import TypeVar
+T = TypeVar("T")
 strict_base_config = ConfigDict(
     from_attributes = True,
     alias_generator = to_camel,  
@@ -318,6 +318,15 @@ class AjaxResponse(BaseEntity):
     def from_error(cls, msg='操作失败', data=""):
         return cls(code=HttpStatus.ERROR, msg=msg, data=data)
 
+class PaginationResponse(BaseEntity):
+    code: int = Field(default=HttpStatus.SUCCESS)
+    msg: str = Field(default='查询成功')
+    rows: List[T]
+    total: int
+    page: int
+    per_page: int
+    has_next: bool
+    has_prev: bool
 
 class TableResponse(BaseEntity):
     

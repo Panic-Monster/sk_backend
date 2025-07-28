@@ -1,4 +1,7 @@
-from flask import Flask
+import json
+from types import ModuleType
+
+from flask import Flask, request
 from flask_migrate import Migrate
 
 from configs import AppConfig
@@ -9,6 +12,7 @@ from app.routers import (home_routers, message_routes,
                          user_routes,thirdparty_routes,conversation_routes)
 # from app.extensions.db_extension import db
 import os, sys
+
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.append(PROJECT_ROOT)
@@ -26,6 +30,9 @@ def create_app(config_class=AppConfig) -> Flask:
 
     # 配置日志
     configure_logging(app)
+
+    # 注册请求参数
+    register_request_logger(app)
 
     # 初始化扩展
     # init_db_extension(app)
@@ -68,6 +75,29 @@ def configure_logging(app: Flask):
         # app.logger.info('处理 / 路由的请求')
         app.logger.setLevel(getattr(logging, app.config.get("LOG_LEVEL")))
 
+def register_request_logger(app: Flask):
+
+    @app.before_request
+    def log_request_params():
+        # 仅在不写文件时，才在控制台打印
+        if app.config.get("LOG_TO_FILE"):
+            return
+        path = request.path
+        method = request.method
+        args = request.args.to_dict()
+        try:
+            body = request.get_json(silent=True) or {}
+        except Exception:
+            body = {}
+        # 打印所有参数（URL + JSON）
+        summary = {
+            "method": method,
+            "path": path,
+            "args": args,
+            "body": json.dumps(body, ensure_ascii=False) if isinstance(body, dict) else None
+        }
+        print("[request：] " + json.dumps(summary, ensure_ascii=False))
+
 def register_blueprints(app: Flask):
     """注册蓝图"""
     app.register_blueprint(home_routers.bp)
@@ -76,7 +106,7 @@ def register_blueprints(app: Flask):
     # 注册第三方接口路由
     app.register_blueprint(thirdparty_routes.bp)
     # # 注册会话列表路由
-    # app.register_blueprint(conversation_routes.bp)
+    app.register_blueprint(conversation_routes.bp)
 
 def register_commands(app: Flask):
     """自定义CLI命令"""
@@ -94,3 +124,4 @@ def register_commands(app: Flask):
         """填充测试数据"""
         # 实现数据填充逻辑...
         print("Test data seeded.")
+

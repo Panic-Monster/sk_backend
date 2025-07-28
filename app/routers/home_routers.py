@@ -13,7 +13,6 @@ import time
 
 import pymupdf as fitz
 from PIL import Image
-from urllib.parse import urljoin
 import uuid
 
 from flask import Blueprint, Response, request, jsonify, current_app, stream_with_context
@@ -21,9 +20,8 @@ import pandas as pd
 import requests
 from app.extensions.process_pool_extension import process_request_model
 from app.services.message_service import MessageService
-from app.services.user_service import UserService
-from app.utils import workflow_clip_contents
-from app.utils import workflow_scripts
+from app.services.review_service import request_with_retry, MAX_WORKERS
+
 from app.utils.banlanceUtil import balance_proxy_request
 from app.utils.baseUtil import bimports, bpath, gfloat
 from app.utils.docx2html import word_to_html
@@ -34,10 +32,7 @@ from app.utils.html2docx import html_to_word
 from app.utils.jsonUtil import CustomJSONEncoder
 from app.utils.parseWordUtil import extract_text_from_docx, clean_text, convertWord, parse_word_file, \
     AI_CHECK_SYSTEM_PROMPT
-from app.utils.requestProxy import proxy_request
-from app.utils.requestUtil import request_model
-from app.utils.sankuaUtil import count_set, tiqu_prompt, yitu_worker, TIQU_MIN_PROCESS, TIQU_MAX_PROCESS
-from app.utils.textUtil import del_element
+from app.utils.sankuaUtil import tiqu_prompt, yitu_worker, TIQU_MIN_PROCESS, TIQU_MAX_PROCESS
 from app.utils.tplUtil import content2tpl_data, get_tpl_config, tpl_jisuan, tpl_tiqu, tpl_tuili, tpl_tuili_prompts, \
     tpl_tuili_v7, tpl_tiqu_v7, TUILI_MIN_PROGRESS
 from app.utils.uploadUtil import upload_json2xlsx, upload_markdown
@@ -47,10 +42,16 @@ from configs.index import get_sankua_config
 from app.utils.verify import check_document_format_with_page
 import concurrent.futures
 from flask import current_app
-from threading import Lock
 import traceback
+
+from owl_common.base.model import AjaxResponse
+from owl_common.descriptor.serializer import JsonSerializer
+
 executor = concurrent.futures.ThreadPoolExecutor()
 from app.utils.redisManager import RedisManager
+from collections import defaultdict
+from owl_common.owl.config import CONFIG_CACHE
+
 bp = Blueprint('home', __name__, url_prefix='/')
 
 # 获取logger，可以选择使用蓝图的名字作为logger的名字
@@ -1371,7 +1372,6 @@ def start_document_review_task(filename, files, intention_data):
     threading.Thread(target=run_task, daemon=True).start()
 
 
-
 @bp.route('/tongyi/check', methods=['POST'])
 def tongyi_check():
     req_json = request.get_json()
@@ -1390,3 +1390,200 @@ def tongyi_check():
     })
     start_document_review_task(task_id, files, intention_data)
     return jsonify({'output': task_id})
+
+
+# 优化后 2025-7-28
+@bp.route('/v7/tongyi/check', methods=['POST'])
+def tongyi_check_v7():
+    req_json = request.get_json(silent=True) or {}
+    files = req_json.get("files", [])
+    if not files:
+        return jsonify({"error": "files 不能为空"}), 400
+
+    intention_data = extract_intention_data(req_json.get("intention_data", ''))
+    # 生成任务ID
+    task_id = uuid.uuid4().hex
+
+    # 初始化进度
+    set_task_status(task_id, {
+        "status": "pending",
+        "progress": 0,
+        "message": "任务已提交"
+    })
+    # 开启异步任务
+    start_document_review_task_v7(task_id, files, intention_data)
+
+    return jsonify({'output': task_id})
+
+# 核心任务入口（优化后）2025-7-28 #
+def start_document_review_task_v7(task_id: str, files: list[bytes], intention_data: dict):
+    app_config = current_app.config.copy()
+    env = CONFIG_CACHE["owl.env","dev"]
+    """
+    后台异步启动文档审查任务（PDF 页面格式检查 + 大模型内容审查）。
+    优化点：
+    1. 降并发 MAX_WORKERS = 8；
+    2. 全局 HTTP_SESSION 复用连接；
+    3. fut.result() 包裹 try/except，单个 section 失败仅标记 error；
+    4. timeout 改为 60s，与 DashScope 实际延迟匹配；
+    5. parse_word_file() 转 PDF 失败即抛异常，及早暴露问题。
+    """
+
+    def run_task():
+        file_path: str | None = None
+        try:
+            #  Step‑1 解析 Word  #
+            print(f"[{task_id}] Step‑1: 保存并解析 Word", flush=True)
+            file_path = save_file_to_static(files[0])
+
+            text_blocks: dict[str, str] = parse_word_file(file_path, "section")
+
+            # Step‑2 并发审查  #
+            total = len(text_blocks)
+            print(f"[{task_id}] Step‑2: 并发审查，共 {total} 段", flush=True)
+
+            # agent_url = (
+            #     "https://dashscope.aliyuncs.com/api/v1/apps/"
+            #     "ec81fe82eeb540bc8a452f592e36a212/completion"
+            # )
+            # headers = {
+            #     "Authorization": "Bearer sk-8705f4338d454032a7b04beda4a9e7c5",
+            #     "Content-Type": "application/json",
+            # }
+            #
+            # def call_model_api(section_name: str, section_content: str) -> tuple[str, dict]:
+            #     """封装供线程池调用"""
+            #     body = {"input": {"prompt": section_content}, "parameters": {}, "debug": {}}
+            #     rsp_json = request_with_retry(agent_url, headers, body)
+            #     return section_name, rsp_json
+
+            def call_model_api_v7(section_name: str, section_content: str) -> tuple[str, dict]:
+                """
+                统一走 request_with_retry，无论 dev 还是 test、prod，都带超时 & 重试。
+                返回 (section_name, response_json)。
+                """
+                # 获取当前环境,如果没有配置则默认为 dev
+                print(f"当前环境:{env}")
+                if env == "dev":
+                    url = "https://dashscope.aliyuncs.com/api/v1/apps/ec81fe82eeb540bc8a452f592e36a212/completion"
+                    headers = {
+                        "Authorization": "Bearer sk-8705f4338d454032a7b04beda4a9e7c5",
+                        "Content-Type": "application/json",
+                    }
+                    body = {
+                        "input": {"prompt": section_content},
+                        "parameters": {},
+                        "debug": {}
+                    }
+                else:
+                    # test、prod环境
+                    url = app_config["LMP_CLOUD_IAS_SERVER"] + app_config["LMP_CLOUD_IAS_MODEL_SUBPATH"]
+                    headers = {
+                        "Content-Type": "application/json;charset=utf-8",
+                        "Authorization": app_config["LMP_CLOUD_IAS_AUTHORIZATION"],
+                    }
+                    body = {
+                        "model": "SGGM-NLP-72B-1.3.4-R",
+                        "messages": [
+                            {"role": "system", "content": AI_CHECK_SYSTEM_PROMPT},
+                            {"role": "user", "content": section_content}
+                        ],
+                        "stream": "false",
+                        "temperature": "0.1",
+                        "top_p": "0.3",
+                        "presence_penalty": "0"
+                    }
+                # 发送post请求，带重试
+                resp_json = request_with_retry(url, headers, body)
+                return section_name, resp_json
+
+            model_page_data: dict[str, list[dict]] = defaultdict(list)
+            error_sections: list[str] = []
+
+            with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
+                future_format = executor.submit(check_document_format_with_page, file_path)
+
+                futures_model = {
+                    executor.submit(call_model_api_v7, n, c): n
+                    for n, c in text_blocks.items()
+                }
+                # 1. 拿到格式检查结果 #
+                format_result: dict[str, list[dict]] = json.loads(future_format.result())
+
+                done = 0
+                # 2. 把模型审查结果也按 key（页码/section）收集到 model_page_data —— #
+                for fut in as_completed(futures_model):
+                    section_name = futures_model[fut]
+                    try:
+                        sec_name, rsp_json = fut.result()
+                        raw_text = rsp_json.get("output", {}).get("text", "")
+                        if "```json" in raw_text:
+                            m = re.search(r"```json\n(.*?)\n```", raw_text, re.S)
+                            if not m:
+                                raise ValueError(f"{section_name} 未找到合法 JSON")
+                            raw_text = m.group(1)
+
+                        section_data = json.loads(raw_text)
+                        for p, issues in section_data.items():
+                            model_page_data[p].extend(issues)
+
+                    except Exception as e:  # 单段失败 → 标记错误，继续处理其他段
+                        print(f"[{task_id}] {section_name} 失败：{e}", flush=True)
+                        error_sections.append(section_name)
+
+                    finally:
+                        done += 1
+                        progress = TIQU_MIN_PROCESS + int(
+                            done / total * (TIQU_MAX_PROCESS - TIQU_MIN_PROCESS)
+                        )
+                        set_task_status(task_id, {
+                                "status": "pending",
+                                "progress": progress,
+                                "message": f"模型审查 {done}/{total}",
+                            })
+
+            # Step‑3 合并 #
+            print(f"[{task_id}] Step‑3: 结果合并", flush=True)
+            set_task_status(task_id, {"status": "pending", "progress": 90, "message": "审查合并中"})
+            # 3. 用相同的 key 把两份结果“合并”到同一个页
+            merged_result: dict[str, list[dict]] = {}
+            # 取到所有的key
+            pages = set(format_result) | set(model_page_data)
+            for p in pages:
+                merged_result[p] = format_result.get(p, []) + model_page_data.get(p, [])
+
+            # 把失败段落信息加进结果，便于前端提示
+            if error_sections:
+                merged_result["_error_sections"] = error_sections
+
+            # Step‑4 完成 #
+            set_task_status(task_id, {
+                    "status": "done",
+                    "progress": 100,
+                    "message": "审查完成",
+                    "result": merged_result
+                })
+            print(f"[{task_id}] 任务完成", flush=True)
+
+        except Exception as e:
+            print(f"[{task_id}] 任务失败：{e}", flush=True)
+            set_task_status(task_id, {"status": "error", "progress": 100, "message": str(e)})
+        finally:
+            if file_path and os.path.exists(file_path):
+                os.remove(file_path)
+                print(f"[{task_id}] 临时文件已清理：{file_path}", flush=True)
+
+    # 以守护线程后台运行
+    threading.Thread(target=run_task, daemon=True).start()
+
+
+def set_task_status(task_id: str, data: dict):
+    """
+        设置任务状态到 Redis。
+    Args:
+        task_id: 任务ID
+        data: 业务数据
+    Returns:
+    """
+    key = f"{task_id}"
+    RedisManager.set(key, data)
