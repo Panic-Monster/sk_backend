@@ -84,6 +84,21 @@ def convert_to_word():
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
+
+def check_libreoffice_service(port=2002):
+    """检查LibreOffice服务是否已经在指定端口启动"""
+    try:
+        import socket
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.settimeout(5)
+        result = sock.connect_ex(('localhost', port))
+        sock.close()
+        return result == 0
+    except Exception as e:
+        print(f"检查LibreOffice服务状态失败: {e}")
+        return False
+
+
 def add_comment_to_paragraph():
     pf = platform.system()
     if "Linux" not in pf:
@@ -98,6 +113,17 @@ def add_comment_to_paragraph():
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired, FileNotFoundError):
         print("LibreOffice未安装或不可用，跳过目录添加")
         return
+
+    # 检查LibreOffice服务是否已经启动
+    if check_libreoffice_service(2002):
+        print("LibreOffice服务已经在端口2002启动，跳过启动步骤")
+        return
+    elif check_libreoffice_service(2003):
+        print("LibreOffice服务已经在端口2003启动，跳过启动步骤")
+        return
+    else:
+        print("LibreOffice服务未启动，开始启动服务...")
+
     try:
         # 启动LibreOffice服务（增加超时时间）
         print("启动LibreOffice服务...")
@@ -116,17 +142,10 @@ def add_comment_to_paragraph():
             time.sleep(10)  # 增加等待时间
 
             # 检查服务是否成功启动
-            try:
-                import socket
-                sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-                sock.settimeout(5)
-                result = sock.connect_ex(('localhost', 2002))
-                sock.close()
-                if result != 0:
-                    print("LibreOffice服务启动失败，端口2002不可用")
-                    return
-            except Exception as e:
-                print(f"检查服务状态失败: {e}")
+            if check_libreoffice_service(2002):
+                print("LibreOffice服务在端口2002启动成功")
+            else:
+                print("LibreOffice服务启动失败，端口2002不可用")
                 return
 
         except subprocess.TimeoutExpired:
@@ -140,8 +159,14 @@ def add_comment_to_paragraph():
                     '--nofirststartwizard'
                 ], capture_output=True, timeout=30)
                 import time
-                print("LibreOffice服务启动成功！！！")
                 time.sleep(10)
+
+                if check_libreoffice_service(2003):
+                    print("LibreOffice服务在端口2003启动成功")
+                else:
+                    print("备用端口也启动失败，跳过LibreOffice目录添加")
+                    return
+
             except subprocess.TimeoutExpired:
                 print("备用端口也启动失败，跳过LibreOffice目录添加")
                 return
@@ -154,12 +179,23 @@ def add_comment_libreoffice(doc_path, result, output_path=None):
     import uno
     from com.sun.star.beans import PropertyValue
 
+    # 检测可用的LibreOffice服务端口
+    available_port = None
+    if check_libreoffice_service(2002):
+        available_port = 2002
+        print("连接到LibreOffice服务端口2002")
+    elif check_libreoffice_service(2003):
+        available_port = 2003
+        print("连接到LibreOffice服务端口2003")
+    else:
+        raise RuntimeError("LibreOffice服务未启动，请先启动服务")
+
     # 连接到 LibreOffice
     local_context = uno.getComponentContext()
     resolver = local_context.ServiceManager.createInstanceWithContext(
         "com.sun.star.bridge.UnoUrlResolver", local_context
     )
-    ctx = resolver.resolve("uno:socket,host=localhost,port=2003;urp;StarOffice.ComponentContext")
+    ctx = resolver.resolve(f"uno:socket,host=localhost,port={available_port};urp;StarOffice.ComponentContext")
     smgr = ctx.ServiceManager
     desktop = smgr.createInstanceWithContext("com.sun.star.frame.Desktop", ctx)
     # 打开文档
@@ -344,6 +380,5 @@ def word_to_pdf(input_path, output_path):
     except Exception as e:
         print(f"Word转PDF失败: {e}")
         raise
-
 
 
