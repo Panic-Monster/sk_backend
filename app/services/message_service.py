@@ -6,18 +6,28 @@ from app.utils.exceptions import DatabaseError
 # from app.extensions.db_extension import db
 from owl_admin.ext import db
 from app.utils.jsonUtil import toJson
+from app.services.conversation_service import ConversationService
+from owl_common.utils import security_util
+from owl_common.utils.base import UtilException
 
 class MessageService:
     @staticmethod
     def create(data: dict) -> Message:
         try:
-            message = Message(**data)
-            db.session.add(message)
-            db.session.commit()
-            return message
+            with db.session.begin():
+                msg = Message(**data)
+                db.session.add(msg)
+                # 取当前登录用户 ID（可 None）
+                try:
+                    uid = security_util.get_username()
+                except UtilException:
+                    uid = None
+                # 同一事务内同步更新会话表
+                ConversationService.upsert_from_message(msg, uid)
+            return msg
         except SQLAlchemyError as e:
-            db.session.rollback()
-            raise DatabaseError(str(e))
+            # 事务已自动 rollback
+            raise DatabaseError(f"[Message create] 失败: {e}") from e
 
     @staticmethod
     def select_by_id(id: int) -> Message:
