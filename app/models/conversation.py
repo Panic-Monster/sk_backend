@@ -10,6 +10,7 @@ class Conversation(db.Model):
         'mysql_engine': 'InnoDB'
     }
     id = db.Column(db.Integer, primary_key=True, comment='自增主键ID')
+    project_id = db.Column(db.String(100), nullable=False, comment='项目ID')
     client_id = db.Column(db.String(100),nullable=False, comment='客户端ID')
     # 会话唯一标识，通常是 UUID 或其他唯一字符串
     session_id = db.Column(db.String(255), unique=True, nullable=False, comment='会话唯一标识')

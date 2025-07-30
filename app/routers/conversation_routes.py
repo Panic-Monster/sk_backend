@@ -18,14 +18,15 @@ def list_conv():
     # 1、分页参数
     page = request.args.get('page', default=1, type=int)
     per_page = request.args.get('per_page', default=500, type=int)
-
+    # 1.1 项目ID
+    project_id = request.args.get('projectId')
     # 2. Agent 参数、用于区分智能体
     agent_id = (request.headers.get('X-Agent-Id')
                 or request.args.get('agentId'))
     agent_version = (request.headers.get('X-Agent-Version')
                      or request.args.get('agentVersion'))
-    if not agent_id or not agent_version:
-        return AjaxResponse.from_error(msg="缺少参数AgentId、AgentVersion")
+    if not project_id or not agent_id or not agent_version:
+        return AjaxResponse.from_error(msg="缺少参数ProjectId、AgentId、AgentVersion")
     # 3. 匿名/登录 用户标识
     client_id = (request.headers.get('X-Client-Id')
                or request.args.get('clientId'))
@@ -38,7 +39,7 @@ def list_conv():
     except UtilException:
         pass
     # 获取分页数据，进行转化
-    pagination = ConversationService.list(client_id,agent_id,agent_version, current_user_id, page, per_page)
+    pagination = ConversationService.list(project_id,client_id,agent_id,agent_version, current_user_id, page, per_page)
     rows = [
         ConversationOut.model_validate(obj, from_attributes=True)
         for obj in pagination.items

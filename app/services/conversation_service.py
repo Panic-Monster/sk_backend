@@ -12,7 +12,7 @@ class ConversationService:
 
     # 1. 创建 / 更新会话
     @staticmethod
-    def upsert_from_message(data,client_id: str = None, current_user_id=None) -> None:
+    def upsert_from_message(data,project_id:str=None,client_id: str = None, current_user_id=None) -> None:
         """
         将 message 写入后，同步维护会话表（Conversation）；
         不在此处提交事务，外层需自己 commit/rollback。
@@ -21,17 +21,19 @@ class ConversationService:
         print("clientId:", client_id)
         try:
             # 1. 查询会话
-            conv = (
-                db.session.query(Conversation)
-                          .filter_by(session_id=data.sessionId)
-                          .with_for_update()
-                          .first()
-            )
+            with db.session.no_autoflush:
+                conv = (
+                    db.session.query(Conversation)
+                    .filter_by(session_id=data.sessionId)
+                    .with_for_update()
+                    .first()
+                )
             # 2. 不存在则新增
             if not conv:
                 conv = Conversation(
                     session_id    = data.sessionId,
-                    client_id   =   client_id,
+                    project_id    = project_id,
+                    client_id     = client_id,
                     app_key       = data.appKey,
                     user_id       = current_user_id,
                     agent_id      = data.agentId,
@@ -39,7 +41,6 @@ class ConversationService:
                     title         = (data.question or "")[:30]
                 )
                 db.session.add(conv)
-
             # 3. 刷新最新会话预览字段
             conv.last_question   = data.question
             conv.last_answer     = data.answer
@@ -49,7 +50,9 @@ class ConversationService:
 
     # 2. 获取左侧会话列表
     @staticmethod
-    def list(client_id: str,
+    def list(
+             project_id: str,
+             client_id: str,
              agent_id: str,
              agent_version: str,
              user_id: str | None = None,
@@ -60,7 +63,7 @@ class ConversationService:
         登录时再按 user_id，否则按匿名 client_id。
         """
         q = (Conversation.query
-             .filter_by(agent_id=agent_id,agent_version=agent_version))
+             .filter_by(project_id=project_id, agent_id=agent_id,agent_version=agent_version))
         if user_id:
             q = q.filter_by(user_id=user_id)
         else:

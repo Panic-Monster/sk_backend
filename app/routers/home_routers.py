@@ -849,17 +849,18 @@ def proxy_request1(subpath):
             question = next((a for a in json_data['messages'] if a.get('role') == 'user'), {}).get('content')
         message_data = {k: json_data.get(k) for k in ['appKey', 'agentId', 'agentVersion', 'sessionId', 'files'] if json_data.get(k)}
         client_id = json_data.get('clientId')
-        return question, message_data,client_id
+        project_id = json_data.get('projectId')
+        return question, message_data,client_id,project_id
 
     def success(answer, *args):
-        question, message_data,client_id = args
+        question, message_data,client_id,project_id = args
         # print('success =', answer)
         data = {
             **message_data,
             'question': question,
             'answer': answer,
         }
-        MessageService.create(data,client_id )  # 创建消息记录
+        MessageService.create(data,project_id,client_id)  # 创建消息记录
     
     if subpath == current_app.config.get('LMP_CLOUD_IAS_CHAT_SUBPATH'):
         if 'application/json' in content_type:

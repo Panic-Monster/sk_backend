@@ -3,6 +3,7 @@ from datetime import datetime
 from typing import Optional
 
 class ConversationOut(BaseEntity):
+    project_id: str
     client_id: str
     session_id: str
     app_key: str
