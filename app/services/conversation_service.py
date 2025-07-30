@@ -12,34 +12,37 @@ class ConversationService:
 
     # 1. 创建 / 更新会话
     @staticmethod
-    def upsert_from_message(msg, current_user_id=None) -> None:
+    def upsert_from_message(data,client_id: str = None, current_user_id=None) -> None:
         """
         将 message 写入后，同步维护会话表（Conversation）；
         不在此处提交事务，外层需自己 commit/rollback。
         """
+        print("[ConversationService] upsert_from_message: ", data)
+        print("clientId:", client_id)
         try:
             # 1. 查询会话
             conv = (
                 db.session.query(Conversation)
-                          .filter_by(session_id=msg.sessionId)
+                          .filter_by(session_id=data.sessionId)
                           .with_for_update()
                           .first()
             )
             # 2. 不存在则新增
             if not conv:
                 conv = Conversation(
-                    session_id    = msg.sessionId,
-                    app_key       = msg.appKey,
+                    session_id    = data.sessionId,
+                    client_id   =   client_id,
+                    app_key       = data.appKey,
                     user_id       = current_user_id,
-                    agent_id      = msg.agentId,
-                    agent_version = msg.agentVersion,
-                    title         = (msg.question or "")[:30]
+                    agent_id      = data.agentId,
+                    agent_version = data.agentVersion,
+                    title         = (data.question or "")[:30]
                 )
                 db.session.add(conv)
 
             # 3. 刷新最新会话预览字段
-            conv.last_question   = msg.question
-            conv.last_answer     = msg.answer
+            conv.last_question   = data.question
+            conv.last_answer     = data.answer
             conv.last_message_at = datetime.now()
         except SQLAlchemyError as e:
             raise RuntimeError(f"[会话列表更新] 失败: {e}") from e

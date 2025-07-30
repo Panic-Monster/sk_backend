@@ -12,7 +12,7 @@ from owl_common.utils.base import UtilException
 
 class MessageService:
     @staticmethod
-    def create(data: dict) -> Message:
+    def create(data: dict, client_id: str = None) -> Message:
         try:
             with db.session.begin():
                 msg = Message(**data)
@@ -23,7 +23,7 @@ class MessageService:
                 except UtilException:
                     uid = None
                 # 同一事务内同步更新会话表
-                ConversationService.upsert_from_message(msg, uid)
+                ConversationService.upsert_from_message(msg,client_id, uid)
             return msg
         except SQLAlchemyError as e:
             # 事务已自动 rollback

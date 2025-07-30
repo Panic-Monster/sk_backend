@@ -1,3 +1,5 @@
+import uuid
+
 from flask import Blueprint, request, jsonify
 from app.services.message_service import MessageService
 from app.utils.exceptions import handle_error
@@ -15,10 +17,20 @@ logger = logging.getLogger(__name__)
 # @handle_error
 def create():
     data = request.get_json()
-    logger.info('create = %s' % data)
-    message = MessageService.create(data)
+    logger.info('create = %s', data)
+    # 1. 先把 clientId 拿出来
+    client_id = data.pop('clientId', None)
+    # 2. 剩下的 data 就是要给 Message 的字段
+    message_data = data
+    # 3. 调用 service：第一个参数是 message_data（dict），第二个是 client_id
+    message = MessageService.create(message_data, client_id)
+    # 4. 返回
     res = toJson(message.__dict__)
     return jsonify(res)
+
+
+def filter_fields(data, model):
+    return {k: v for k, v in data.items() if k in model.__table__.columns.keys()}
 
 @bp.route('/<int:id>', methods=['GET'])
 # @handle_error
