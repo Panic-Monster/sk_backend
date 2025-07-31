@@ -12,18 +12,15 @@ from owl_common.utils.base import UtilException
 
 class MessageService:
     @staticmethod
-    def create(data: dict,project_id:str = None, client_id: str = None) -> Message:
+    def create(data: dict,project_id:str = None,
+               client_id: str = None,
+               user_name: str = None) -> Message:
         try:
             with db.session.begin():
                 msg = Message(**data)
                 db.session.add(msg)
-                # 取当前登录用户 ID（可 None）
-                try:
-                    uid = security_util.get_username()
-                except UtilException:
-                    uid = None
                 # 同一事务内同步更新会话表
-                ConversationService.upsert_from_message(msg,project_id, client_id, uid)
+                ConversationService.upsert_from_message(msg,project_id, client_id, user_name)
             return msg
         except SQLAlchemyError as e:
             # 事务已自动 rollback

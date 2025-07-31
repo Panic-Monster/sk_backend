@@ -36,8 +36,9 @@ def list_conv():
     current_user_id = None
     try:
         current_user_id = security_util.get_username()
-    except UtilException:
-        pass
+    except UtilException as ex:
+        print(f"[Conversation] 未登录用户，允许匿名访问{ex}")
+
     # 获取分页数据，进行转化
     pagination = ConversationService.list(project_id,client_id,agent_id,agent_version, current_user_id, page, per_page)
     rows = [
@@ -92,8 +93,9 @@ def delete_conv(session_id):
     # 2. 获取当前登录用户（允许未登录）
     try:
         user_id = security_util.get_username()
-    except UtilException:
+    except UtilException as ex:
         user_id = None
+        print(f"[删除会话记录] 未登录用户，允许匿名访问{ex}")
     # 3. 调用 Service 删除
     ConversationService.delete(session_id, client_id, user_id)
     # 4. 返回成功
