@@ -4,7 +4,7 @@ from types import ModuleType
 from flask import Flask, request
 from flask_migrate import Migrate
 
-from app.auth import auth_routes
+# from app.auth import auth_routes
 from configs import AppConfig
 from app.extensions.db_extension import init_db_extension
 from app.utils.exceptions import register_error_handlers
@@ -109,7 +109,7 @@ def register_blueprints(app: Flask):
     # # 注册会话列表路由
     app.register_blueprint(conversation_routes.bp)
     # 注册单点路由信息
-    app.register_blueprint(auth_routes.bp)
+    # app.register_blueprint(auth_routes.bp)
 
 def register_commands(app: Flask):
     """自定义CLI命令"""

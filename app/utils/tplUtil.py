@@ -452,6 +452,7 @@ def tpl_tiqu_v7(tpl_content: str, file_infos: list, tiankong_data: dict, config_
     key_map_origin_key, tpl_default_data = content2tpl_data(tpl_content)
     # TEST: 手动添加key
     # key_map_origin_key['现场勘察记录'] = None
+    # key_map_origin_key['杆塔明细表'] = None
     
     sankua_config = get_sankua_config(config_filename, *key_map_origin_key.keys())
     fmt_config = {a.get('参数名称'): a.get('格式化') for a in sankua_config if a.get('格式化')}
@@ -482,9 +483,13 @@ def tpl_tiqu_v7(tpl_content: str, file_infos: list, tiankong_data: dict, config_
     tiqu_dict = {a.get('参数名称'): a.get('提取') for a in tiqu_config}
     tiqu_type_group = tpl_config_group(tiqu_config, '类型')
     # python脚本执行
-    tiqu_python_data = {a.get('参数名称'):try_eval(str(a.get('提取')).translate(translation_table), {**default_data, **tiankong_data}) for a in tiqu_type_group.get('python', {})}
+    tiqu_python_data = {a.get('参数名称'):try_eval(str(a.get('提取')).translate(translation_table), {**default_data, **tiankong_data}) for a in tiqu_type_group.get('python', [])}
     # function
-    tiqu_function_data = {a.get('参数名称'):try_eval(str(a.get('提取')).translate(translation_table), {**default_data, **tiqu_python_data, **tiankong_data, '_files': file_infos, **layerouted_util}) for a in tiqu_type_group.get('function', {})}
+    function_config = tiqu_type_group.get('function', [])
+    layerouted_gtmxb_index, layerouted_gtmxb_key, layerouted_gtmxb_value = next(((i, a.get('参数名称'), a.get('提取')) for i,a in enumerate(function_config) if 'layerouted_gtmxb' in a.get('提取')), (None, None, None))
+    if layerouted_gtmxb_index is not None:
+        function_config.pop(layerouted_gtmxb_index)
+    tiqu_function_data = {a.get('参数名称'):try_eval(str(a.get('提取')).translate(translation_table), {**default_data, **tiqu_python_data, **tiankong_data, '_files': file_infos, **layerouted_util}) for a in function_config}
     # 提示词提取
     tiqu_prompt_dict = {a.get('参数名称'): a.get('提取') for a in [*tiqu_type_group.get('tiqu_prompt', []), *tiqu_type_group.get(None, [])]}
     tiqu_prompt_items = list(tiqu_prompt_dict.items())
@@ -501,6 +506,9 @@ def tpl_tiqu_v7(tpl_content: str, file_infos: list, tiankong_data: dict, config_
     tiqu_data = {**tiqu_prompt_merge1, **tiqu_python_data, **tiqu_function_data}
     # print('tiqu_data =')
     # print(json.dumps(tiqu_data, ensure_ascii=False, indent=4))
+    if layerouted_gtmxb_value:
+        gtmxb_value = try_eval(layerouted_gtmxb_value, {**default_data, **tiqu_data, **tiankong_data, '_files': file_infos, **layerouted_util})
+        tiqu_data[layerouted_gtmxb_key] = gtmxb_value
     loss_keys = [k for k, v in tiqu_dict.items() if k not in tiqu_data]
     print()
     print('提取loss_keys = %s' % json.dumps(loss_keys, ensure_ascii=False, indent=4))
