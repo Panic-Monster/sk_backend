@@ -91,6 +91,18 @@ class AppConfig:
     
     # 大模型服务
     BIGMODEL_SERVICES = parse_value('BIGMODEL_SERVICES')
+
+    #单点登录服务
+    SSO_URL = parse_value('SSO_URL')  # SSO服务基础URL
+    CLIENT_ID = parse_value('CLIENT_ID')  # 客户端ID
+    CALLBACK_URL = parse_value('CALLBACK_URL')  # 登录回调地址
+    LOGOUT_CALLBACK_URL = parse_value('LOGOUT_CALLBACK_URL')  # 注销回调地址
+
+    # 其他地址直接拼接
+    SSO_AUTHORIZE_URL = f"{SSO_URL}/oauth2.0/authorize"  # 获取授权地址
+    SSO_USERINFO_URL = f"{SSO_URL}/oauth2.0/profile" # 获取用户信息地址
+    SSO_TOKEN_URL = f"{SSO_URL}/oauth2.0/accessToken" # 获取访问令牌地址
+    LOGOUT_URL = f"{SSO_URL}/logout" # 注销地址
     
     
     # BIGMODEL_SERVICE = parse_value('BIGMODEL_SERVICE')

@@ -1422,7 +1422,7 @@ def tongyi_check_v7():
 # 核心任务入口（优化后）2025-7-28 #
 def start_document_review_task_v7(task_id: str, files: list[bytes], intention_data: dict):
     app_config = current_app.config.copy()
-    env = CONFIG_CACHE["owl.env","dev"]
+    env = CONFIG_CACHE['owl.env']
     """
     后台异步启动文档审查任务（PDF 页面格式检查 + 大模型内容审查）。
     优化点：
@@ -1432,7 +1432,6 @@ def start_document_review_task_v7(task_id: str, files: list[bytes], intention_da
     4. timeout 改为 60s，与 DashScope 实际延迟匹配；
     5. parse_word_file() 转 PDF 失败即抛异常，及早暴露问题。
     """
-
     def run_task():
         file_path: str | None = None
         try:
