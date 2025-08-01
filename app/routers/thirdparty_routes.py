@@ -84,7 +84,6 @@ def convert_to_word():
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
-
 def check_libreoffice_service(port=2002):
     """检查LibreOffice服务是否已经在指定端口启动"""
     try:
@@ -178,6 +177,7 @@ def add_comment_to_paragraph():
 def add_comment_libreoffice(doc_path, result, output_path=None):
     import uno
     from com.sun.star.beans import PropertyValue
+    import re
 
     # 检测可用的LibreOffice服务端口
     available_port = None
@@ -198,6 +198,7 @@ def add_comment_libreoffice(doc_path, result, output_path=None):
     ctx = resolver.resolve(f"uno:socket,host=localhost,port={available_port};urp;StarOffice.ComponentContext")
     smgr = ctx.ServiceManager
     desktop = smgr.createInstanceWithContext("com.sun.star.frame.Desktop", ctx)
+
     # 打开文档
     url = uno.systemPathToFileUrl(str(doc_path))
     doc = desktop.loadComponentFromURL(
@@ -252,44 +253,152 @@ def add_comment_libreoffice(doc_path, result, output_path=None):
             print(f"检查目录区域时出错: {e}")
             return False
 
-    # 导入正则表达式模块
-    import re
+    def safe_add_annotation(doc, text_range, annotation_text):
+        """安全地添加批注，避免UNO错误"""
+        try:
+            # 验证文本范围是否有效
+            if not text_range:
+                print("文本范围无效，跳过批注添加")
+                return False
 
+            # 获取文本对象
+            text_obj = text_range.getText()
+            if not text_obj:
+                print("无法获取文本对象，跳过批注添加")
+                return False
+
+            # 创建批注
+            try:
+                annotation = doc.createInstance("com.sun.star.text.TextField.Annotation")
+                if not annotation:
+                    print("无法创建批注对象")
+                    return False
+
+                # 设置批注内容
+                annotation.Content = annotation_text
+                annotation.Author = "智能体"
+
+                # 方法1：直接在文本范围插入批注
+                try:
+                    text_obj.insertTextContent(text_range, annotation, False)
+                    return True
+                except Exception as method1_error:
+                    print(f"方法1失败: {method1_error}")
+
+                # 方法2：使用文本光标插入批注
+                try:
+                    text_cursor = text_obj.createTextCursorByRange(text_range)
+                    text_obj.insertTextContent(text_cursor, annotation, False)
+                    return True
+                except Exception as method2_error:
+                    print(f"方法2失败: {method2_error}")
+
+                # 方法3：在文本范围开始位置插入批注
+                try:
+                    start_pos = text_range.getStart()
+                    new_cursor = text_obj.createTextCursorByRange(start_pos)
+                    text_obj.insertTextContent(new_cursor, annotation, False)
+                    return True
+                except Exception as method3_error:
+                    print(f"方法3失败: {method3_error}")
+
+                # 方法4：在文本范围结束位置插入批注
+                try:
+                    end_pos = text_range.getEnd()
+                    new_cursor = text_obj.createTextCursorByRange(end_pos)
+                    text_obj.insertTextContent(new_cursor, annotation, False)
+                    return True
+                except Exception as method4_error:
+                    print(f"方法4失败: {method4_error}")
+
+                print("所有批注插入方法都失败了")
+                return False
+
+            except Exception as annotation_error:
+                print(f"创建批注对象时出错: {annotation_error}")
+                return False
+
+        except Exception as e:
+            print(f"添加批注时发生错误: {e}")
+            return False
+
+    # 处理每个需要添加批注的项目
     for items in result_dict.values():
         for item in items:
-            search = doc.createSearchDescriptor()
-            search.SearchString = item['content']
-            found = doc.findFirst(search)
-            while found:
-                if is_in_toc_region(found):
-                    print(f"跳过目录区域内的文本: '{item['content']}'")
-                else:
-                    text_cursor = found.getText().createTextCursorByRange(found)
-                    doc.Text.insertString(text_cursor, "", False)
-                    annotation = doc.createInstance("com.sun.star.text.TextField.Annotation")
-                    annotation.Content = item['suggestDeal']
-                    annotation.Author = "智能体"
-                    doc.Text.insertTextContent(text_cursor, annotation, False)
-                    print(f"批注已添加到: '{item['content']}'")
-                # 继续查找下一个匹配项
-                found = doc.findNext(found.End, search)
+            try:
+                search = doc.createSearchDescriptor()
+                search.SearchString = item['content']
+                search.SearchCaseSensitive = False  # 不区分大小写
+                search.SearchWords = True  # 只搜索完整单词
+
+                found = doc.findFirst(search)
+                annotation_count = 0
+                max_annotations = 10  # 限制每个文本的批注数量，避免无限循环
+
+                while found and annotation_count < max_annotations:
+                    try:
+                        if is_in_toc_region(found):
+                            print(f"跳过目录区域内的文本: '{item['content']}'")
+                        else:
+                            # 直接使用找到的文本范围添加批注
+                            if safe_add_annotation(doc, found, item['suggestDeal']):
+                                print(f"批注已添加到: '{item['content']}'")
+                                annotation_count += 1
+                            else:
+                                print(f"批注添加失败: '{item['content']}'")
+
+                        # 继续查找下一个匹配项
+                        try:
+                            found = doc.findNext(found.End, search)
+                        except Exception as next_error:
+                            print(f"查找下一个匹配项时出错: {next_error}")
+                            break
+
+                    except Exception as process_error:
+                        print(f"处理文本时出错: {process_error}")
+                        # 尝试继续查找下一个匹配项
+                        try:
+                            found = doc.findNext(found.End, search)
+                        except:
+                            break
+
+            except Exception as search_error:
+                print(f"搜索文本时出错: '{item['content']}' - {search_error}")
+                continue
 
     # 保存文档
     if output_path:
-        output_url = uno.systemPathToFileUrl(str(output_path))
-        from com.sun.star.beans import PropertyValue
-        properties = []
-        prop = PropertyValue()
-        prop.Name = "FilterName"
-        prop.Value = "MS Word 2007 XML"
-        properties.append(prop)
-        doc.storeToURL(output_url, tuple(properties))
-        print(f"文档已保存至: {output_path}")
+        try:
+            output_url = uno.systemPathToFileUrl(str(output_path))
+            properties = []
+            prop = PropertyValue()
+            prop.Name = "FilterName"
+            prop.Value = "MS Word 2007 XML"
+            properties.append(prop)
+            doc.storeToURL(output_url, tuple(properties))
+            print(f"文档已保存至: {output_path}")
+        except Exception as save_error:
+            print(f"保存文档时出错: {save_error}")
+            # 尝试使用默认格式保存
+            try:
+                doc.storeToURL(output_url, tuple([]))
+                print(f"使用默认格式保存文档成功: {output_path}")
+            except Exception as default_save_error:
+                print(f"默认格式保存也失败: {default_save_error}")
+                raise
     else:
         print("未指定输出路径，修改未保存。")
 
-    # 关闭文档（可选）
-    doc.close(True)
+    # 关闭文档
+    try:
+        doc.close(True)
+    except Exception as close_error:
+        print(f"关闭文档时出错: {close_error}")
+        # 强制关闭
+        try:
+            doc.dispose()
+        except:
+            pass
 
 
 def word_to_pdf(input_path, output_path):
