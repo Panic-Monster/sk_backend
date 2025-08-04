@@ -52,7 +52,8 @@ def sum_col(row_idx, col_idx, cid, cell_map, col_count):
             return total
     return total
     
-def detect_merged_cells_fast(table, g_opts:dict):
+    
+def detect_merged_cells_fast(table, g_opts:dict, opts:dict):
     # (row_id, col_id): cell_id
     cell_map = {}
     # cell_id: (row_id, col_id)
@@ -62,23 +63,35 @@ def detect_merged_cells_fast(table, g_opts:dict):
     col_count = max(len(row.cells) for row in table.rows) if row_count else 0
 
     merge_info = [[{'rowspan': 1, 'colspan': 1, 'is_merged': False} for _ in range(col_count)] for _ in range(row_count)]
+    if opts.get('merge_cell_level') == 0:
+        return merge_info
 
+    # 合并单元格增强：行的值相同，列的值相同且之间的值也相同
     for r_idx, row in enumerate(table.rows):
         for c_idx, cell in enumerate(row.cells):
-            # cid = id(cell._tc)
-            # cell_map[(r_idx, c_idx)] = cid
-            # if cid not in cell_id_map:
-            #     cell_id_map[cid] = (r_idx, c_idx)
             # 添加 _id 属性
             if not hasattr(cell, '_id'):
-                setattr(cell, '_id', g_opts['cell_id'])
-                g_opts['cell_id'] = g_opts['cell_id'] + 1
+                if opts.get('merge_cell_level', 0) <= 1:
+                    setattr(cell, '_id', g_opts['cell_id'])
+                    g_opts['cell_id'] = g_opts['cell_id'] + 1
+                # 判断是否和左侧cell text相同
+                elif c_idx > 0 and cell.text and (r_idx, c_idx - 1) in cell_map and cell.text == row.cells[c_idx - 1].text:
+                    setattr(cell, '_id', cell_map[(r_idx, c_idx - 1)])
+                # 判断是否和上面cell text相同
+                elif r_idx > 0 and cell.text and (r_idx-1, c_idx) in cell_map and cell.text == table.cell(r_idx-1, c_idx).text:
+                    setattr(cell, '_id', cell_map[(r_idx-1, c_idx)])
+                else:
+                    setattr(cell, '_id', g_opts['cell_id'])
+                    g_opts['cell_id'] = g_opts['cell_id'] + 1
             cell_map[(r_idx, c_idx)] = getattr(cell, '_id')
             if getattr(cell, '_id') not in cell_id_map:
                 cell_id_map[getattr(cell, '_id')] = (r_idx, c_idx)
+            # if cell.text == '白银750变电站门型':
+            #     print(cell._id, cell_id_map[cell._id])
 
     for (r_idx, c_idx), cid in cell_map.items():
         top_left = cell_id_map[cid]
+        # 如果当前 cell 不是其所在合并区域的左上角，标记为被合并的单元格
         if top_left != (r_idx, c_idx):
             merge_info[r_idx][c_idx]['is_merged'] = True
         else:
@@ -283,7 +296,7 @@ def docx2html(docx: str | IO[bytes], filename: str = '', opts:dict = {}):
 
             row_count = len(table.rows)
             col_count = max(len(row.cells) for row in table.rows) if row_count else 0
-            merge_info = detect_merged_cells_fast(table, g_opts)
+            merge_info = detect_merged_cells_fast(table, g_opts, opts)
             # merge_info = detect_merged_cells_fast(table, row_count, col_count)
             table_style = ' style="width:100%; border-collapse:collapse; border:1px solid black; margin: 10px 0;"' if opts.get('style_enable', True) else ''
             g_opts['image_enable'] = fn_bool(opts.get('image_enable'), False, g_opts, content, '<table>')
