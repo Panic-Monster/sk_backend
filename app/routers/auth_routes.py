@@ -7,7 +7,7 @@ from flask import request, redirect, Blueprint, jsonify, current_app
 from owl_common.descriptor.serializer import JsonSerializer
 from owl_common.utils import security_util as SecurityUtil
 from owl_common.base.model import AjaxResponse
-
+from owl_framework.service import LoginService, TokenService
 
 bp = Blueprint('auth', __name__, url_prefix='')
 
@@ -30,9 +30,6 @@ def auth_redirect():
     """
      重定向到SSO登录页面
     """
-    print(f"current_app.config.get('CLIENT_ID'){current_app.config.get('CLIENT_ID')}")
-    print(f"current_app.config.get('CALLBACK_URL'){current_app.config.get('CALLBACK_URL')}")
-    print(f"current_app.config.get('SSO_AUTHORIZE_URL'){current_app.config.get('SSO_AUTHORIZE_URL')}")
 
     client_id = current_app.config.get('CLIENT_ID')
     callback_url = current_app.config.get("CALLBACK_URL")
@@ -156,7 +153,6 @@ def generate_token(user_info: dict) -> str:
     if not sys_user:
       raise Exception("用户不存在，请先注册")
 
-    from owl_framework.service import LoginService,TokenService
     # 3. 加载用户信息
     login_user = LoginService.load_user(sys_user)
     # 4.创建token

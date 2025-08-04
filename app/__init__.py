@@ -1,23 +1,20 @@
+import importlib
 import json
+import pkgutil
 from types import ModuleType
 
 from flask import Flask, request
 from flask_migrate import Migrate
 
-from app.auth import auth_routes
 from configs import AppConfig
 from app.extensions.db_extension import init_db_extension
 from app.utils.exceptions import register_error_handlers
 import logging
-from app.routers import (home_routers, message_routes,
-                         user_routes,thirdparty_routes,conversation_routes)
-# from app.extensions.db_extension import db
 import os, sys
 
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.append(PROJECT_ROOT)
-
 
 def create_app(config_class=AppConfig) -> Flask:
     """应用工厂函数"""
@@ -35,17 +32,7 @@ def create_app(config_class=AppConfig) -> Flask:
     # 注册请求参数
     register_request_logger(app)
 
-    # 初始化扩展
-    # init_db_extension(app)
 
-    # 注册蓝图
-    register_blueprints(app)
-
-    # 注册错误处理器
-    # register_error_handlers(app)
-
-    # 初始化CLI命令
-    register_commands(app)
 
     # 数据库迁移扩展
     migrate = Migrate()
@@ -58,6 +45,20 @@ def create_app(config_class=AppConfig) -> Flask:
     migrate.init_app(app, db)
     lm.init_app(app)
     app_completed.send(app)
+
+    # 初始化扩展
+    # init_db_extension(app)
+
+    # 注册蓝图
+    register_blueprints(app)
+
+    # 注册错误处理器
+    # register_error_handlers(app)
+
+    # 初始化CLI命令
+    register_commands(app)
+
+    from owl_system.service.sys_config import SysConfigService
 
     # print(app.url_map)
     print("Static folder:", app.static_folder)
@@ -100,16 +101,31 @@ def register_request_logger(app: Flask):
         print("[request：] " + json.dumps(summary, ensure_ascii=False))
 
 def register_blueprints(app: Flask):
-    """注册蓝图"""
-    app.register_blueprint(home_routers.bp)
-    # app.register_blueprint(user_routes.bp)
-    app.register_blueprint(message_routes.bp)
-    # 注册第三方接口路由
-    app.register_blueprint(thirdparty_routes.bp)
-    # # 注册会话列表路由
-    app.register_blueprint(conversation_routes.bp)
-    # 注册单点路由信息
-    app.register_blueprint(auth_routes.bp)
+    # """注册蓝图"""
+    # app.register_blueprint(home_routers.bp)
+    # # app.register_blueprint(user_routes.bp)
+    # app.register_blueprint(message_routes.bp)
+    # # 注册第三方接口路由
+    # app.register_blueprint(thirdparty_routes.bp)
+    # # # 注册会话列表路由
+    # app.register_blueprint(conversation_routes.bp)
+    # # 注册单点路由信息
+    # app.register_blueprint(auth_routes.bp)
+    # 动态导入并注册所有路由模块，不要在顶部导入，会和 Flask 的 import 机制冲突
+    # 扫描app.routers包下所有子模块
+    import app.routers as routers_pkg
+    for finder, module_name, ispkg in pkgutil.iter_modules(routers_pkg.__path__):
+        # 过滤掉 __init__、非路由模块
+        if module_name.startswith('_'):
+            continue
+        # 动态 import
+        print(f"Registering module: {module_name}")
+        module = importlib.import_module(f"{routers_pkg.__name__}.{module_name}")
+        # 如果模块里定义了 Blueprint 实例 bp，就注册它
+        bp = getattr(module, "bp", None)
+        if bp:
+            app.register_blueprint(bp)
+
 
 def register_commands(app: Flask):
     """自定义CLI命令"""
