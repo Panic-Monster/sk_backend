@@ -92,6 +92,9 @@ class AppConfig:
     # 大模型服务
     BIGMODEL_SERVICES = parse_value('BIGMODEL_SERVICES')
 
+    # 审查大模型配置（为了和其他区分，先使用独立的配置）
+    CHECK_BIGMODEL_SERVICES = parse_value('CHECK_BIGMODEL_SERVICES')
+
     #单点登录服务
     SSO_URL = parse_value('SSO_URL')  # SSO服务基础URL
     CLIENT_ID = parse_value('CLIENT_ID')  # 客户端ID

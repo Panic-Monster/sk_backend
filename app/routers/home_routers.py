@@ -20,7 +20,6 @@ import pandas as pd
 import requests
 from app.extensions.process_pool_extension import process_request_model
 from app.services.message_service import MessageService
-from app.services.review_service import request_with_retry, MAX_WORKERS
 
 from app.utils.banlanceUtil import balance_proxy_request
 from app.utils.baseUtil import bimports, bpath, gfloat
@@ -32,6 +31,7 @@ from app.utils.html2docx import html_to_word
 from app.utils.jsonUtil import CustomJSONEncoder
 from app.utils.parseWordUtil import extract_text_from_docx, clean_text, convertWord, parse_word_file, \
     AI_CHECK_SYSTEM_PROMPT
+from app.utils.request_with_retry_util import request_with_retry, MAX_WORKERS
 from app.utils.sankuaUtil import tiqu_prompt, yitu_worker, TIQU_MIN_PROCESS, TIQU_MAX_PROCESS
 from app.utils.tplUtil import content2tpl_data, get_tpl_config, tpl_jisuan, tpl_tiqu, tpl_tuili, tpl_tuili_prompts, \
     tpl_tuili_v7, tpl_tiqu_v7, TUILI_MIN_PROGRESS
@@ -44,8 +44,6 @@ import concurrent.futures
 from flask import current_app
 import traceback
 
-from owl_common.base.model import AjaxResponse
-from owl_common.descriptor.serializer import JsonSerializer
 
 executor = concurrent.futures.ThreadPoolExecutor()
 from app.utils.redisManager import RedisManager
@@ -60,7 +58,7 @@ logger = logging.getLogger(__name__)
 @bp.route('/', methods=['GET'])
 @handle_error
 def home():
-    logger.info('home')
+    # logger.info('home')
     return 'hello flask'
 
 @bp.route('/config', methods=['GET'])
@@ -691,6 +689,41 @@ def tongyi_tiqu_v7():
     executor.submit(background_task)
     return jsonify({'output': filename})
 
+# 这个方法是本地测试方法
+@bp.route('/v8/tongyi/tiqu', methods=['POST'])
+def tongyi_tiqu_v8():
+    files, intention_data, scheme_type = get_request_data_v7(request)
+    filename = f'%s参数_提取_%s.xlsx' % (scheme_type, str(uuid.uuid4()))
+    try:
+        opts = {
+            'scheme_type': scheme_type
+        }
+        data, file_infos = read_files_v7(files, progress_callback=lambda progress: RedisManager.set(filename, {
+            'status': 'pending', 'progress': math.floor(progress * TIQU_MIN_PROCESS / 100),
+            'message': '文件读取中...'}), opts=opts)
+
+        # file_contents = [del_element(a) for a in file_contents]
+
+        tpl_path = Path(f'app/static/{scheme_type}.html')
+        with open(str(tpl_path), "r", encoding="utf-8") as f:
+            tpl_content = f.read()
+
+        config_filename = f'{scheme_type}.xlsx'
+        RedisManager.set(filename,
+                         {'status': 'pending', 'progress': TIQU_MIN_PROCESS, 'message': '参数提取中...'})
+        key_map, all_data = tpl_tiqu_v7(tpl_content, file_infos, data, config_filename,
+                                        current_app.extensions["process_pool_extension"].process_pool, filename)
+        RedisManager.set(filename,
+                         {'status': 'pending', 'progress': TIQU_MAX_PROCESS, 'message': '生成文件中...'})
+        file_path = upload_json2xlsx(filename, all_data)
+        RedisManager.set(filename, {'status': 'done', 'progress': 100, 'message': '提取完成'})
+    except Exception as e:
+        RedisManager.update(filename, status='error', message=str(e), trace=traceback.format_exc())
+
+    RedisManager.set(filename, {'status': 'pending', 'progress': 0, 'message': '文件读取中...'})
+    return "成功"
+
+
 @bp.route('/v7/tongyi/tuili', methods=['POST'])
 def tongyi_tuili_v7():
     files, intention_data, scheme_type = get_request_data_v7(request)
@@ -729,6 +762,45 @@ def tongyi_tuili_v7():
     RedisManager.set(filename, {'status': 'pending', 'progress': 0, 'message': '文件读取中...'})
     executor.submit(background_task)
     return jsonify({'output': filename})
+
+
+@bp.route('/v8/tongyi/tuili', methods=['POST'])
+def tongyi_tuili_v8():
+    files, intention_data, scheme_type = get_request_data_v7(request)
+    filename = f'{scheme_type}参数_推理_{uuid.uuid4()}.xlsx'
+    app = current_app._get_current_object()
+    opts = {
+        'scheme_type': scheme_type
+    }
+    data, file_infos = read_files_v7(files, progress_callback=lambda progress: RedisManager.set(filename, {
+        'status': 'pending', 'progress': math.floor(progress * TUILI_MIN_PROGRESS / 100),
+        'message': '文件读取中...'}))
+    RedisManager.set(filename, {'status': 'pending', 'progress': TUILI_MIN_PROGRESS, 'message': '参数推理中...'})
+    with app.app_context():
+        try:
+            tpl_path = Path(f'app/static/{scheme_type}.html').resolve()
+            with open(tpl_path, "r", encoding="utf-8") as f:
+                tpl_content = f.read()
+
+            config_filename = f'{scheme_type}.xlsx'
+            key_map, all_data = tpl_tuili_v7(
+                tpl_content,
+                data,
+                config_filename,
+                app.extensions["process_pool_extension"].process_pool,
+                scheme_type,
+                progress_callback=lambda data: RedisManager.set(filename, data)
+            )
+
+            RedisManager.set(filename, {'status': 'pending', 'progress': 90, 'message': '生成文件中...'})
+            file_path = upload_json2xlsx(filename, all_data)
+            RedisManager.set(filename, {'status': 'done', 'progress': 100, 'message': '参数推理完成...'})
+
+        except Exception as e:
+            RedisManager.update(filename, status='error', message=str(e), trace=traceback.format_exc())
+    RedisManager.set(filename, {'status': 'pending', 'progress': 0, 'message': '文件读取中...'})
+    return jsonify({'output': filename})
+
 
 @bp.route('/v7/tongyi/progress', methods=['POST'])
 def tongyi_process_v7():
@@ -1132,130 +1204,6 @@ def parse_word():
         return jsonify({"filename": filename if 'filename' in locals() else 'unknown', "error": str(e)}), 500
 
 
-
-def start_document_review_task_test(filename, files, intention_data):
-    def run_task():
-        filePath = None
-        try:
-            # Step 1: 参数提取中
-            RedisManager.set(filename, {
-                'status': 'pending',
-                'progress': TIQU_MIN_PROCESS,
-                'message': '审查中...'
-            })
-
-            filePath = save_file_to_static(files[0])
-            text = parse_word_file(filePath, "section")
-
-            headers = {
-                "Authorization": "Bearer sk-8705f4338d454032a7b04beda4a9e7c5",
-                "Content-Type": "application/json"
-            }
-            agentUrl = "https://dashscope.aliyuncs.com/api/v1/apps/ec81fe82eeb540bc8a452f592e36a212/completion"
-
-            def call_model_api(section_name, section_content):
-                agentRequestBody = {
-                    "input": {"prompt": section_content},
-                    "parameters": {},
-                    "debug": {}
-                }
-                response = requests.post(agentUrl, headers=headers, data=json.dumps(agentRequestBody))
-                response.raise_for_status()
-                return section_name, response.json()
-
-            with ThreadPoolExecutor(max_workers=40) as executor:
-                future_format = executor.submit(check_document_format_with_page, filePath)
-
-                futures_model = {
-                    executor.submit(call_model_api, section_name, section_content): section_name
-                    for section_name, section_content in text.items()
-                }
-
-                formatResultStr = future_format.result()
-                formatResult = json.loads(formatResultStr)
-
-                model_page_data = {}
-                done_sections = 0
-                total_sections = len(text)
-
-                for future in as_completed(futures_model):
-                    section_name, response_json = future.result()
-                    raw_text = response_json.get("output", {}).get("text", "")
-                    if "```json" in raw_text:
-                        match = re.search(r'```json\n(.*?)\n```', raw_text, re.DOTALL)
-                        if not match:
-                            raise ValueError(f"{section_name} 未找到合法 JSON")
-                        extracted_json_str = match.group(1)
-                        section_page_data = json.loads(extracted_json_str)
-                    else:
-                        section_page_data = json.loads(raw_text)
-
-                    for page, issues in section_page_data.items():
-                        model_page_data.setdefault(page, []).extend(issues)
-
-                    done_sections += 1
-                    # 根据进度动态更新 Redis
-                    current_progress = TIQU_MIN_PROCESS + int(
-                        (done_sections / total_sections) * (TIQU_MAX_PROCESS - TIQU_MIN_PROCESS)
-                    )
-                    RedisManager.set(filename, {
-                        'status': 'pending',
-                        'progress': current_progress,
-                        'message': f'模型审查中 {done_sections}/{total_sections}'
-                    })
-
-            # Step 2: 审查
-            merged_result = {}
-            all_pages = set(formatResult.keys()).union(model_page_data.keys())
-            for page in all_pages:
-                merged_result[page] = formatResult.get(page, []) + model_page_data.get(page, [])
-
-            RedisManager.set(filename, {
-                'status': 'pending',
-                'progress': 90,
-                'message': '审查中...'
-            })
-
-            # Step 3: 完成
-            RedisManager.set(filename, {
-                'status': 'done',
-                'progress': 100,
-                'message': '审查完成',
-                'result': merged_result
-            })
-
-        except Exception as e:
-            RedisManager.set(filename, {
-                'status': 'error',
-                'progress': 100,
-                'message': str(e)
-            })
-        finally:
-            if filePath and os.path.exists(filePath):
-                os.remove(filePath)
-
-    threading.Thread(target=run_task, daemon=True).start()
-
-@bp.route('/tongyi/check/test', methods=['POST'])
-def tongyi_check_test():
-    req_json = request.get_json()
-    # **创建新任务**
-    files = req_json.get("files", [])
-    if not files:
-        return jsonify({"error": "filename 和 files 不能为空"}), 400
-    intention_data = extract_intention_data(req_json.get("intention_data", ''))
-    task_id = str(uuid.uuid4())
-
-    # 初始化 Redis 状态
-    RedisManager.set(task_id, {
-        'status': 'pending',
-        'progress': 0,
-        'message': '任务已提交'
-    })
-    start_document_review_task_test(task_id, files, intention_data)
-    return jsonify({"taskId": task_id, "status": "started"})
-
-
 def start_document_review_task(filename, files, intention_data):
     app_config = current_app.config.copy()  # 复制当前配置
     def run_task():
@@ -1269,7 +1217,7 @@ def start_document_review_task(filename, files, intention_data):
             })
 
             filePath = save_file_to_static(files[0])
-            text_sections = parse_word_file(filePath, "section")
+            _,text_sections = parse_word_file(filePath, "section")
 
             big_model_url = app_config.get('LMP_CLOUD_IAS_SERVER') + app_config.get(
                 'LMP_CLOUD_IAS_MODEL_SUBPATH')
@@ -1282,7 +1230,7 @@ def start_document_review_task(filename, files, intention_data):
                 big_model_payload = {
                     "model": "SGGM-NLP-72B-1.3.4-R",
                     "messages": [
-                        {"role": "system", "content": AI_CHECK_SYSTEM_PROMPT},
+                        {"role": "system", "content": AI_CHECK_SYSTEM_PROMPT.replace("${startTime}",_)},
                         {"role": "user", "content": str(section_content)}
                     ],
                     "stream": "false",
@@ -1396,7 +1344,7 @@ def tongyi_check():
     return jsonify({'output': task_id})
 
 
-# 优化后 2025-7-28
+# 优化后（增加重试和模型切换） 2025-8-6
 @bp.route('/v7/tongyi/check', methods=['POST'])
 def tongyi_check_v7():
     req_json = request.get_json(silent=True) or {}
@@ -1415,12 +1363,13 @@ def tongyi_check_v7():
         "message": "任务已提交"
     })
     # 开启异步任务
-    start_document_review_task_v7(task_id, files, intention_data)
+    start_document_review_task_v7_sync(task_id, files, intention_data)
 
     return jsonify({'output': task_id})
 
-# 核心任务入口（优化后）2025-7-28 #
-def start_document_review_task_v7(task_id: str, files: list[bytes], intention_data: dict):
+
+# 核心任务入口（优化后）2025-08-05 #
+def start_document_review_task_v7_sync(task_id: str, files: list[bytes], intention_data: dict):
     app_config = current_app.config.copy()
     env = CONFIG_CACHE['owl.env']
     """
@@ -1432,41 +1381,23 @@ def start_document_review_task_v7(task_id: str, files: list[bytes], intention_da
     4. timeout 改为 60s，与 DashScope 实际延迟匹配；
     5. parse_word_file() 转 PDF 失败即抛异常，及早暴露问题。
     """
+
     def run_task():
         file_path: str | None = None
+        t0 = time.time()
         try:
             #  Step‑1 解析 Word  #
             print(f"[{task_id}] Step‑1: 保存并解析 Word", flush=True)
             file_path = save_file_to_static(files[0])
 
-            text_blocks: dict[str, str] = parse_word_file(file_path, "section")
+            _ , text_blocks= parse_word_file(file_path, "section")
 
+            print(f"方案编制时间：{_}")
             # Step‑2 并发审查  #
             total = len(text_blocks)
             print(f"[{task_id}] Step‑2: 并发审查，共 {total} 段", flush=True)
 
-            # agent_url = (
-            #     "https://dashscope.aliyuncs.com/api/v1/apps/"
-            #     "ec81fe82eeb540bc8a452f592e36a212/completion"
-            # )
-            # headers = {
-            #     "Authorization": "Bearer sk-8705f4338d454032a7b04beda4a9e7c5",
-            #     "Content-Type": "application/json",
-            # }
-            #
-            # def call_model_api(section_name: str, section_content: str) -> tuple[str, dict]:
-            #     """封装供线程池调用"""
-            #     body = {"input": {"prompt": section_content}, "parameters": {}, "debug": {}}
-            #     rsp_json = request_with_retry(agent_url, headers, body)
-            #     return section_name, rsp_json
-
-            def call_model_api_v7(section_name: str, section_content: str) -> tuple[str, dict]:
-                """
-                统一走 request_with_retry，无论 dev 还是 test、prod，都带超时 & 重试。
-                返回 (section_name, response_json)。
-                """
-                # 获取当前环境,如果没有配置则默认为 dev
-                print(f"当前环境:{env}")
+            def call_model_api_v7(section_name: str, section_content: str) -> tuple[str, dict[str, any]]:
                 if env == "dev":
                     url = "https://dashscope.aliyuncs.com/api/v1/apps/ec81fe82eeb540bc8a452f592e36a212/completion"
                     headers = {
@@ -1478,27 +1409,54 @@ def start_document_review_task_v7(task_id: str, files: list[bytes], intention_da
                         "parameters": {},
                         "debug": {}
                     }
-                else:
-                    # test、prod环境
-                    url = app_config["LMP_CLOUD_IAS_SERVER"] + app_config["LMP_CLOUD_IAS_MODEL_SUBPATH"]
+                    resp = request_with_retry(url, headers, body)
+                    return section_name, resp
+
+                # Test/Prod 环境：多模型切换逻辑
+                last_error: Exception | None = None
+                # 默认取第一个模型服务
+                for svc in app_config.get("CHECK_BIGMODEL_SERVICES", []):
+                    url = svc.get("url")
+                    model = svc.get("model")
                     headers = {
                         "Content-Type": "application/json;charset=utf-8",
-                        "Authorization": app_config["LMP_CLOUD_IAS_AUTHORIZATION"],
+                        "Authorization": svc.get("authorization")
                     }
+                    # 请求体
                     body = {
-                        "model": "SGGM-NLP-72B-1.3.4-R",
+                        "model": model,
                         "messages": [
-                            {"role": "system", "content": AI_CHECK_SYSTEM_PROMPT},
-                            {"role": "user", "content": section_content}
+                            {
+                                "role": "system",
+                                "content": AI_CHECK_SYSTEM_PROMPT.replace("${startTime}", _)
+                            },
+                            {
+                                "role": "user",
+                                "content": str(section_content)
+                            }
                         ],
                         "stream": "false",
-                        "temperature": "0.1",
-                        "top_p": "0.3",
-                        "presence_penalty": "0"
+                        "temperature": svc.get("min_temperature","0.2"),
+                        "top_p": svc.get("top_p","0.3"),
+                        "presence_penalty": svc.get("presence_penalty","0"),
                     }
-                # 发送post请求，带重试
-                resp_json = request_with_retry(url, headers, body)
-                return section_name, resp_json
+                    try:
+                        # print(f"[{task_id}] {section_name} 请求模型服务: {svc['model']} ({url})，请求体总字符数: {len(json.dumps(body))}")
+                        # resp = requests.post(url, headers=headers,json=body)
+                        resp = request_with_retry(url, headers, body,task_id = task_id, model=svc["model"])
+                        return section_name, resp
+
+                    except Exception as e:
+                        last_error = e
+                        print(f"[ModelSwitch] 服务 {url} 失败：{e}，切换下一个模型", flush=True)
+                        continue
+
+                # 如果 last_error 仍然存在，说明所有模型服务都失败了
+                if last_error is not None:
+                    print("[ModelSwitch] 所有模型服务均失败，抛出最后异常", flush=True)
+                    raise last_error
+                else:
+                    raise RuntimeError("未配置任何 CHECK_BIGMODEL_SERVICES，无法调用大模型")
 
             model_page_data: dict[str, list[dict]] = defaultdict(list)
             error_sections: list[str] = []
@@ -1518,17 +1476,37 @@ def start_document_review_task_v7(task_id: str, files: list[bytes], intention_da
                 for fut in as_completed(futures_model):
                     section_name = futures_model[fut]
                     try:
-                        sec_name, rsp_json = fut.result()
-                        raw_text = rsp_json.get("output", {}).get("text", "")
-                        if "```json" in raw_text:
-                            m = re.search(r"```json\n(.*?)\n```", raw_text, re.S)
-                            if not m:
-                                raise ValueError(f"{section_name} 未找到合法 JSON")
-                            raw_text = m.group(1)
+                        sec_name, response_json = fut.result()
+                        print(f"{section_name} 模型返回：", response_json)
+                        if env == "dev":
+                            raw_text = response_json.get("output", {}).get("text", "")
+                            if "```json" in raw_text:
+                                m = re.search(r"```json\n(.*?)\n```", raw_text, re.S)
+                                if not m:
+                                    raise ValueError(f"{section_name} 未找到合法 JSON")
+                                raw_text = m.group(1)
 
-                        section_data = json.loads(raw_text)
-                        for p, issues in section_data.items():
-                            model_page_data[p].extend(issues)
+                            section_data = json.loads(raw_text)
+                            for page, issues in section_data.items():
+                                model_page_data.setdefault(page, []).extend(issues)
+                        else:
+                            raw_text = response_json.get("choices", [])[0].get("message", {}).get("content", "")
+                            # 这里兼容推理模型返回的内容格式
+                            # (?=</answer>|<answer>) 表示“匹配到下一个 </answer> 或者 下一个 <answer> 之前的所有内容”
+                            m_ans = re.search(r"<answer>(.*?)(?=</answer>|<answer>)", raw_text, re.S)
+                            if m_ans:
+                                raw_text = m_ans.group(1)
+                            if "```json" in raw_text:
+                                match = re.search(r'```json\n(.*?)\n```', raw_text, re.DOTALL)
+                                if not match:
+                                    raise ValueError(f"{section_name} 未找到合法 JSON")
+                                extracted_json_str = match.group(1)
+                                section_page_data = json.loads(extracted_json_str)
+                            else:
+                                section_page_data = json.loads(raw_text)
+
+                            for page, issues in section_page_data.items():
+                                model_page_data.setdefault(page, []).extend(issues)
 
                     except Exception as e:  # 单段失败 → 标记错误，继续处理其他段
                         print(f"[{task_id}] {section_name} 失败：{e}", flush=True)
@@ -1539,10 +1517,13 @@ def start_document_review_task_v7(task_id: str, files: list[bytes], intention_da
                         progress = TIQU_MIN_PROCESS + int(
                             done / total * (TIQU_MAX_PROCESS - TIQU_MIN_PROCESS)
                         )
+                        elapsed_sec = time.time() - t0
+                        elapsed_min = round(elapsed_sec / 60, 2)
                         set_task_status(task_id, {
                                 "status": "pending",
                                 "progress": progress,
                                 "message": f"模型审查 {done}/{total}",
+                                "duration": elapsed_min
                             })
 
             # Step‑3 合并 #
@@ -1558,24 +1539,32 @@ def start_document_review_task_v7(task_id: str, files: list[bytes], intention_da
             # 把失败段落信息加进结果，便于前端提示
             if error_sections:
                 merged_result["_error_sections"] = error_sections
-
             # Step‑4 完成 #
+            elapsed_sec = time.time() - t0
+            elapsed_min = round(elapsed_sec / 60, 2)
             set_task_status(task_id, {
                     "status": "done",
                     "progress": 100,
                     "message": "审查完成",
-                    "result": merged_result
+                    "result": merged_result,
+                    "duration": elapsed_min
                 })
-            print(f"[{task_id}] 任务完成", flush=True)
+            print(f"[{task_id}] 任务完成,总耗时：{elapsed_min} 分钟", flush=True)
 
         except Exception as e:
             print(f"[{task_id}] 任务失败：{e}", flush=True)
-            set_task_status(task_id, {"status": "error", "progress": 100, "message": str(e)})
+            elapsed_sec = time.time() - t0
+            elapsed_min = round(elapsed_sec / 60, 2)
+            set_task_status(task_id,
+                            {"status": "error",
+                             "progress": 100,
+                             "message": str(e),
+                             "duration": elapsed_min
+                             })
         finally:
             if file_path and os.path.exists(file_path):
                 os.remove(file_path)
                 print(f"[{task_id}] 临时文件已清理：{file_path}", flush=True)
-
     # 以守护线程后台运行
     threading.Thread(target=run_task, daemon=True).start()
 

@@ -119,7 +119,7 @@ def register_blueprints(app: Flask):
         if module_name.startswith('_'):
             continue
         # 动态 import
-        print(f"Registering module: {module_name}")
+        # print(f"Registering module: {module_name}")
         module = importlib.import_module(f"{routers_pkg.__name__}.{module_name}")
         # 如果模块里定义了 Blueprint 实例 bp，就注册它
         bp = getattr(module, "bp", None)

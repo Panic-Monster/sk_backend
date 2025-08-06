@@ -54,6 +54,21 @@ def get_username() -> str:
     except Exception as e:
         raise UtilException("获取用户账户异常", HttpStatus.UNAUTHORIZED)
 
+def get_other_id() -> str:
+    """
+    获取单点登录用户的其他ID
+
+    Raises:
+        UtilException: 获取第三方账户ID异常
+
+    Returns:
+        str: 获取单点登录用户的其他ID
+    """
+    try:
+        return get_login_user().other_id
+    except Exception as e:
+        raise UtilException("获取第三方账户ID异常", HttpStatus.UNAUTHORIZED)
+
 def get_login_user() -> LoginUser:
     """
     获取当前登录用户的信息

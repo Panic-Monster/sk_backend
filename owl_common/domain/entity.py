@@ -47,6 +47,8 @@ class LoginUser(BaseModel, UserMixin):
 
     user: Optional["SysUser"] = None
 
+    other_id: Optional[str] = None
+
     def get_id(self) -> int:
         return self.user_id
 

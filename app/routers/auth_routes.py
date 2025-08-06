@@ -78,32 +78,39 @@ def auth_landing():
     return AjaxResponse.from_success(data= token)
 
 
-@bp.route("/v7/sso/logout")
+@bp.route("/v7/sso/logout",methods=["POST"])
+@JsonSerializer()
 def sso_logout():
+
+    user_id = SecurityUtil.get_username()
+    other_id = SecurityUtil.get_other_id()
+    print(f"当前登录用户{user_id}，用户ID：{other_id}")
     # 1 先清除本地登录态
     from owl_framework.service import LoginService
     if not LoginService.logout():
         return jsonify({"success": False, "msg": "登出异常"}), 500
     # 2 重定向到 SSO logout
-    logout_url = _build_sso_logout_url()
-    return redirect(logout_url, code=302)
+    logout_url = _build_sso_logout_url(other_id)
+    print(f"SSO logout URL:{logout_url}")
+    # req = requests.get(logout_url)
+    # print(f"SSO logout 响应：{req.text}")
+    return AjaxResponse.from_success(msg='登出成功',data=logout_url)
 
-def _build_sso_logout_url():
+def _build_sso_logout_url(other_id):
     """
     构造形如：
        http://192.168.0.1:8080/isc_sso/logout
          ?iscUserId=<user_id>
          &redirect_uri=<FRONTEND_LOGOUT_PAGE>
     """
-    user_id = SecurityUtil.get_username()
     # 如果 user_id 可能为 None 或空字符串，根据需求决定要不要报错或使用默认值
-    if not user_id:
-        print("sso_logout: 未获取到 user_id，可能未登录")
+    if not other_id:
+        print("sso_logout: 未获取到 other_id，可能未登录")
     logout_url = current_app.config.get('LOGOUT_URL')
     logout_callback_url = current_app.config.get('LOGOUT_CALLBACK_URL')
     return (
         f"{logout_url}"
-        f"?iscUserId={quote(str(user_id))}"
+        f"?iscUserId={quote(str(other_id))}"
         f"&redirect_uri={quote(logout_callback_url, safe='')}"
     )
 
@@ -141,6 +148,7 @@ def generate_token(user_info: dict) -> str:
     """
     # 1. 取出 username（字段名要跟 SSO 返回的一致）
     username = user_info.get('username')
+    other_id = user_info.get('id')
     if not username:
         raise ValueError("user_info 中缺少 username")
     # 2. 查询本地用户
@@ -153,8 +161,9 @@ def generate_token(user_info: dict) -> str:
     if not sys_user:
       raise Exception("用户不存在，请先注册")
 
-    # 3. 加载用户信息
+    # 3. 加载用户信息 设置登录账号和第三方ID
     login_user = LoginService.load_user(sys_user)
+    login_user.other_id = other_id
     # 4.创建token
     token = TokenService.create_token(login_user)
     return token
