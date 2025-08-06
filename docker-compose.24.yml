@@ -1,0 +1,89 @@
+version: '3.8'
+
+services:
+  sk_mysql:
+    image: mysql:latest
+    container_name: sk_mysql
+    ports:
+      - "13306:3306"
+    volumes:
+      - /data/sk/mysql_data:/var/lib/mysql
+    environment:
+      - MYSQL_ROOT_PASSWORD=123456
+      - MYSQL_DATABASE=db_sk
+    restart: unless-stopped
+    networks:
+      - sk_network
+
+  sk_redis:
+    image: redis:7.0.14-alpine
+    container_name: sk_redis
+    command: redis-server --requirepass 123456
+    ports:
+      - "6379:6379"
+    volumes:
+      - /data/sk/mysql_data:/var/lib/mysql
+    environment:
+      - REDIS_PASSWORD=123456
+    restart: unless-stopped
+    networks:
+      - sk_network
+
+  draw:
+    image: draw:latest
+    container_name: draw
+    volumes:
+      - /data/sk/draw:/app/out
+    ports:
+      - "8082:8082"
+    restart: unless-stopped
+    networks:
+      - sk_network
+
+  sk_backend:
+    image: sk_backend:latest
+    container_name: sk_backend
+    depends_on:
+      - sk_mysql
+      - sk_redis
+      - draw
+    ports:
+      - "5000:5000"
+    volumes:
+      - /data/sk/sk_backend/static:/app/app/static
+      - /data/sk/sk_backend/configs:/app/configs
+    environment:
+      - FLASK_DEBUG=test24
+      - PYTHONUNBUFFERED=1
+      - APP_ENV=test24
+    # dns:
+    #   - 25.215.16.9
+    #   - 25.215.16.10
+    dns:
+      - 8.8.8.8        # Google公共DNS
+      - 223.5.5.5      # 阿里云DNS
+      - 114.114.114.114 # 114DNS
+    restart: unless-stopped
+    networks:
+      - sk_network
+
+  nginx:
+    image: nginx:latest
+    container_name: sk_nginx
+    depends_on:
+      - sk_backend
+      - draw
+    ports:
+      - "180:80"
+    volumes:
+      - /data/sk/nginx.conf:/etc/nginx/nginx.conf:ro
+      - /data/sk/sk_frontend:/data/sk/sk_frontend
+      - /data/sk/draw:/data/sk/draw:ro  # 挂载本地目录(只读)
+    restart: unless-stopped
+    networks:
+      - sk_network
+
+networks:
+  sk_network:
+    external: true  # 使用已存在的网络
+    name: sk_network  # 明确指定网络名称
