@@ -39,6 +39,15 @@ services:
     restart: unless-stopped
     networks:
       - sk_network
+  
+  sk_cal:
+    image: sk_cal:latest
+    container_name: sk_cal
+    ports:
+      - "10051:10051"
+    restart: unless-stopped
+    networks:
+      - sk_network
 
   sk_backend:
     image: sk_backend:latest
@@ -47,6 +56,7 @@ services:
       - sk_mysql
       - sk_redis
       - draw
+      - sk_cal
     ports:
       - "5000:5000"
     volumes:

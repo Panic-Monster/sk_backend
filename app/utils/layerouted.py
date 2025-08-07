@@ -110,8 +110,10 @@ def layerouted_gtmxb(_files, start_tower, end_tower):
             _data.insert(0, ('塔高', '杆塔型式-呼高', '转角度数', '档距（m）', '交叉跨越'))
             _data.insert(1, ('张力场', '', '', dj1, jcky1))
             _data.append(('牵引场', '', '', dj_1, jcky_1))
-
-            table = data2html_table(_data)
+            table_attrs = {
+                'class': 'special-table-wrapper'
+            }
+            table = data2html_table(_data, table_attrs=table_attrs)
             return table
     return ''
 

@@ -55,8 +55,11 @@ def html_table2data(html_table):
     
     return table_data
 
-def data2html_table(data):
-    html = """<table border="1">"""
+def data2html_table(data, table_attrs={}):
+    attrs_str = ' '.join(k if v is None else f'{k}="{v}"' for k,v in table_attrs.items())
+    if attrs_str:
+        attrs_str = ' ' + attrs_str
+    html = f"""<table{attrs_str} border="1">"""
     for row in data:
         html += '<tr>'
         for a in row:
