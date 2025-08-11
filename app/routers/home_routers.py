@@ -1,5 +1,4 @@
 import math
-import re
 import tempfile
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -15,7 +14,7 @@ import pymupdf as fitz
 from PIL import Image
 import uuid
 
-from flask import Blueprint, Response, request, jsonify, current_app, stream_with_context
+from flask import Blueprint, Response, request, jsonify
 import pandas as pd
 import requests
 from app.extensions.process_pool_extension import process_request_model
@@ -31,7 +30,7 @@ from app.utils.html2docx import html_to_word
 from app.utils.jsonUtil import CustomJSONEncoder
 from app.utils.parseWordUtil import extract_text_from_docx, clean_text, convertWord, parse_word_file, \
     AI_CHECK_SYSTEM_PROMPT
-from app.utils.request_with_retry_util import request_with_retry, MAX_WORKERS
+from app.utils.request_with_retry_util import request_with_retry, MAX_WORKERS, ModelRequestError
 from app.utils.sankuaUtil import tiqu_prompt, yitu_worker, TIQU_MIN_PROCESS, TIQU_MAX_PROCESS
 from app.utils.tplUtil import content2tpl_data, get_tpl_config, tpl_jisuan, tpl_tiqu, tpl_tuili, tpl_tuili_prompts, \
     tpl_tuili_v7, tpl_tiqu_v7, TUILI_MIN_PROGRESS
@@ -44,11 +43,11 @@ import concurrent.futures
 from flask import current_app
 import traceback
 
-
-executor = concurrent.futures.ThreadPoolExecutor()
 from app.utils.redisManager import RedisManager
 from collections import defaultdict
 from owl_common.owl.config import CONFIG_CACHE
+
+executor = concurrent.futures.ThreadPoolExecutor()
 
 bp = Blueprint('home', __name__, url_prefix='/')
 
@@ -1409,15 +1408,17 @@ def start_document_review_task_v7_sync(task_id: str, files: list[bytes], intenti
                         "parameters": {},
                         "debug": {}
                     }
-                    resp = request_with_retry(url, headers, body)
+                    resp = request_with_retry(url, headers, body,model="aliyun-dashscope",)
                     return section_name, resp
 
-                # Test/Prod 环境：多模型切换逻辑
+                # 多模型切换逻辑
                 last_error: Exception | None = None
+                attempts: list[dict] = []
                 # 默认取第一个模型服务
                 for svc in app_config.get("CHECK_BIGMODEL_SERVICES", []):
                     url = svc.get("url")
                     model = svc.get("model")
+                    vendor = svc.get("vendor") or svc.get("name") or "光明大模型"
                     headers = {
                         "Content-Type": "application/json;charset=utf-8",
                         "Authorization": svc.get("authorization")
@@ -1443,23 +1444,42 @@ def start_document_review_task_v7_sync(task_id: str, files: list[bytes], intenti
                     try:
                         # print(f"[{task_id}] {section_name} 请求模型服务: {svc['model']} ({url})，请求体总字符数: {len(json.dumps(body))}")
                         # resp = requests.post(url, headers=headers,json=body)
-                        resp = request_with_retry(url, headers, body,task_id = task_id, model=svc["model"])
+                        resp = request_with_retry(url, headers, body,
+                                                  task_id = task_id,
+                                                  model=svc["model"], vendor=vendor)
                         return section_name, resp
 
                     except Exception as e:
+                        # 记录每次失败记录
+                        attempts.append({
+                            "vendor": vendor,
+                            "endpoint": url,
+                            "model": model,
+                            "httpStatus": getattr(e, "http_status", None),
+                            "code": getattr(e, "code", "NETWORK_ERROR"),
+                            "retriable": getattr(e, "retriable", None),
+                            "message": str(e),
+                        })
                         last_error = e
                         print(f"[ModelSwitch] 服务 {url} 失败：{e}，切换下一个模型", flush=True)
                         continue
 
                 # 如果 last_error 仍然存在，说明所有模型服务都失败了
                 if last_error is not None:
-                    print("[ModelSwitch] 所有模型服务均失败，抛出最后异常", flush=True)
+                    try:
+                        setattr(last_error, "attempts", attempts)
+                    except Exception as ex:
+                        pass
                     raise last_error
-                else:
-                    raise RuntimeError("未配置任何 CHECK_BIGMODEL_SERVICES，无法调用大模型")
+                raise RuntimeError("未配置任何 CHECK_BIGMODEL_SERVICES，无法调用大模型")
 
             model_page_data: dict[str, list[dict]] = defaultdict(list)
+            # 错误片段
             error_sections: list[str] = []
+            # 错误明细
+            error_details: list[dict] = []
+            # 错误代码统计
+            error_code_counter: dict[str, int] = {}
 
             with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
                 future_format = executor.submit(check_document_format_with_page, file_path)
@@ -1508,10 +1528,54 @@ def start_document_review_task_v7_sync(task_id: str, files: list[bytes], intenti
                             for page, issues in section_page_data.items():
                                 model_page_data.setdefault(page, []).extend(issues)
 
-                    except Exception as e:  # 单段失败 → 标记错误，继续处理其他段
-                        print(f"[{task_id}] {section_name} 失败：{e}", flush=True)
+                    except Exception as e:
+                        # 单段失败 → 标记错误，继续处理其他段
+                        print(f"[{task_id}] {section_name} 失败：{type(e).__name__}: {e}", flush=True)
                         error_sections.append(section_name)
-
+                        current_progress = TIQU_MIN_PROCESS + int(
+                            done / max(1, total) * (TIQU_MAX_PROCESS - TIQU_MIN_PROCESS)
+                        )
+                        if isinstance(e, ModelRequestError):
+                            detail = {
+                                "section": section_name,
+                                "vendor": getattr(e, "vendor", None),
+                                "endpoint": getattr(e, "endpoint", None),
+                                "model": getattr(e, "model", None),
+                                "httpStatus": getattr(e, "http_status", None),
+                                "code": getattr(e, "code", "MODEL_UPSTREAM_ERROR"),
+                                "retriable": getattr(e, "retriable", None),
+                                "attempts": getattr(e, "attempts", None),
+                            }
+                            error_details.append(detail)
+                            code_key = detail["code"] or "MODEL_UPSTREAM_ERROR"
+                            error_code_counter[code_key] = error_code_counter.get(code_key, 0) + 1
+                            set_task_status(task_id, {
+                                "status": "pending",
+                                "progress": current_progress,
+                                "message": (
+                                    f"第三方模型服务波动：{detail['vendor'] or 'unknown'}（{detail['model'] or 'unknown'}），"
+                                    f"HTTP {detail['httpStatus'] or 'N/A'}；系统已切换备用通道。"
+                                ),
+                                "error": {
+                                    "code": code_key,
+                                    **detail
+                                }
+                            })
+                        else:
+                            # 系统内部处理异常
+                            detail = {
+                                "section": section_name,
+                                "code": "SYSTEM_ERROR",
+                                "message": str(e),
+                            }
+                            error_details.append(detail)
+                            error_code_counter["SYSTEM_ERROR"] = error_code_counter.get("SYSTEM_ERROR", 0) + 1
+                            set_task_status(task_id, {
+                                "status": "pending",
+                                "progress": current_progress,
+                                "message": f"系统处理异常：{section_name} 失败",
+                                "error": detail
+                            })
                     finally:
                         done += 1
                         progress = TIQU_MIN_PROCESS + int(
@@ -1536,9 +1600,21 @@ def start_document_review_task_v7_sync(task_id: str, files: list[bytes], intenti
             for p in pages:
                 merged_result[p] = format_result.get(p, []) + model_page_data.get(p, [])
 
-            # 把失败段落信息加进结果，便于前端提示
+            # 失败的片段
             if error_sections:
-                merged_result["_error_sections"] = error_sections
+                merged_result["error_sections"] = error_sections
+
+            # 错误明细
+            if error_details:
+                merged_result["errors"] = error_details
+
+            # 统计信息
+            error_summary = {
+                "totalSections": total,
+                "failedSections": len(error_sections),
+                "byCode": error_code_counter,  # 例如 {"UNAUTHORIZED": 24}
+            }
+
             # Step‑4 完成 #
             elapsed_sec = time.time() - t0
             elapsed_min = round(elapsed_sec / 60, 2)
@@ -1547,7 +1623,9 @@ def start_document_review_task_v7_sync(task_id: str, files: list[bytes], intenti
                     "progress": 100,
                     "message": "审查完成",
                     "result": merged_result,
-                    "duration": elapsed_min
+                    "duration": elapsed_min,
+                    "hasErrors": bool(error_sections),
+                    "errorSummary": error_summary
                 })
             print(f"[{task_id}] 任务完成,总耗时：{elapsed_min} 分钟", flush=True)
 
@@ -1555,12 +1633,34 @@ def start_document_review_task_v7_sync(task_id: str, files: list[bytes], intenti
             print(f"[{task_id}] 任务失败：{e}", flush=True)
             elapsed_sec = time.time() - t0
             elapsed_min = round(elapsed_sec / 60, 2)
-            set_task_status(task_id,
-                            {"status": "error",
-                             "progress": 100,
-                             "message": str(e),
-                             "duration": elapsed_min
-                             })
+
+            if isinstance(e, ModelRequestError):
+                set_task_status(task_id, {
+                    "status": "error",
+                    "progress": 100,
+                    "message": "第三方大模型服务暂不可用，请稍后重试",
+                    "error": {
+                        "code": "MODEL_UPSTREAM_UNAVAILABLE",
+                        "vendor": getattr(e, "vendor", None),
+                        "endpoint": getattr(e, "endpoint", None),
+                        "model": getattr(e, "model", None),
+                        "httpStatus": getattr(e, "http_status", None),
+                        "attempt": getattr(e, "attempt", None),
+                        "attempts": getattr(e, "attempts", None),
+                    },
+                    "duration": elapsed_min
+                })
+            else:
+                set_task_status(task_id, {
+                    "status": "error",
+                    "progress": 100,
+                    "message": "系统执行失败",
+                    "error": {
+                        "code": "SYSTEM_ERROR",
+                        "detail": str(e),
+                    },
+                    "duration": elapsed_min
+                })
         finally:
             if file_path and os.path.exists(file_path):
                 os.remove(file_path)

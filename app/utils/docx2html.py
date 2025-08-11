@@ -856,7 +856,7 @@ def docx2html(docx: str | IO[bytes], filename: str = '', style_enable=False, ima
     return ''.join(content)
 
 # 测试用例
-def test_docx2html_speed(docx_path, image_enable_callback):
+def docx2html_speed(docx_path, image_enable_callback):
     start = time.time()
     html = docx2html(docx_path, style_enable=False, image_enable_callback=image_enable_callback)
     end = time.time()
@@ -868,9 +868,13 @@ if __name__ == "__main__":
     # docx_name_prefix = sys.argv[1]
     # img_names = ['xxx示意图', 'xxx示意图']
     # 设置文件路径
-    out_dir = Path('app/static').resolve()
+    out_dir = Path('../static').resolve()
     print(out_dir)
-    docx_path = Path('templates', f'{docx_name_prefix}.docx').resolve()
+    # docx_path = Path('templates', f'{docx_name_prefix}.docx').resolve()
+    BASE_DIR = Path(__file__).resolve().parents[2]  # .../sk_backend
+    templates_dir = BASE_DIR / 'templates'
+    docx_path = templates_dir / f'{docx_name_prefix}.docx'
+
     out_path = os.path.join(out_dir , f'{docx_name_prefix}.html')
     images_dir = Path(out_dir, 'images', docx_name_prefix).resolve()
     tables_dir = Path(out_dir, 'tables', docx_name_prefix).resolve()
@@ -897,14 +901,14 @@ if __name__ == "__main__":
             else:
                 return True
         return False
-        
-    html_content = test_docx2html_speed(str(docx_path), image_enable_callback=image_enable_callback)
-        
+
+    html_content = docx2html_speed(str(docx_path), image_enable_callback=image_enable_callback)
+
         # 分离文件名和后缀
         # file_basename = os.path.basename(file_path)
         # name_without_ext, file_extension = os.path.splitext(file_basename)
         # print(name_without_ext, file_extension)
-        
+
     with open(survey_html_path, "w", encoding="utf-8") as f:
         f.write(html_content)
     # extract_survey_content_to_html(docx_path, survey_html_path, images_dir, images_proxy)

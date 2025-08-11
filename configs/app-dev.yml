@@ -10,11 +10,3 @@ flask:
   SQLALCHEMY_POOL_TIMEOUT: 10
   SQLALCHEMY_POOL_RECYCLE: 500
   REDIS_URL: "redis://127.0.0.1?db=0"
-
-log:
-  level: DEBUG
-  filename: logs/owl.log
-  filesize: 100MB
-  filenum: 10
-  formatter:
-    fmt: '%(asctime)s - %(levelname)s - %(filename)s:%(lineno)d - %(message)s'

@@ -1,52 +1,108 @@
 # -*- coding: utf-8 -*-
 # @Author  : shaw-lee
-
+import logging
 import os
-from typing import Dict, Optional
-from logging.handlers import RotatingFileHandler
-from logging import Logger
+import platform
+import time
+from typing import Dict
+from concurrent_log_handler import ConcurrentRotatingFileHandler as SafeRotatingFileHandler
+
+
+class MinLevelFilter(logging.Filter):
+    def __init__(self, min_level: int):
+        super().__init__()
+        self.min_level = min_level
+    def filter(self, record: logging.LogRecord) -> bool:
+        return record.levelno >= self.min_level
 
 class OwlLog:
 
     @classmethod
-    def generate_handler_from_config(cls, config:Dict) \
-            -> Optional[RotatingFileHandler]:
+    def generate_handlers_from_config(cls, config: Dict) -> list[logging.Handler]:
         """
-        生成日志处理器
-
-        Args:
-            config (Dict): 日志配置
-
-        Returns:
-            Optional[RotatingFileHandler]: 日志处理类
+        开发(Windows)：控制台
+        生产(否则)：全量(INFO+) + ERROR独立文件 + 控制台
+        两个文件都按大小滚动，并用 namer 命名为: *.log-YYYY-MM-DD.N
         """
-        log_config = config.get("log")
-        if log_config:
-            filename = log_config.get("filename")
-            dir_name,base_name = os.path.split(filename)
-            if dir_name and not os.path.exists(dir_name):
-                os.makedirs(dir_name)
-            filesize = log_config.get("filesize")
-            if filesize.upper().endswith("MB"):
-                filesize = cls.mb_to_bytes(int(filesize[:-2]))
-            elif filesize.upper().endswith("KB"):
-                filesize = cls.kb_to_bytes(int(filesize[:-2]))
+        level_name = (config.get("log.level") or "INFO").upper()
+        level = getattr(logging, level_name, logging.INFO)
+
+        fmt = config.get("log.format") or "%(asctime)s [%(levelname)s] %(name)s - %(message)s"
+        date_fmt = config.get("log.dateFmt") or "%Y-%m-%d %H:%M:%S"
+        formatter = logging.Formatter(fmt=fmt, datefmt=date_fmt)
+
+        # 是否开发环境：Windows
+        is_dev = platform.system().lower().startswith("win")
+
+        # 基础路径/文件名
+        file_name = config.get("log.fileName")
+        if not file_name:
+            name = (config.get("log.name") or "app").strip()
+            if platform.system().lower().startswith("win"):
+                log_dir = config.get("log.dir_dev_win") or "D:/logs"
             else:
-                filesize = int(filesize)
-            filenum = log_config.get("filenum")
-            handler = RotatingFileHandler(filename, maxBytes=filesize, backupCount=filenum)
-            level = log_config.get("level")
-            if level is None or level not in ["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]:
-                return None
-            handler.setLevel(level)
-            formatter = log_config.get("format")
-            if formatter is None or not isinstance(formatter, dict):
-                return None
-            handler.setFormatter(**formatter)
-            return handler
+                log_dir = config.get("log.dir_linux") or "/home/logs"
+            file_name = os.path.join(log_dir, f"{name}.log")
+
+        os.makedirs(os.path.dirname(os.path.abspath(file_name)), exist_ok=True)
+
+        # 大小与保留
+        size_raw = str(config.get("log.fileSize") or "10MB").upper()
+        if size_raw.endswith("MB"):
+            max_bytes = int(size_raw[:-2]) * 1024 * 1024
+        elif size_raw.endswith("KB"):
+            max_bytes = int(size_raw[:-2]) * 1024
         else:
-            return None
-    
+            max_bytes = int(size_raw)
+        backup_count = int(config.get("log.fileNum") or 180)
+
+        # 通用：自定义归档命名  app.log.1 -> app.log-YYYY-MM-DD.1
+        def _namer(default_path: str) -> str:
+            dir_path = os.path.dirname(default_path)
+            base_path = os.path.basename(default_path)  # app.log.1
+            if "." in base_path:
+                stem, num = base_path.rsplit(".", 1)  # stem=app.log, num=1
+            else:
+                stem, num = base_path, "1"
+            today = time.strftime("%Y-%m-%d")
+            new_base = f"{stem}-{today}.{num}"
+            return os.path.join(dir_path, new_base)
+
+        handlers: list[logging.Handler] = []
+
+        # 控制台
+        console_handler = logging.StreamHandler()
+        console_handler.setLevel(level)
+        console_handler.setFormatter(formatter)
+        handlers.append(console_handler)
+        log_enabled = config.get("log.enabled",True)
+        # 如果日志未启用，或者是开发环境，则只使用控制台输出
+        if not log_enabled or is_dev:
+            return handlers
+
+        # 生产：全量文件
+        info_handler = SafeRotatingFileHandler(
+            file_name, maxBytes=max_bytes, backupCount=backup_count, encoding="utf-8"
+        )
+        info_handler.setLevel(level)  # e.g. INFO
+        info_handler.setFormatter(formatter)
+        info_handler.namer = _namer
+        handlers.append(info_handler)
+
+        # 生产：ERROR 独立文件
+        root, ext = os.path.splitext(file_name)  # .../app .log
+        err_file = f"{root}-error{ext}"  # .../app-error.log
+        error_handler = SafeRotatingFileHandler(
+            err_file, maxBytes=max_bytes, backupCount=backup_count, encoding="utf-8"
+        )
+        error_handler.setLevel(logging.ERROR)
+        error_handler.addFilter(MinLevelFilter(logging.ERROR))
+        error_handler.setFormatter(formatter)
+        error_handler.namer = _namer
+        handlers.append(error_handler)
+
+        return handlers
+
     @classmethod
     def mb_to_bytes(cls, mb:int) -> int:
         """
@@ -72,3 +128,14 @@ class OwlLog:
             int: 输出
         """
         return kb * 1024
+
+if __name__ == '__main__':
+    # default_name
+    default_name = "/path/app.log.1"
+    dirn = os.path.dirname(default_name)
+    base = os.path.basename(default_name)
+    print("dirn:", dirn)
+    print("base:", base)
+    enabled = False
+    if not enabled:
+       print("日志未启用")

@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 # @Author  : shaw-lee
+import logging
+import os
 
 from .registry import OwlModuleRegistry
 from .config import OwlConfigLoader
@@ -37,9 +39,38 @@ class FlaskOwl(object):
         module_reg = OwlModuleRegistry(app,proot)
         module_reg.register_modules()
         
-        log_handler = OwlLog.generate_handler_from_config(config_loader.cache)
-        if log_handler:
-            app.logger.addHandler(log_handler)
-                
+        # log_handler = OwlLog.generate_handler_from_config(config_loader.cache)
+        # if log_handler:
+        #     app.logger.addHandler(log_handler)
+
+        # ---- 日志装配 （文件 + 控制台）----
+        handlers = OwlLog.generate_handlers_from_config(config_loader.cache)
+        if handlers:
+            level_name = (config_loader.cache.get("log.level") or "INFO").upper()
+            level = getattr(logging, level_name, logging.INFO)
+            app.logger.setLevel(level)
+
+            # 已存在的文件 handler 路径去重（防止同一 log 文件被重复挂载）
+            existing_files = {os.path.abspath(h.baseFilename)
+                              for h in app.logger.handlers if hasattr(h, "baseFilename")}
+            # 已存在的“非文件” handler 类型（例如控制台），只保留一个
+            existing_nonfile_types = {type(h) for h in app.logger.handlers
+                                      if not hasattr(h, "baseFilename")}
+
+            for h in handlers:
+                if hasattr(h, "baseFilename"):
+                    bf = os.path.abspath(h.baseFilename)
+                    if bf in existing_files:
+                        continue
+                    existing_files.add(bf)
+                    app.logger.addHandler(h)
+                else:
+                    if type(h) in existing_nonfile_types:
+                        continue
+                    existing_nonfile_types.add(type(h))
+                    app.logger.addHandler(h)
+
+            # 防止日志再冒泡到 root logger 导致重复写/重复轮转
+            app.logger.propagate = False
 
 __all__ = ["FlaskOwl"]

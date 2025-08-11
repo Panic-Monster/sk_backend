@@ -26,13 +26,11 @@ def create_app(config_class=AppConfig) -> Flask:
     app = Flask(__name__, static_folder='static')
     app.config.from_object(config_class)
 
-    # 配置日志
-    configure_logging(app)
+    # 配置日志 若依框架已经注入日志对象了 owl_common/owl/log.py
+    # configure_logging(app)
 
     # 注册请求参数
     register_request_logger(app)
-
-
 
     # 数据库迁移扩展
     migrate = Migrate()

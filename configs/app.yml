@@ -14,3 +14,14 @@ token:
     header: 'Authorization'
     secret: 'abcdefghijklmnopqrstuvwxyz'
     expireTime: 30
+
+log:
+  enabled: true  # 日志是否写入文件，如果为false则只输出到控制台
+  name: sk_backend # 日志名称
+  level: info #日志级别
+  fileSize: 50MB #日志文件大小
+  fileNum: 180  #日志文件个数，根据实际情况，按照6个月180天计算
+  format: "%(asctime)s.%(msecs)03d [%(levelname)s] [PID:%(process)d] [%(threadName)s] %(name)s:%(lineno)d - %(message)s"
+  dateFmt: "%Y-%m-%d %H:%M:%S"
+  dir_dev_win: "D:/logs"
+  dir_linux: "/home/logs"
