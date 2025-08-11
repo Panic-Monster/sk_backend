@@ -1,5 +1,6 @@
 # 模板引擎
 import ast
+import logging
 from collections import defaultdict
 import json
 from multiprocessing import Pool
@@ -18,6 +19,8 @@ from app.utils.sankuaUtil import huitu_thread_pool_executor, tiqu_prompt, tiqu_t
 from app.utils.workflow_scripts import dict_merge
 from typing import Optional, Dict, Any, Union
 from configs import app_config
+
+logger = logging.getLogger(__name__)
 
 
 # 创建字符映射表
@@ -53,8 +56,8 @@ def fmt_param_value(value, fmt_config_item):
         val = eval(fmt_config_item, {**fmt_util, "value": value})
         return val
     except Exception as e:
-        print('格式化失败：', e)
-        print('fmt_config_item =', fmt_config_item, '\n')
+        logger.error(f'格式化失败：{e}')
+        logger.error(f'fmt_config_item ={fmt_config_item}')
     return None
 
 
@@ -72,7 +75,7 @@ def fmt_param_data(data: dict, fmt_config: dict):
 
                 if a1 is None:
                     # 排除不满足格式的
-                    print('[fmt_param_data] 排除不满足格式的:', k, a, fmt_config[k])
+                    logger.info(f'[fmt_param_data] 排除不满足格式的:{k}{a}{fmt_config[k]}')
                     continue
                 new_list.append(a1)
             # if not new_list:
@@ -82,7 +85,7 @@ def fmt_param_data(data: dict, fmt_config: dict):
             a1 = fmt_param_value(v, fmt_config[k])
             if a1 is None:
                 # 排除不满足格式的
-                print('[fmt_param_data] 排除不满足格式的:', k, v, fmt_config[k])
+                logger.info(f'[fmt_param_data] 排除不满足格式的:{k}{a}{fmt_config[k]}')
                 continue
             data1[k] = a1
 
@@ -102,9 +105,9 @@ def tpl_run_test(tpl_content: str, file_contents: list[str], tiankong_data: dict
     sankua_group_config = defaultdict(list)
     default_data = {a.get('参数名称'): a.get('默认值') for a in sankua_config}
 
-    # print('default_data =')
-    # print(json.dumps(default_data, ensure_ascii=False, indent=4))
-    print('默认数据\n\n')
+    # logger.info('default_data =')
+    # logger.info(json.dumps(default_data, ensure_ascii=False, indent=4))
+    logger.info('默认数据')
 
     for item in sankua_config:
         sankua_group_config[item.get('推理规则')].append(item)
@@ -119,9 +122,9 @@ def tpl_run_test(tpl_content: str, file_contents: list[str], tiankong_data: dict
     tiqu_res = process_pool.apply(tiqu_thread_pool_executor, [(file_contents, tiqu_chunks)])
     tiqu_data1, tiqu_data = dict_merge(*tiqu_res)
 
-    # print('tiqu_data =')
-    # print(json.dumps(tiqu_data, ensure_ascii=False, indent=4))
-    print('提取完成\n\n')
+    # logger.info('tiqu_data =')
+    # logger.info(json.dumps(tiqu_data, ensure_ascii=False, indent=4))
+    logger.info('提取完成')
 
     # 分组推理
     # tuili_dict_rules1 = [({a.get('参数名称'): a.get('推理') for a in v}, k) for k,v in sankua_group_config.items() if k is not None]
@@ -141,9 +144,9 @@ def tpl_run_test(tpl_content: str, file_contents: list[str], tiankong_data: dict
     # tuili_res = process_pool.apply(tuili_thread_pool_executor, [tuili_chunks])
     # tuili_data1, tuili_data = dict_merge(*tuili_res)
 
-    # print('tuili_data1 =')
-    # print(json.dumps(tuili_data1, ensure_ascii=False, indent=4))
-    # print('推理完成\n\n')
+    # logger.info('tuili_data1 =')
+    # logger.info(json.dumps(tuili_data1, ensure_ascii=False, indent=4))
+    # logger.info('推理完成')
 
     # 计算
     # def try_eval(*args):
@@ -151,23 +154,23 @@ def tpl_run_test(tpl_content: str, file_contents: list[str], tiankong_data: dict
     #         res = eval(*args)
     #         return res
     #     except Exception as e:
-    #         # print(f'未知函数 {args}')
-    #         print('args =', args[0])
-    #         print('计算函数运行异常：', e, '\n\n')
+    #         # logger.info(f'未知函数 {args}')
+    #         logger.info('args =', args[0])
+    #         logger.info('计算函数运行异常：', e, '')
     # jisuan_key_dict = {a.get('参数名称'): a.get('计算') for a in sankua_group_config.get(None, []) if a.get('计算')}
     # jisuan_data = {k: try_eval(v, {**default_data, **tiqu_data1, **tuili_data1}, newmath_util) for k,v in jisuan_key_dict.items()}
 
-    # print('jisuan_data =')
-    # print(json.dumps(jisuan_data, ensure_ascii=False, indent=4))
-    # print('计算完成\n\n')
+    # logger.info('jisuan_data =')
+    # logger.info(json.dumps(jisuan_data, ensure_ascii=False, indent=4))
+    # logger.info('计算完成')
 
     # 绘图
     # huitu_key_dict = {a.get('参数名称'): a.get('绘图') for a in sankua_group_config.get(None, []) if a.get('绘图')}
     # huitu_data = process_pool.apply(huitu_thread_pool_executor, [(huitu_key_dict, {**tiqu_data1, **tuili_data1, **jisuan_data})])
 
-    # print('huitu_data =')
-    # print(json.dumps(huitu_data, ensure_ascii=False, indent=4))
-    # print('绘图完成\n\n')
+    # logger.info('huitu_data =')
+    # logger.info(json.dumps(huitu_data, ensure_ascii=False, indent=4))
+    # logger.info('绘图完成')
 
     # for k, v in {**tiqu_data, **tuili_data, **jisuan_data, **huitu_data}.items():
     #     if k in key_map_origin_key and v is not None:
@@ -195,9 +198,9 @@ def tpl_run(tpl_content: str, file_contents: list[str], tiankong_data: dict, pro
     fmt_config = {a.get('参数名称'): a.get('格式化') for a in sankua_config}
     tiankong_data = fmt_param_data(tiankong_data, fmt_config)
 
-    # print('default_data =')
-    # print(json.dumps(default_data, ensure_ascii=False, indent=4))
-    print('默认数据\n\n')
+    # logger.info('default_data =')
+    # logger.info(json.dumps(default_data, ensure_ascii=False, indent=4))
+    logger.info('默认数据')
     huitu_data = {}
     jisuan_data = {}
     tuili_data = {}
@@ -222,9 +225,9 @@ def tpl_run(tpl_content: str, file_contents: list[str], tiankong_data: dict, pro
         tiqu_res1 = [fmt_param_data(a, fmt_config) for a in tiqu_res]
         tiqu_data1, tiqu_data = dict_merge(*tiqu_res1)
 
-        # print('tiqu_data =')
-        # print(json.dumps(tiqu_data, ensure_ascii=False, indent=4))
-        print('提取完成\n\n')
+        # logger.info('tiqu_data =')
+        # logger.info(json.dumps(tiqu_data, ensure_ascii=False, indent=4))
+        logger.info('提取完成')
         # 排查提取时的默认值
         if '推理' not in param_types and '推理' not in param_types and '推理' not in param_types:
             default_data = {k: v for k, v in default_data.items() if k in tiqu_data1 or k in tiankong_data}
@@ -235,9 +238,9 @@ def tpl_run(tpl_content: str, file_contents: list[str], tiankong_data: dict, pro
                        jisuan_key_dict.items()}
         jisuan_data = fmt_param_data(jisuan_data, fmt_config)
 
-        print('jisuan_data =')
-        print(json.dumps(jisuan_data, ensure_ascii=False, indent=4))
-        print('计算完成\n\n')
+        logger.info('jisuan_data =')
+        logger.info(json.dumps(jisuan_data, ensure_ascii=False, indent=4))
+        logger.info('计算完成')
 
     if '推理' in param_types:
         # 分组推理
@@ -265,18 +268,18 @@ def tpl_run(tpl_content: str, file_contents: list[str], tiankong_data: dict, pro
         tuili_data1 = fmt_param_data(tuili_data1, fmt_config)
         tuili_data = fmt_param_data(tuili_data, fmt_config)
 
-        # print('tuili_data1 =')
-        # print(json.dumps(tuili_data1, ensure_ascii=False, indent=4))
-        print('推理完成\n\n')
+        # logger.info('tuili_data1 =')
+        # logger.info(json.dumps(tuili_data1, ensure_ascii=False, indent=4))
+        logger.info('推理完成')
 
     if '绘图' in param_types:
         huitu_key_dict = {a.get('参数名称'): a.get('绘图') for a in sankua_group_config.get(None, []) if a.get('绘图')}
         huitu_data = process_pool.apply(huitu_thread_pool_executor, [
             (huitu_key_dict, {**default_data, **tiqu_data1, **tuili_data1, **jisuan_data, **tiankong_data})])
 
-        print('huitu_data =')
-        print(json.dumps(huitu_data, ensure_ascii=False, indent=4))
-        print('绘图完成\n\n')
+        logger.info('huitu_data =')
+        logger.info(json.dumps(huitu_data, ensure_ascii=False, indent=4))
+        logger.info('绘图完成')
 
     # 填空 绘图 计算 推理 提取 默认
     all_data = {
@@ -306,14 +309,14 @@ def content2tpl_data(tpl_content: str):
             default_data[key] = None
         else:
             try:
-                # print(origin_key, value)
+                # logger.info(origin_key, value)
                 value = fmt_value(value)
                 # 默认值 + 默认html标签
                 value = eval(value)
                 default_data[key] = value
             except Exception as e:
-                # print('获取模板数据 error:', e)
-                # print(f'模板数据 error: origin_key = {origin_key} \n')
+                # logger.info('获取模板数据 error:', e)
+                # logger.info(f'模板数据 error: origin_key = {origin_key} \n')
                 default_data[key] = value
 
         key_map_origin_key[key] = [*key_map_origin_key[key], origin_key] if key in key_map_origin_key and isinstance(
@@ -370,9 +373,9 @@ def tpl_jisuan(jisuan_config={}, data={}):
     jisuan_data = {k: try_eval(str(v).translate(translation_table), {**data, **newmath_util}) for k, v in jisuan_config.items()}
     # jisuan_data = fmt_param_data(jisuan_data, fmt_config)
 
-    # print('jisuan_data =')
-    # print(json.dumps(jisuan_data, ensure_ascii=False, indent=4))
-    # print('计算完成\n\n')
+    # logger.info('jisuan_data =')
+    # logger.info(json.dumps(jisuan_data, ensure_ascii=False, indent=4))
+    # logger.info('计算完成')
     return jisuan_data
 
 
@@ -414,9 +417,9 @@ def tpl_tiqu(tpl_content: str, file_contents: list[str], tiankong_data: dict, co
     sankua_config = get_sankua_config(config_filename, *key_map_origin_key.keys())
     fmt_config = {a.get('参数名称'): a.get('格式化') for a in sankua_config}
 
-    # print('default_data =')
-    # print(json.dumps(default_data, ensure_ascii=False, indent=4))
-    print('默认数据\n\n')
+    # logger.info('default_data =')
+    # logger.info(json.dumps(default_data, ensure_ascii=False, indent=4))
+    logger.info('默认数据')
     default_data = {a.get('参数名称'): a.get('默认值') for a in sankua_config if a.get('参数名称')}
 
     default_data = fmt_param_data(default_data, fmt_config)
@@ -433,9 +436,9 @@ def tpl_tiqu(tpl_content: str, file_contents: list[str], tiankong_data: dict, co
     tiqu_res1 = [fmt_param_data(a, fmt_config) for a in tiqu_res]
     tiqu_data1, tiqu_data = dict_merge(*tiqu_res1)
 
-    # print('tiqu_data =')
-    # print(json.dumps(tiqu_data, ensure_ascii=False, indent=4))
-    print('提取完成\n\n')
+    # logger.info('tiqu_data =')
+    # logger.info(json.dumps(tiqu_data, ensure_ascii=False, indent=4))
+    logger.info('提取完成')
     # 排查提取时的默认值
     default_data = {k: v for k, v in default_data.items() if k in tiqu_data1 or k in tiankong_data}
 
@@ -461,23 +464,18 @@ def tpl_tiqu_v7(tpl_content: str, file_infos: list, tiankong_data: dict, config_
     fwb_expression_map = {a.get('参数名称'):a.get('父文本格式') for a in sankua_config if a.get('参数名称') and a.get('父文本格式')}
     new_file_infos = layerouted_fwbgs(process_pool, file_infos, fwb_expression_map)
 
-    print()
-    print('默认数据start')
+    logger.info('默认数据start')
     default_data = {a.get('参数名称'): a.get('默认值') for a in sankua_config if a.get('参数名称')}
     default_data = fmt_param_data(default_data, fmt_config)
-    # print('default_data =')
-    # print(json.dumps(default_data, ensure_ascii=False, indent=4))
-    print()
-    print('默认数据end')
-    
-    print()
-    print('填空start')
+    # logger.info('default_data =')
+    # logger.info(json.dumps(default_data, ensure_ascii=False, indent=4))
+    logger.info('默认数据end')
+
+    logger.info('填空start')
     tiankong_data = {k: v for k, v in tiankong_data.items() if k in default_data}
-    print()
-    print('填空end')
-    
-    print()
-    print('提取start')
+    logger.info('填空end')
+
+    logger.info('提取start')
     # 提取支持的类型：python, tiqu_prompt, function
     tiqu_config = [a for a in sankua_config if a.get('参数名称') and a.get('提取')]
     tiqu_dict = {a.get('参数名称'): a.get('提取') for a in tiqu_config}
@@ -504,15 +502,15 @@ def tpl_tiqu_v7(tpl_content: str, file_infos: list, tiankong_data: dict, config_
     tiqu_prompt_data1 = [fmt_param_data(a, fmt_config) for a in tiqu_prompt_data]
     tiqu_prompt_merge1, tiqu_prompt_merge = dict_merge(*tiqu_prompt_data1)
     tiqu_data = {**tiqu_prompt_merge1, **tiqu_python_data, **tiqu_function_data}
-    # print('tiqu_data =')
-    # print(json.dumps(tiqu_data, ensure_ascii=False, indent=4))
+    # logger.info('tiqu_data =')
+    # logger.info(json.dumps(tiqu_data, ensure_ascii=False, indent=4))
     if layerouted_gtmxb_value:
         gtmxb_value = try_eval(layerouted_gtmxb_value, {**default_data, **tiqu_data, **tiankong_data, '_files': file_infos, **layerouted_util})
         tiqu_data[layerouted_gtmxb_key] = gtmxb_value
     loss_keys = [k for k, v in tiqu_dict.items() if k not in tiqu_data]
-    print()
-    print('提取loss_keys = %s' % json.dumps(loss_keys, ensure_ascii=False, indent=4))
-    print('提取end')
+    
+    logger.info(f'提取loss_keys = {json.dumps(loss_keys, ensure_ascii=False, indent=4)}' )
+    logger.info('提取end')
     
     # 只返回提取和填空的默认值
     default_data = {k: v for k, v in default_data.items() if k in tiqu_data or k in tiankong_data}
@@ -534,12 +532,12 @@ def tpl_tuili(tpl_content: str, tiankong_data: dict, config_filename: str, proce
     default_data = fmt_param_data(default_data, fmt_config)
 
     loss_keys = [k for k, v in key_map_origin_key.items() if k not in default_data]
-    print('loss_keys = ', loss_keys, '\n\n')
+    logger.info('loss_keys = ', loss_keys, '')
     sankua_group_config = defaultdict(list)
     tiankong_data = fmt_param_data(tiankong_data, fmt_config)
-    # print('default_data =')
-    # print(json.dumps(default_data, ensure_ascii=False, indent=4))
-    print('默认数据\n\n')
+    # logger.info('default_data =')
+    # logger.info(json.dumps(default_data, ensure_ascii=False, indent=4))
+    logger.info('默认数据')
 
     for item in sankua_config:
         sankua_group_config[item.get('推理规则')].append(item)
@@ -550,22 +548,22 @@ def tpl_tuili(tpl_content: str, tiankong_data: dict, config_filename: str, proce
             tree = ast.parse(expr, mode='eval')
             return sorted({node.id for node in ast.walk(tree) if isinstance(node, ast.Name)})
         except Exception as e:
-            print(f"提取变量失败：{e}")
+            logger.info(f"提取变量失败：{e}")
             return []
         
-    print('\n\n计算开始')
+    logger.info('计算开始')
     jisuan_key_dict = {a.get('参数名称'): a.get('计算') for a in sankua_group_config.get(None, []) if a.get('计算')}
 
     jisuan_data = {k: try_eval(str(v).translate(translation_table), {**default_data, **tiankong_data, **newmath_util}) for k, v in jisuan_key_dict.items()}
     jisuan_data = fmt_param_data(jisuan_data, fmt_config)
     jisuan_keys_loss = [k for k, v in jisuan_key_dict.items() if k not in jisuan_data]
-    print('jisuan_keys_loss = ', jisuan_keys_loss)
-    print('jisuan_data =')
-    print(json.dumps(jisuan_data, ensure_ascii=False, indent=4))
-    print('计算完成\n\n')
+    logger.info('jisuan_keys_loss = ', jisuan_keys_loss)
+    logger.info('jisuan_data =')
+    logger.info(json.dumps(jisuan_data, ensure_ascii=False, indent=4))
+    logger.info('计算完成')
 
     # 分组推理
-    print('\n\n推理开始')
+    logger.info('推理开始')
     tuili_dict_rules1 = [({a.get('参数名称'): a.get('推理') for a in v}, k) for k, v in sankua_group_config.items() if
                          k is not None]
     tuili_dict1 = {a.get('参数名称'): a.get('推理') for k, v in sankua_group_config.items() for a in v if k is not None}
@@ -586,23 +584,23 @@ def tpl_tuili(tpl_content: str, tiankong_data: dict, config_filename: str, proce
     tuili_res1 = [fmt_param_data(a,fmt_config) for a in tuili_res]
     tuili_data1, tuili_data = dict_merge(*tuili_res1)
     tuili_keys_loss = [k for k, v in tuili_dict.items() if k not in tuili_data1]
-    print('tuili_keys_loss = ', tuili_keys_loss)
-    print('tuili_data =')
-    print(json.dumps(tuili_data1, ensure_ascii=False, indent=4))
-    print('推理完成\n\n')
+    logger.info('tuili_keys_loss = ', tuili_keys_loss)
+    logger.info('tuili_data =')
+    logger.info(json.dumps(tuili_data1, ensure_ascii=False, indent=4))
+    logger.info('推理完成')
     
     # 绘图
-    print('\n\n绘图开始')
+    logger.info('绘图开始')
     huitu_key_dict = {a.get('参数名称'): a.get('绘图') for a in sankua_group_config.get(None, []) if a.get('绘图')}
     huitu_data = process_pool.apply(huitu_thread_pool_executor, [
         (huitu_key_dict, {**default_data, **tuili_data1, **jisuan_data, **tiankong_data})])
     huitu_keys_loss = [k for k, v in huitu_key_dict.items() if k not in huitu_data]
-    print('huitu_keys_loss = ', huitu_keys_loss)
-    print('huitu_data =')
-    print(json.dumps(huitu_data, ensure_ascii=False, indent=4))
-    print('绘图完成\n\n')
+    logger.info('huitu_keys_loss = ', huitu_keys_loss)
+    logger.info('huitu_data =')
+    logger.info(json.dumps(huitu_data, ensure_ascii=False, indent=4))
+    logger.info('绘图完成')
 
-    print("\n\n计算书开始")
+    logger.info("计算书开始")
     count_param = {**default_data,**tuili_data,**huitu_key_dict,**tiankong_data}
     if scheme_type=="跨输电线":
         scheme_type="1"
@@ -615,10 +613,10 @@ def tpl_tuili(tpl_content: str, tiankong_data: dict, config_filename: str, proce
     jisuanshu_data = process_pool.apply(count_set,(count_param,))
 
 
-    print("jisuanshu_data =")
-    print(json.dumps(jisuanshu_data,ensure_ascii=False,indent=4))
+    logger.info("jisuanshu_data =")
+    logger.info(json.dumps(jisuanshu_data,ensure_ascii=False,indent=4))
     jisuan_data = {**jisuan_data,**jisuanshu_data}
-    print('计算书完成\n\n')
+    logger.info('计算书完成')
     
     # 表格
     def try_eval_table(*args):
@@ -626,20 +624,20 @@ def tpl_tuili(tpl_content: str, tiankong_data: dict, config_filename: str, proce
             res = eval(*args)
             return res
         except Exception as e:
-            # print(f'未知函数 {args}')
-            print('args =', args[0])
-            print('表格函数运行异常：', e, '\n\n')
+            # logger.info(f'未知函数 {args}')
+            logger.info('args =', args[0])
+            logger.info('表格函数运行异常：', e, '')
 
-    print('\n\n表格开始')
+    logger.info('表格开始')
     table_key_dict = {a.get('参数名称'): a.get('表格') for a in sankua_group_config.get(None, []) if a.get('表格')}
 
     table_data = {k: try_eval_table(v, {**default_data, **tuili_data, **jisuan_data, **huitu_data, **tiankong_data}, table_util) for k, v in table_key_dict.items()}
     table_data = fmt_param_data(table_data, fmt_config)
     table_keys_loss = [k for k, v in table_key_dict.items() if k not in table_data]
-    print('table_keys_loss = ', table_keys_loss)
-    print('table_data =')
-    print(json.dumps(table_data, ensure_ascii=False, indent=4))
-    print('表格完成\n\n')
+    logger.info('table_keys_loss = ', table_keys_loss)
+    logger.info('table_data =')
+    logger.info(json.dumps(table_data, ensure_ascii=False, indent=4))
+    logger.info('表格完成')
 
     # 填空 绘图 计算 推理 提取 默认
     all_data = {
@@ -666,26 +664,26 @@ def tpl_tuili_v7(tpl_content: str, tiankong_data: dict, config_filename: str, pr
     default_data = fmt_param_data(default_data, fmt_config)
 
     loss_keys = [k for k, v in key_map_origin_key.items() if k not in default_data]
-    print('loss_keys = ', loss_keys, '\n\n')
+    logger.info(f'loss_keys = {loss_keys} ')
     tiankong_data = fmt_param_data(tiankong_data, fmt_config)
-    # print('default_data =')
-    # print(json.dumps(default_data, ensure_ascii=False, indent=4))
-    print('默认数据\n\n')
+    # logger.info('default_data =')
+    # logger.info(json.dumps(default_data, ensure_ascii=False, indent=4))
+    logger.info('默认数据')
 
-    print('\n\n计算开始')
+    logger.info('计算开始')
     jisuan_key_dict = {a.get('参数名称'): a.get('计算') for a in sankua_config if a.get('计算')}
     jisuan_data = {k: try_eval(str(v).translate(translation_table), {**default_data, **tiankong_data, **newmath_util}) for k, v in jisuan_key_dict.items()}
     jisuan_data = fmt_param_data(jisuan_data, fmt_config)
     jisuan_keys_loss = [k for k, v in jisuan_key_dict.items() if k not in jisuan_data]
-    print('jisuan_keys_loss = ', jisuan_keys_loss)
-    print('jisuan_data =')
-    print(json.dumps(jisuan_data, ensure_ascii=False, indent=4))
-    print('计算完成\n\n')
+    logger.info(f'jisuan_keys_loss = {jisuan_keys_loss}')
+    logger.info('jisuan_data =')
+    logger.info(json.dumps(jisuan_data, ensure_ascii=False, indent=4))
+    logger.info('计算完成')
     if progress_callback:
         progress_callback({'status': 'pending', 'progress': 50, 'message': '推理中...'})
         
     # 分组推理
-    print('\n推理开始')
+    logger.info('推理开始')
     tuili_config = [a for a in sankua_config if a.get('参数名称') and a.get('推理')]
     tuili_dict = {a.get('参数名称'):a.get('推理') for a in tuili_config }
     tuili_rule_group = tpl_config_group(tuili_config, '推理规则')
@@ -711,27 +709,27 @@ def tpl_tuili_v7(tpl_content: str, tiankong_data: dict, config_filename: str, pr
     tuili_prompt_merge1, tuili_prompt_merge = dict_merge(*tuili_res1)
     tuili_data = {**tuili_python_data, **tuili_prompt_merge1}
     tuili_keys_loss = [k for k, v in tuili_dict.items() if k not in tuili_data]
-    print('tuili_keys_loss = ', tuili_keys_loss)
-    print('tuili_data =')
-    print(json.dumps(tuili_data, ensure_ascii=False, indent=4))
-    print('推理完成\n\n')
+    logger.info(f'tuili_keys_loss = {tuili_keys_loss}')
+    logger.info('tuili_data =')
+    logger.info(json.dumps(tuili_data, ensure_ascii=False, indent=4))
+    logger.info('推理完成')
     if progress_callback:
         progress_callback({'status': 'pending', 'progress': 70, 'message': '绘图中...'})
         
     # 绘图
-    print('\n\n绘图开始')
+    logger.info('绘图开始')
     huitu_key_dict = {a.get('参数名称'): a.get('绘图') for a in sankua_config if a.get('绘图')}
     huitu_data = process_pool.apply(huitu_thread_pool_executor, [
         (huitu_key_dict, {**default_data, **jisuan_data, **tuili_data, **tiankong_data})])
     huitu_keys_loss = [k for k, v in huitu_key_dict.items() if k not in huitu_data]
-    print('huitu_keys_loss = ', huitu_keys_loss)
-    print('huitu_data =')
-    print(json.dumps(huitu_data, ensure_ascii=False, indent=4))
-    print('绘图完成\n\n')
+    logger.info(f'huitu_keys_loss = {huitu_keys_loss}')
+    logger.info('huitu_data =')
+    logger.info(json.dumps(huitu_data, ensure_ascii=False, indent=4))
+    logger.info('绘图完成')
     
     if progress_callback:
         progress_callback({'status': 'pending', 'progress': 80, 'message': '生成计算书中...'})
-    print("\n\n计算书开始")
+    logger.info("计算书开始")
     count_param = {**default_data, **jisuan_data, **tuili_data, **tiankong_data}
     if scheme_type == "跨输电线":
         scheme_type = "1"
@@ -743,15 +741,15 @@ def tpl_tuili_v7(tpl_content: str, tiankong_data: dict, config_filename: str, pr
     # count_param.update({"type":scheme_type,"paramName":"计算参数","paramValue":"50"})
     jisuanshu_data = process_pool.apply(count_set, (count_param,))
 
-    print("jisuanshu_data =")
-    print(json.dumps(jisuanshu_data, ensure_ascii=False, indent=4))
+    logger.info("jisuanshu_data =")
+    logger.info(json.dumps(jisuanshu_data, ensure_ascii=False, indent=4))
     jisuan_data = {**jisuan_data, **jisuanshu_data}
-    print('计算书完成\n\n')
+    logger.info('计算书完成')
     
     if progress_callback:
         progress_callback({'status': 'pending', 'progress': 85, 'message': '生成表格中...'})
     # 表格
-    print('\n\n表格开始')
+    logger.info('表格开始')
     table_key_dict = {a.get('参数名称'): a.get('表格') for a in sankua_config if a.get('表格')}
 
     table_data = {
@@ -759,10 +757,10 @@ def tpl_tuili_v7(tpl_content: str, tiankong_data: dict, config_filename: str, pr
         for k, v in table_key_dict.items()}
     table_data = fmt_param_data(table_data, fmt_config)
     table_keys_loss = [k for k, v in table_key_dict.items() if k not in table_data]
-    print('table_keys_loss = ', table_keys_loss)
-    print('table_data =')
-    print(json.dumps(table_data, ensure_ascii=False, indent=4))
-    print('表格完成\n\n')
+    logger.info(f'table_keys_loss = {table_keys_loss}' )
+    logger.info('table_data =')
+    logger.info(json.dumps(table_data, ensure_ascii=False, indent=4))
+    logger.info('表格完成')
     if progress_callback:
         progress_callback({'status': 'pending', 'progress': TUILI_MAX_PROGRESS, 'message': '生成表格完成...'})
     # 填空 绘图 计算 推理 提取 默认
@@ -830,10 +828,10 @@ def generic_request(
         return response.json()  # 返回 JSON 格式的响应数据
 
     except requests.exceptions.RequestException as e:
-        print(f"请求失败: {e}")
+        logger.error(f"请求失败: {e}")
         return None
     except ValueError as e:
-        print(f"参数错误: {e}")
+        logger.error(f"参数错误: {e}")
         return None
 if __name__ == '__main__':
     pass

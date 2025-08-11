@@ -116,7 +116,7 @@ def app_markdown():
         res = upload_markdown(filename, tpl_content)
         return res
     except Exception as e:
-        print('[app_markdown] error')
+        logger.info('[app_markdown] error')
         return jsonify({'msg': f'An error occurred: {str(e)}', 'status': 500 })
 
 
@@ -138,7 +138,7 @@ def save_plane_section_file():
             try:
                 image.save(plane_section_file_path, format='PNG')
             except Exception as e:
-                print('[save_plane_section_file] No such file or directory')
+                logger.info('[save_plane_section_file] No such file or directory')
 
             result = {'平断面图': f'{current_app.config.get("DRAW_IMAGE_PREFIX")}/{new_filename}'}
             return Response(
@@ -402,8 +402,8 @@ def app_tiqu_xlsx():
     # tiqu_data1 = fmt_param_data(tiqu_data1, fmt_config)
     # tiqu_data = fmt_param_data(tiqu_data, fmt_config)
 
-    # print('tiqu_data =')
-    # print(json.dumps(tiqu_data, ensure_ascii=False, indent=4))
+    # logger.info('tiqu_data =')
+    # logger.info(json.dumps(tiqu_data, ensure_ascii=False, indent=4))
     filename = '参数_提取_%s.xlsx' % datetime.now().strftime("%Y%m%d_%H%M%S")
     all_data = {
         "填空": data,
@@ -506,7 +506,7 @@ def test_config():
 
 @bp.route('/test/tpl', methods=['POST'])
 def test_tpl():
-    print('test_tpl')
+    logger.info('test_tpl')
     req_json = request.get_json()
     tpl_type = req_json.get('tpl_type', '跨高速')
     col_type = req_json.get('col_type', '默认值')
@@ -515,7 +515,7 @@ def test_tpl():
     data = get_sankua_config(filepath)
     default_data = {a.get('参数名称'): a.get(col_type) for a in data if a.get(col_type)}
 
-    print('word_to_html')
+    logger.info('word_to_html')
     out_dir = Path('app/static').resolve()
     docx_path = Path('templates', f'{tpl_type}.docx').resolve()
     html_path = Path(f'app/static/{tpl_type}.html').resolve()
@@ -527,11 +527,11 @@ def test_tpl():
         os.makedirs(out_dir)
     # 处理docx文件
     time1 = time.time()
-    # print(images_dir)
+    # logger.info(images_dir)
     tpl_content = word_to_html(docx_path, images_dir, images_proxy)
     key_map_origin_key, tpl_default_data = content2tpl_data(tpl_content)
     default_data = {k: v for k, v in default_data.items() if k in key_map_origin_key}
-    print('insert_data')
+    logger.info('insert_data')
     for k, v in default_data.items():
         # v = data.get(k, v)
         origin_keys = key_map_origin_key.get(k)
@@ -540,9 +540,9 @@ def test_tpl():
     # 将内容写入txt文件
     with open(html_path, 'w', encoding='utf-8') as f:
         f.write(tpl_content)
-    print("word_to_html 处理完成！", time.time() - time1)
+    logger.info("word_to_html 处理完成！", time.time() - time1)
 
-    print('html_to_word')
+    logger.info('html_to_word')
     images_dir = Path(f'app/static/images/{tpl_type}').resolve()
     img_dir = "/mnt/cloud_dist/data/"
     img_dict = {"static": images_dir, "draw": img_dir}
@@ -551,7 +551,7 @@ def test_tpl():
     # 打开并读取HTML文件
     with open(html_path, 'r', encoding='utf-8') as file:
         content = file.read()
-    print(images_dir, img_dir)
+    logger.info(images_dir, img_dir)
     html_to_word(out_docx_path, content, img_dict)
 
     return f'/static/{out_docx_name}'
@@ -605,7 +605,7 @@ def v6_model():
 @bp.route('/tongyi/tiqu', methods=['POST'])
 def tongyi_tiqu():
     scheme_type, data, file_contents = get_request_data(request)
-    print("通义平台文件内容",data)
+    logger.info("通义平台文件内容",data)
     tpl_filename = f'{scheme_type}.html'
     config_filename = f'{scheme_type}.xlsx'
     tpl_path = Path(f'app/static/{tpl_filename}').resolve()
@@ -865,7 +865,7 @@ def test_draw():
         res = huitu_fn_data.get(fn)(*args)
         return res
     except Exception as e:
-        print(e)
+        logger.info(e)
         return str(e)
 
 # 测试计算书
@@ -887,15 +887,15 @@ def test_upload():
         return {"error": "File is required"}, 400
 
     # 打印接收到的参数
-    print("Username:", username)
-    print("Description:", description)
-    print("Filename:", uploaded_file.filename)
+    logger.info("Username:", username)
+    logger.info("Description:", description)
+    logger.info("Filename:", uploaded_file.filename)
 
     # 读取文件内容（如果是文本文件）
     try:
         content = uploaded_file.read().decode('utf-8')  # 读取并解码为字符串
         uploaded_file.seek(0)  # 如果后续还需要使用文件对象，记得重置指针
-        print("文件内容前50字：", content[:50])
+        logger.info("文件内容前50字：", content[:50])
     except Exception as e:
         return {"error": f"无法读取文件内容: {str(e)}"}, 400
 
@@ -926,7 +926,7 @@ def proxy_request1(subpath):
 
     def success(answer, *args):
         question, message_data,client_id,project_id,user_name = args
-        # print('success =', answer)
+        # logger.info('success =', answer)
         data = {
             **message_data,
             'question': question,
@@ -995,7 +995,7 @@ def test_bigmodel():
                                         full_content.append(content)
                                 except json.JSONDecodeError:
                                     pass  # 忽略非 JSON 内容
-        print('full_content = %s' % "".join(full_content))
+        logger.info('full_content = %s' % "".join(full_content))
     return Response(generate(), mimetype="text/event-stream")
 
 @bp.route('/test/text', methods=['POST'])
@@ -1237,7 +1237,7 @@ def start_document_review_task(filename, files, intention_data):
                     "top_p": "0.3",
                     "presence_penalty": "0"
                 }
-                print(section_name + f"请求体总字符数: {len(json.dumps(big_model_payload))}")
+                logger.info(section_name + f"请求体总字符数: {len(json.dumps(big_model_payload))}")
                 response = requests.post(big_model_url, headers=big_model_headers, json=big_model_payload, timeout=300)
                 response.raise_for_status()
                 return section_name, response.json()
@@ -1261,7 +1261,7 @@ def start_document_review_task(filename, files, intention_data):
                 for future in as_completed(futures_model):
                     try:
                         section_name, response_json = future.result()
-                        print(f"{section_name} 模型返回：", response_json)
+                        logger.info(f"{section_name} 模型返回：", response_json)
 
                         raw_text = response_json.get("choices", [])[0].get("message", {}).get("content", "")
                         if "```json" in raw_text:
@@ -1287,7 +1287,7 @@ def start_document_review_task(filename, files, intention_data):
                             'message': f'模型审查中 {done_sections}/{total_sections}'
                         })
                     except Exception as e:
-                        print(f"[ERROR] Section {futures_model[future]} 调用失败: {e}")
+                        logger.info(f"[ERROR] Section {futures_model[future]} 调用失败: {e}")
                         continue
 
             # Step 2: 审查
@@ -1386,15 +1386,15 @@ def start_document_review_task_v7_sync(task_id: str, files: list[bytes], intenti
         t0 = time.time()
         try:
             #  Step‑1 解析 Word  #
-            print(f"[{task_id}] Step‑1: 保存并解析 Word", flush=True)
+            logger.info(f"[{task_id}] Step‑1: 保存并解析 Word")
             file_path = save_file_to_static(files[0])
 
             _ , text_blocks= parse_word_file(file_path, "section")
 
-            print(f"方案编制时间：{_}")
+            logger.info(f"方案编制时间：{_}")
             # Step‑2 并发审查  #
             total = len(text_blocks)
-            print(f"[{task_id}] Step‑2: 并发审查，共 {total} 段", flush=True)
+            logger.info(f"[{task_id}] Step‑2: 并发审查，共 {total} 段")
 
             def call_model_api_v7(section_name: str, section_content: str) -> tuple[str, dict[str, any]]:
                 if env == "dev":
@@ -1442,7 +1442,7 @@ def start_document_review_task_v7_sync(task_id: str, files: list[bytes], intenti
                         "presence_penalty": svc.get("presence_penalty","0"),
                     }
                     try:
-                        # print(f"[{task_id}] {section_name} 请求模型服务: {svc['model']} ({url})，请求体总字符数: {len(json.dumps(body))}")
+                        # logger.info(f"[{task_id}] {section_name} 请求模型服务: {svc['model']} ({url})，请求体总字符数: {len(json.dumps(body))}")
                         # resp = requests.post(url, headers=headers,json=body)
                         resp = request_with_retry(url, headers, body,
                                                   task_id = task_id,
@@ -1461,7 +1461,7 @@ def start_document_review_task_v7_sync(task_id: str, files: list[bytes], intenti
                             "message": str(e),
                         })
                         last_error = e
-                        print(f"[ModelSwitch] 服务 {url} 失败：{e}，切换下一个模型", flush=True)
+                        logger.info(f"[ModelSwitch] 服务 {url} 失败：{e}，切换下一个模型")
                         continue
 
                 # 如果 last_error 仍然存在，说明所有模型服务都失败了
@@ -1497,7 +1497,7 @@ def start_document_review_task_v7_sync(task_id: str, files: list[bytes], intenti
                     section_name = futures_model[fut]
                     try:
                         sec_name, response_json = fut.result()
-                        print(f"{section_name} 模型返回：", response_json)
+                        logger.info(f"{section_name} 模型返回：{response_json}")
                         if env == "dev":
                             raw_text = response_json.get("output", {}).get("text", "")
                             if "```json" in raw_text:
@@ -1530,7 +1530,7 @@ def start_document_review_task_v7_sync(task_id: str, files: list[bytes], intenti
 
                     except Exception as e:
                         # 单段失败 → 标记错误，继续处理其他段
-                        print(f"[{task_id}] {section_name} 失败：{type(e).__name__}: {e}", flush=True)
+                        logger.info(f"[{task_id}] {section_name} 失败：{type(e).__name__}: {e}")
                         error_sections.append(section_name)
                         current_progress = TIQU_MIN_PROCESS + int(
                             done / max(1, total) * (TIQU_MAX_PROCESS - TIQU_MIN_PROCESS)
@@ -1591,7 +1591,7 @@ def start_document_review_task_v7_sync(task_id: str, files: list[bytes], intenti
                             })
 
             # Step‑3 合并 #
-            print(f"[{task_id}] Step‑3: 结果合并", flush=True)
+            logger.info(f"[{task_id}] Step‑3: 结果合并")
             set_task_status(task_id, {"status": "pending", "progress": 90, "message": "审查合并中"})
             # 3. 用相同的 key 把两份结果“合并”到同一个页
             merged_result: dict[str, list[dict]] = {}
@@ -1627,10 +1627,10 @@ def start_document_review_task_v7_sync(task_id: str, files: list[bytes], intenti
                     "hasErrors": bool(error_sections),
                     "errorSummary": error_summary
                 })
-            print(f"[{task_id}] 任务完成,总耗时：{elapsed_min} 分钟", flush=True)
+            logger.info(f"[{task_id}] 任务完成,总耗时：{elapsed_min} 分钟")
 
         except Exception as e:
-            print(f"[{task_id}] 任务失败：{e}", flush=True)
+            logger.info(f"[{task_id}] 任务失败：{e}")
             elapsed_sec = time.time() - t0
             elapsed_min = round(elapsed_sec / 60, 2)
 
@@ -1664,7 +1664,7 @@ def start_document_review_task_v7_sync(task_id: str, files: list[bytes], intenti
         finally:
             if file_path and os.path.exists(file_path):
                 os.remove(file_path)
-                print(f"[{task_id}] 临时文件已清理：{file_path}", flush=True)
+                logger.info(f"[{task_id}] 临时文件已清理：{file_path}")
     # 以守护线程后台运行
     threading.Thread(target=run_task, daemon=True).start()
 

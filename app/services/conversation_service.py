@@ -1,3 +1,5 @@
+import logging
+
 from app.models.message import Message
 from owl_admin.ext import db
 from app.models.conversation import Conversation
@@ -6,7 +8,6 @@ from sqlalchemy import desc
 from datetime import datetime
 
 from owl_common.sqlalchemy.transaction import Transactional
-
 
 class ConversationService:
 
@@ -17,8 +18,6 @@ class ConversationService:
         将 message 写入后，同步维护会话表（Conversation）；
         不在此处提交事务，外层需自己 commit/rollback。
         """
-        print("[ConversationService] upsert_from_message: ", data)
-        print("clientId:", client_id)
         try:
             # 1. 查询会话
             with db.session.no_autoflush:

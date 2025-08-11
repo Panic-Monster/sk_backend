@@ -1,3 +1,5 @@
+import logging
+
 from flask import request, send_file, jsonify, Blueprint
 import uuid
 import json
@@ -8,6 +10,8 @@ from tempfile import NamedTemporaryFile
 import requests
 import os
 from docx2pdf import convert
+
+logger = logging.getLogger("thirdparty_routes")
 
 bp = Blueprint('thirdparty', __name__, url_prefix='/v7')
 
@@ -94,38 +98,38 @@ def check_libreoffice_service(port=2002):
         sock.close()
         return result == 0
     except Exception as e:
-        print(f"检查LibreOffice服务状态失败: {e}")
+        logger.error(f"检查LibreOffice服务状态失败: {e}")
         return False
 
 
 def add_comment_to_paragraph():
     pf = platform.system()
     if "Linux" not in pf:
-        print("当前系统不是Linux，跳过LibreOffice目录添加")
+        logger.info("当前系统不是Linux，跳过LibreOffice目录添加")
         return
 
-    print("正在使用LibreOffice添加目录...")
+    logger.info("正在使用LibreOffice添加目录...")
 
     # 检查LibreOffice是否已安装
     try:
         subprocess.run(['soffice', '--version'], capture_output=True, check=True, timeout=10)
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired, FileNotFoundError):
-        print("LibreOffice未安装或不可用，跳过目录添加")
+        logger.info("LibreOffice未安装或不可用，跳过目录添加")
         return
 
     # 检查LibreOffice服务是否已经启动
     if check_libreoffice_service(2002):
-        print("LibreOffice服务已经在端口2002启动，跳过启动步骤")
+        logger.info("LibreOffice服务已经在端口2002启动，跳过启动步骤")
         return
     elif check_libreoffice_service(2003):
-        print("LibreOffice服务已经在端口2003启动，跳过启动步骤")
+        logger.info("LibreOffice服务已经在端口2003启动，跳过启动步骤")
         return
     else:
-        print("LibreOffice服务未启动，开始启动服务...")
+        logger.info("LibreOffice服务未启动，开始启动服务...")
 
     try:
         # 启动LibreOffice服务（增加超时时间）
-        print("启动LibreOffice服务...")
+        logger.info("启动LibreOffice服务...")
         try:
             # 使用更长的超时时间和更好的参数
             subprocess.run([
@@ -136,19 +140,19 @@ def add_comment_to_paragraph():
             ], capture_output=True, timeout=30)
 
             # 等待服务启动
-            print("等待服务启动...")
+            logger.info("等待服务启动...")
             import time
             time.sleep(10)  # 增加等待时间
 
             # 检查服务是否成功启动
             if check_libreoffice_service(2002):
-                print("LibreOffice服务在端口2002启动成功")
+                logger.info("LibreOffice服务在端口2002启动成功")
             else:
-                print("LibreOffice服务启动失败，端口2002不可用")
+                logger.info("LibreOffice服务启动失败，端口2002不可用")
                 return
 
         except subprocess.TimeoutExpired:
-            print("LibreOffice服务启动超时，尝试使用备用方法")
+            logger.info("LibreOffice服务启动超时，尝试使用备用方法")
             # 尝试使用不同的端口
             try:
                 subprocess.run([
@@ -161,17 +165,17 @@ def add_comment_to_paragraph():
                 time.sleep(10)
 
                 if check_libreoffice_service(2003):
-                    print("LibreOffice服务在端口2003启动成功")
+                    logger.info("LibreOffice服务在端口2003启动成功")
                 else:
-                    print("备用端口也启动失败，跳过LibreOffice目录添加")
+                    logger.info("备用端口也启动失败，跳过LibreOffice目录添加")
                     return
 
             except subprocess.TimeoutExpired:
-                print("备用端口也启动失败，跳过LibreOffice目录添加")
+                logger.info("备用端口也启动失败，跳过LibreOffice目录添加")
                 return
 
     except subprocess.TimeoutExpired:
-        print("LibreOffice操作超时")
+        logger.info("LibreOffice操作超时")
 
 
 def add_comment_libreoffice(doc_path, result, output_path=None):
@@ -183,10 +187,10 @@ def add_comment_libreoffice(doc_path, result, output_path=None):
     available_port = None
     if check_libreoffice_service(2002):
         available_port = 2002
-        print("连接到LibreOffice服务端口2002")
+        logger.info("连接到LibreOffice服务端口2002")
     elif check_libreoffice_service(2003):
         available_port = 2003
-        print("连接到LibreOffice服务端口2003")
+        logger.info("连接到LibreOffice服务端口2003")
     else:
         raise RuntimeError("LibreOffice服务未启动，请先启动服务")
 
@@ -250,7 +254,7 @@ def add_comment_libreoffice(doc_path, result, output_path=None):
             return False
 
         except Exception as e:
-            print(f"检查目录区域时出错: {e}")
+            logger.error(f"检查目录区域时出错: {e}")
             return False
 
     def safe_add_annotation(doc, text_range, annotation_text):
@@ -258,20 +262,20 @@ def add_comment_libreoffice(doc_path, result, output_path=None):
         try:
             # 验证文本范围是否有效
             if not text_range:
-                print("文本范围无效，跳过批注添加")
+                logger.info("文本范围无效，跳过批注添加")
                 return False
 
             # 获取文本对象
             text_obj = text_range.getText()
             if not text_obj:
-                print("无法获取文本对象，跳过批注添加")
+                logger.info("无法获取文本对象，跳过批注添加")
                 return False
 
             # 创建批注
             try:
                 annotation = doc.createInstance("com.sun.star.text.TextField.Annotation")
                 if not annotation:
-                    print("无法创建批注对象")
+                    logger.info("无法创建批注对象")
                     return False
 
                 # 设置批注内容
@@ -283,7 +287,7 @@ def add_comment_libreoffice(doc_path, result, output_path=None):
                     text_obj.insertTextContent(text_range, annotation, False)
                     return True
                 except Exception as method1_error:
-                    print(f"方法1失败: {method1_error}")
+                    logger.error(f"方法1失败: {method1_error}")
 
                 # 方法2：使用文本光标插入批注
                 try:
@@ -291,7 +295,7 @@ def add_comment_libreoffice(doc_path, result, output_path=None):
                     text_obj.insertTextContent(text_cursor, annotation, False)
                     return True
                 except Exception as method2_error:
-                    print(f"方法2失败: {method2_error}")
+                    logger.error(f"方法2失败: {method2_error}")
 
                 # 方法3：在文本范围开始位置插入批注
                 try:
@@ -300,7 +304,7 @@ def add_comment_libreoffice(doc_path, result, output_path=None):
                     text_obj.insertTextContent(new_cursor, annotation, False)
                     return True
                 except Exception as method3_error:
-                    print(f"方法3失败: {method3_error}")
+                    logger.error(f"方法3失败: {method3_error}")
 
                 # 方法4：在文本范围结束位置插入批注
                 try:
@@ -309,17 +313,17 @@ def add_comment_libreoffice(doc_path, result, output_path=None):
                     text_obj.insertTextContent(new_cursor, annotation, False)
                     return True
                 except Exception as method4_error:
-                    print(f"方法4失败: {method4_error}")
+                    logger.error(f"方法4失败: {method4_error}")
 
-                print("所有批注插入方法都失败了")
+                logger.info("所有批注插入方法都失败了")
                 return False
 
             except Exception as annotation_error:
-                print(f"创建批注对象时出错: {annotation_error}")
+                logger.error(f"创建批注对象时出错: {annotation_error}")
                 return False
 
         except Exception as e:
-            print(f"添加批注时发生错误: {e}")
+            logger.error(f"添加批注时发生错误: {e}")
             return False
 
     # 处理每个需要添加批注的项目
@@ -338,24 +342,24 @@ def add_comment_libreoffice(doc_path, result, output_path=None):
                 while found and annotation_count < max_annotations:
                     try:
                         if is_in_toc_region(found):
-                            print(f"跳过目录区域内的文本: '{item['content']}'")
+                            logger.info(f"跳过目录区域内的文本: '{item['content']}'")
                         else:
                             # 直接使用找到的文本范围添加批注
                             if safe_add_annotation(doc, found, item['suggestDeal']):
-                                print(f"批注已添加到: '{item['content']}'")
+                                logger.info(f"批注已添加到: '{item['content']}'")
                                 annotation_count += 1
                             else:
-                                print(f"批注添加失败: '{item['content']}'")
+                                logger.info(f"批注添加失败: '{item['content']}'")
 
                         # 继续查找下一个匹配项
                         try:
                             found = doc.findNext(found.End, search)
                         except Exception as next_error:
-                            print(f"查找下一个匹配项时出错: {next_error}")
+                            logger.error(f"查找下一个匹配项时出错: {next_error}")
                             break
 
                     except Exception as process_error:
-                        print(f"处理文本时出错: {process_error}")
+                        logger.error(f"处理文本时出错: {process_error}")
                         # 尝试继续查找下一个匹配项
                         try:
                             found = doc.findNext(found.End, search)
@@ -363,7 +367,7 @@ def add_comment_libreoffice(doc_path, result, output_path=None):
                             break
 
             except Exception as search_error:
-                print(f"搜索文本时出错: '{item['content']}' - {search_error}")
+                logger.error(f"搜索文本时出错: '{item['content']}' - {search_error}")
                 continue
 
     # 保存文档
@@ -376,24 +380,24 @@ def add_comment_libreoffice(doc_path, result, output_path=None):
             prop.Value = "MS Word 2007 XML"
             properties.append(prop)
             doc.storeToURL(output_url, tuple(properties))
-            print(f"文档已保存至: {output_path}")
+            logger.info(f"文档已保存至: {output_path}")
         except Exception as save_error:
-            print(f"保存文档时出错: {save_error}")
+            logger.error(f"保存文档时出错: {save_error}")
             # 尝试使用默认格式保存
             try:
                 doc.storeToURL(output_url, tuple([]))
-                print(f"使用默认格式保存文档成功: {output_path}")
+                logger.info(f"使用默认格式保存文档成功: {output_path}")
             except Exception as default_save_error:
-                print(f"默认格式保存也失败: {default_save_error}")
+                logger.error(f"默认格式保存也失败: {default_save_error}")
                 raise
     else:
-        print("未指定输出路径，修改未保存。")
+        logger.info("未指定输出路径，修改未保存。")
 
     # 关闭文档
     try:
         doc.close(True)
     except Exception as close_error:
-        print(f"关闭文档时出错: {close_error}")
+        logger.error(f"关闭文档时出错: {close_error}")
         # 强制关闭
         try:
             doc.dispose()
@@ -415,7 +419,7 @@ def word_to_pdf(input_path, output_path):
                 # 方法1: 尝试使用 docx2pdf
                 convert(input_path, output_path)
             except Exception as e:
-                print(f"docx2pdf 转换失败，尝试备用方法: {e}")
+                logger.error(f"docx2pdf 转换失败，尝试备用方法: {e}")
                 # 方法2: 使用 win32com 直接操作 Word
                 try:
                     import win32com.client
@@ -437,7 +441,7 @@ def word_to_pdf(input_path, output_path):
                         doc.Close()
 
                     except Exception as inner_e:
-                        print(f"Word COM 转换失败: {inner_e}")
+                        logger.error(f"Word COM 转换失败: {inner_e}")
                         raise
                     finally:
                         # 确保 Word 应用程序被正确关闭
@@ -454,7 +458,7 @@ def word_to_pdf(input_path, output_path):
                         time.sleep(1)
 
                 except ImportError:
-                    print("win32com 不可用，尝试使用 LibreOffice")
+                    logger.info("win32com 不可用，尝试使用 LibreOffice")
                     # 方法3: 尝试使用 LibreOffice (如果安装了)
                     try:
                         cmd = [
@@ -487,7 +491,7 @@ def word_to_pdf(input_path, output_path):
                 raise RuntimeError(f"LibreOffice 转换失败: {str(e)}")
 
     except Exception as e:
-        print(f"Word转PDF失败: {e}")
+        logger.error(f"Word转PDF失败: {e}")
         raise
 
 

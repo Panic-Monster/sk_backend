@@ -1,5 +1,5 @@
 import logging
-from flask import Blueprint, request
+from flask import request, Blueprint
 from app.models.conversation_out import ConversationOut
 from app.services.conversation_service import ConversationService
 from owl_common.base.model import AjaxResponse, PaginationResponse
@@ -37,7 +37,7 @@ def list_conv():
     try:
         current_user_id = security_util.get_username()
     except UtilException as ex:
-        print(f"[Conversation] 未登录用户，允许匿名访问{ex}")
+        logger.info(f"[Conversation] 未登录用户，允许匿名访问{ex}")
 
     # 获取分页数据，进行转化
     pagination = ConversationService.list(project_id,client_id,agent_id,agent_version, current_user_id, page, per_page)
@@ -95,7 +95,7 @@ def delete_conv(session_id):
         user_id = security_util.get_username()
     except UtilException as ex:
         user_id = None
-        print(f"[删除会话记录] 未登录用户，允许匿名访问{ex}")
+        logger.info(f"[删除会话记录] 未登录用户，允许匿名访问{ex}")
     # 3. 调用 Service 删除
     ConversationService.delete(session_id, client_id, user_id)
     # 4. 返回成功

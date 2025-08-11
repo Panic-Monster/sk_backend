@@ -1,3 +1,4 @@
+import logging
 import uuid
 from urllib.parse import urlencode, quote
 
@@ -8,6 +9,9 @@ from owl_common.descriptor.serializer import JsonSerializer
 from owl_common.utils import security_util as SecurityUtil
 from owl_common.base.model import AjaxResponse
 from owl_framework.service import LoginService, TokenService
+
+
+logger = logging.getLogger(__name__)
 
 bp = Blueprint('auth', __name__, url_prefix='')
 
@@ -25,6 +29,7 @@ bp = Blueprint('auth', __name__, url_prefix='')
 # # 注销回调地址
 # LOGOUT_CALLBACK_URL = f"http://25.215.129.49:90/sso/login"
 
+
 @bp.route("/sso/login")
 def auth_redirect():
     """
@@ -40,7 +45,7 @@ def auth_redirect():
         "state":         uuid.uuid4().hex,
     }
     url = current_app.config.get('SSO_AUTHORIZE_URL') + "?" + urlencode(params)
-    print("Redirecting to SSO: %s", url)
+    logger.info("Redirecting to SSO: %s", url)
     return redirect(url, code=302)
 
 # OAuth2精简模式
@@ -54,7 +59,7 @@ def auth_landing():
     access_token = data.get("access_token")
     expires = data.get("expires")
     token_type = data.get("token_type")
-    print(f"access_token: {access_token}, expires: {expires}, token_type: {token_type}")
+    logger.info(f"access_token: {access_token}, expires: {expires}, token_type: {token_type}")
     if not access_token:
         return AjaxResponse.from_error({"error": "missing access_token"})
     # 获取用户信息
@@ -65,15 +70,15 @@ def auth_landing():
         req = requests.get(url, timeout=30)
         req.raise_for_status()
         user_info = req.json()
-        print(f'原始用户信息：{req.text},用户信息：{user_info}')
+        logger.info(f'原始用户信息：{req.text},用户信息：{user_info}')
     except Exception as ex:
-        print(f"获取用户信息失败，请求URL:{url} {ex}")
+        logger.error(f"获取用户信息失败，请求URL:{url} {ex}")
         return AjaxResponse.from_error(msg = "单点请求异常，用户信息获取失败")
     # 2) 生成token
     try:
         token = generate_token(user_info)
     except Exception as e:
-        print("注册/登录失败：%s", e)
+        logger.error(f"注册/登录失败：{e}")
         return AjaxResponse.from_error(msg="注册/登录失败")
     return AjaxResponse.from_success(data= token)
 
@@ -84,16 +89,16 @@ def sso_logout():
 
     user_id = SecurityUtil.get_username()
     other_id = SecurityUtil.get_other_id()
-    print(f"当前登录用户{user_id}，用户ID：{other_id}")
+    logger.info(f"当前登录用户{user_id}，用户ID：{other_id}")
     # 1 先清除本地登录态
     from owl_framework.service import LoginService
     if not LoginService.logout():
         return jsonify({"success": False, "msg": "登出异常"}), 500
     # 2 重定向到 SSO logout
     logout_url = _build_sso_logout_url(other_id)
-    print(f"SSO logout URL:{logout_url}")
+    logger.info(f"SSO logout URL:{logout_url}")
     # req = requests.get(logout_url)
-    # print(f"SSO logout 响应：{req.text}")
+    # logger.info(f"SSO logout 响应：{req.text}")
     return AjaxResponse.from_success(msg='登出成功',data=logout_url)
 
 def _build_sso_logout_url(other_id):
@@ -105,7 +110,7 @@ def _build_sso_logout_url(other_id):
     """
     # 如果 user_id 可能为 None 或空字符串，根据需求决定要不要报错或使用默认值
     if not other_id:
-        print("sso_logout: 未获取到 other_id，可能未登录")
+        logger.info("sso_logout: 未获取到 other_id，可能未登录")
     logout_url = current_app.config.get('LOGOUT_URL')
     logout_callback_url = current_app.config.get('LOGOUT_CALLBACK_URL')
     return (
@@ -135,7 +140,7 @@ def auth_landing_test():
     try:
         token = generate_token(user_info)
     except Exception as e:
-        print("注册/登录失败：%s", e)
+        logger.error(f"注册/登录失败：{e}")
         return AjaxResponse.from_error(msg="单点登录失败",data=e)
     return AjaxResponse.from_success(msg="单点登录成功",data= token)
 
@@ -156,7 +161,7 @@ def generate_token(user_info: dict) -> str:
         from owl_system.service import SysUserService
         sys_user = SysUserService.select_user_by_user_name(username)
     except Exception as ex:
-        print(f"获取用户信息失败：{ex}")
+        logger.info(f"获取用户信息失败：{ex}")
         raise Exception("获取用户信息失败，请检查用户信息是否正确")
     if not sys_user:
       raise Exception("用户不存在，请先注册")

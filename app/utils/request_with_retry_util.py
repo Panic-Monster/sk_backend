@@ -1,4 +1,5 @@
 import json
+import logging
 import time
 import uuid
 
@@ -6,6 +7,7 @@ import requests
 from requests.exceptions import Timeout, ConnectionError as ReqConnErr, HTTPError
 from requests.adapters import HTTPAdapter
 
+logger = logging.getLogger(__name__)
 
 # 自定义异常
 class ModelRequestError(Exception):
@@ -80,7 +82,7 @@ def request_with_retry(
         start_ts = time.time()
         resp = None
         try:
-            print(f"任务ID={task_id}|请求模型名称={model}|url={url}|请求次数={attempt}|总字符数={len(json.dumps(body))}")
+            logger.info(f"任务ID={task_id}|请求模型名称={model}|url={url}|请求次数={attempt}|总字符数={len(json.dumps(body))}")
             resp = session.post(url, headers=headers, json=body, timeout=timeout)
             status = resp.status_code
 
@@ -91,12 +93,12 @@ def request_with_retry(
                 if success_predicate and not success_predicate(data):
                     _raise("上游返回业务失败（HTTP 200）", resp, attempt, code="BUSINESS_ERROR", retriable=False)
                 elapsed = time.time() - start_ts
-                print(f"任务ID={task_id}|请求成功|url={url}|请求次数={attempt}|status={status}|cost={elapsed}s")
+                logger.info(f"任务ID={task_id}|请求成功|url={url}|请求次数={attempt}|status={status}|cost={elapsed}s")
                 return data
 
             # 鉴权失败：不重试
             if status in (401, 403):
-                print(f"任务ID={task_id}|鉴权失败|http={status}")
+                logger.info(f"任务ID={task_id}|鉴权失败|http={status}")
                 _raise("上游鉴权失败（请检查 API Key/权限）", resp, attempt, code="UNAUTHORIZED", retriable=False)
 
             # 限流： Retry-After，否则指数退避
@@ -104,7 +106,7 @@ def request_with_retry(
                 elapsed = time.time() - start_ts
                 retry_after = resp.headers.get("Retry-After")
                 sleep_sec = int(retry_after) if retry_after and retry_after.isdigit() else backoff ** (attempt - 1)
-                print(f"任务ID={task_id}|限流|http=429|准备重试|backoff={sleep_sec}s|cost={elapsed}s")
+                logger.info(f"任务ID={task_id}|限流|http=429|准备重试|backoff={sleep_sec}s|cost={elapsed}s")
                 if attempt == max_retry:
                     _raise("上游限流，重试耗尽", resp, attempt, code="RATE_LIMIT", retriable=True)
                 time.sleep(sleep_sec)
@@ -114,7 +116,7 @@ def request_with_retry(
             if 500 <= status < 600:
                 elapsed = time.time() - start_ts
                 sleep_sec = backoff ** (attempt - 1)
-                print(f"任务ID={task_id}|上游5xx|http={status}|准备重试|backoff={sleep_sec}s|cost={elapsed}s")
+                logger.info(f"任务ID={task_id}|上游5xx|http={status}|准备重试|backoff={sleep_sec}s|cost={elapsed}s")
                 if attempt == max_retry:
                     _raise(f"上游服务异常（{status}），重试耗尽", resp, attempt, code="UPSTREAM_5XX", retriable=True)
                 time.sleep(sleep_sec)
@@ -126,19 +128,22 @@ def request_with_retry(
         except ModelRequestError:
             raise
         except (Timeout, ReqConnErr) as e:
+            logger.error(f"任务ID={task_id}|网络连接错误：{e}")
             # 网络/超时：可重试
             elapsed = time.time() - start_ts
             sleep_sec = backoff ** (attempt - 1)
-            print(f"任务ID={task_id}|网络超时/连接错误|准备重试|backoff={sleep_sec}s|cost={elapsed}s|error={e}")
+            logger.info(f"任务ID={task_id}|网络超时/连接错误|准备重试|backoff={sleep_sec}s|cost={elapsed}s|error={e}")
             if attempt == max_retry:
                 _raise("网络超时/连接失败，重试耗尽", resp, attempt, code="NETWORK_ERROR", retriable=True)
             time.sleep(sleep_sec)
 
         except HTTPError as e:
+            logger.error(f"任务ID={task_id}|HTTP错误：{e}")
             status = getattr(resp, "status_code", None)
             _raise(f"HTTPError：{e}", resp, attempt, code="HTTP_ERROR", retriable=(status and status >= 500))
         except Exception as e:
             # 未知异常
+            logger.error(f"任务ID={task_id}|未知异常：{e}")
             _raise(f"未知异常：{e}", resp, attempt, code="UNKNOWN", retriable=False)
 
 
