@@ -13,10 +13,13 @@ from openpyxl import load_workbook
 import requests
 import json
 
+from typing import Any
+
 from app.utils import workflow_clip_contents
 from urllib.parse import unquote, urlparse
 
 from app.utils.docx2htmlUtil import docx2html
+from app.utils.path_util import get_static_dir
 
 # FILE_HOST_PORT = '25.215.212.73:9000'
 # FILE_HOST_PORT = 'localhost:5000'
@@ -205,7 +208,7 @@ def read_fmted_file(fmted_file):
 def read_fmted_files(fmted_files):
     results = []
     t = time.time()
-    with Pool(processes=20) as pool:
+    with Pool(processes=1) as pool:
         results = pool.map(read_fmted_file, fmted_files)
     print(f'[read_fmted_files] 耗时 {time.time() - t} 秒')
     return results
@@ -384,6 +387,7 @@ def get_request_data(request, clip_content=True):
         except Exception as e:
             print("检测是否是参数文件时出错：", e)
             return False
+
     # 分离参数文件和其他文件
     param_file = None
     other_files = []
@@ -413,82 +417,658 @@ def get_request_data(request, clip_content=True):
     return scheme_type, data, file_contents
 
 
-def get_request_data_v7(request):
-    req_json = request.get_json()
-    # 获取文本字段
-    intention_data = req_json.get('intention_data')  # 假设有一个名为 textField 的文本字段
-    if not isinstance(intention_data, str):
-        raise Exception('intention_data 必须是字符串')
+# def get_request_data_v7(request):
+#     req_json = request.get_json()
+#     # 获取文本字段
+#     intention_data = req_json.get('intention_data')  # 假设有一个名为 textField 的文本字段
+#     if not isinstance(intention_data, str):
+#         raise Exception('intention_data 必须是字符串')
+#
+#     if 'files' not in req_json:
+#         raise Exception('No files part in the request')
+#     files = req_json.get('files')
+#     print('[get_request_data] files = %s' % json.dumps(files, ensure_ascii=False, indent=4))
+#
+#     intention_data = extract_intention_data(intention_data)
+#     scheme_type = intention_data.get('方案类型')
+#     # sleep(1200) 测试dify网关超时
+#     if not scheme_type:
+#         raise Exception('方案类型不能为空')
+#
+#     # 4) 用 files 构造 metadata（替代原来从 req_json["metadata"] 获取）
+#     metadata = _build_files_info_from_files(files)
+#
+#     return files, intention_data, scheme_type,metadata
+#
+# def _build_files_info_from_files(files) -> dict:
+#     """
+#     将 request.json 里的 files 转为：
+#     {
+#         "filesInfo": [
+#             {"fileUrl": ..., "originalName": ..., "storedName": ...},
+#             ...
+#         ]
+#     }
+#     其中 storedName = desc（若 desc 无后缀，则从 url/name 猜出扩展名补上）
+#     """
+#     # 兼容：files 可能是单个 dict，也可能是 list[dict]
+#     if isinstance(files, dict):
+#         items = [files]
+#     elif isinstance(files, list):
+#         items = files
+#     else:
+#         raise Exception("files 字段格式必须为对象或数组")
+#
+#     files_info = []
+#     for it in items:
+#         if isinstance(it,str):
+#             break
+#         url = it.get("url") or ""
+#         name = it.get("name") or ""
+#         desc = it.get("desc") or ""  # 也就是 storedName 的主体
+#         # 拿扩展名
+#         ext = _guess_ext_from_url_or_name(url, name)
+#         # desc 可能已经带后缀；如果没有就补上
+#         stored = desc
+#         if ext and not stored.lower().endswith(ext.lower()):
+#             stored = f"{stored}{ext}"
+#
+#         files_info.append({
+#             "fileUrl": url,           # 原样放入即可
+#             "originalName": name,     # 显示名
+#             "storedName": stored,     # desc + 扩展名
+#         })
+#
+#     return {"filesInfo": files_info}
+#
+# def _guess_ext_from_url_or_name(url: str | None, name: str | None) -> str:
+#     """
+#     从 url 或 原始文件名中猜测扩展名，返回形如 '.docx' 或 ''（找不到）
+#     """
+#     # 先从 URL 的路径部分拿扩展名（忽略查询串）
+#     if url:
+#         try:
+#             path = urlparse(url).path or ""
+#             # 处理可能的双斜杠协议相对 URL：//domain/path/file.docx
+#             if not path:
+#                 # 协议相对时，urlparse 也能拿到 path，这里只是兜底
+#                 path = url.split('?', 1)[0]
+#             else:
+#                 path = path.split('?', 1)[0]
+#             ext = os.path.splitext(Path(path).name)[1]
+#             if ext:
+#                 return ext
+#         except Exception:
+#             pass
+#
+#     # 再从原始文件名猜
+#     if name:
+#         ext = os.path.splitext(name)[1]
+#         if ext:
+#             return ext
+#
+#     return ""  # 都没有就返回空
 
-    if 'files' not in req_json:
-        raise Exception('No files part in the request')
-    files = req_json.get('files')
-    print('[get_request_data] files = %s' % json.dumps(files, ensure_ascii=False, indent=4))
-    
-    intention_data = extract_intention_data(intention_data)
+
+# ========== 工具方法 ==========
+
+def _basename_no_ext(filename: str | None) -> str:
+    """去后缀的纯文件名（安全处理 None / 空串）"""
+    if not filename:
+        return ""
+    base = os.path.basename(filename)
+    return os.path.splitext(base)[0].strip()
+
+def _guess_ext_from_url_or_name(url: str, name: str) -> str:
+    """
+    从 url 或 name 猜扩展名（包含点，如 .docx）。若都无扩展名，返回空串。
+    优先从 url 取，其次从 name 取。
+    """
+    def pick(path: str) -> str:
+        if not path:
+            return ""
+        _, ext = os.path.splitext(path)
+        return ext or ""
+
+    ext = pick(url)
+    if not ext:
+        ext = pick(name)
+    return ext
+
+def _normalize_files(files: Any) -> list[dict[str, Any]]:
+    """
+    兼容 files 为 dict 或 list[dict]；并确保元素为 dict。
+    """
+    if isinstance(files, dict):
+        return [files]
+    if isinstance(files, list):
+        return [x for x in files if isinstance(x, dict)]
+    raise Exception("files 字段格式必须为对象或数组")
+
+def _rewrite_file_names_with_metadata(files: list[dict[str, Any]],
+                                      meta_files_info: list[dict[str, Any]]) -> None:
+    """
+    用 metadata.filesInfo[*] 的 storedName 去掉后缀 与 files[*].desc 对比：
+    - 若匹配：将该 file 的 name 替换为对应的 originalName
+    - 若不匹配：保持原样
+    对比规则：先精确匹配；若不命中，再尝试不区分大小写匹配。
+    """
+    # 1) 构建映射：key = storedName 去后缀；val = originalName
+    stored_base_to_original: dict[str, str] = {}
+    stored_base_to_original_lower: dict[str, str] = {}
+
+    for item in meta_files_info or []:
+        stored_name = (item.get("storedName") or "").strip()
+        original_name = (item.get("originalName") or "").strip()
+        if not stored_name or not original_name:
+            continue
+        key = _basename_no_ext(stored_name)
+        if key:
+            stored_base_to_original[key] = original_name
+            stored_base_to_original_lower[key.lower()] = original_name
+
+    if not stored_base_to_original:
+        return
+
+    # 2) 遍历 files，尝试匹配 desc
+    for f in files:
+        desc = (f.get("desc") or "").strip()
+        if not desc:
+            continue
+
+        # 精确匹配
+        new_name = stored_base_to_original.get(desc)
+        if not new_name:
+            # 不区分大小写匹配（兜底）
+            new_name = stored_base_to_original_lower.get(desc.lower())
+
+        if new_name:
+            f["name"] = new_name  # 命中则替换
+
+def _build_files_info_from_files(files: list[dict[str, Any]]) -> dict[str, Any]:
+    """
+    将 files 转为:
+    {
+        "filesInfo": [
+            {"fileUrl": ..., "originalName": ..., "storedName": ...},
+            ...
+        ]
+    }
+    其中 storedName = desc（若 desc 无后缀，则从 url/name 猜扩展名补上）
+    """
+    files_info: list[dict[str, Any]] = []
+    for it in files:
+        url = it.get("url") or ""
+        name = it.get("name") or ""   #  originalName
+        desc = it.get("desc") or ""
+
+        # 拿扩展名
+        ext = _guess_ext_from_url_or_name(url, name)
+
+        # desc 后缀；若没有则补上
+        stored = desc
+        if ext and not stored.lower().endswith(ext.lower()):
+            stored = f"{stored}{ext}"
+
+        files_info.append({
+            "fileUrl": url,
+            "originalName": name,   # 使用修正后的 name 作为 originalName
+            "storedName": stored,
+        })
+
+    return {"filesInfo": files_info}
+
+# ========== 主入口 ==========
+def get_request_data_v7(request):
+    """
+    返回：files, intention_data, scheme_type, metadata
+    - files: 已根据 metadata.filesInfo 修正 name 的文件列表
+    - intention_data: 意图数据（字典）
+    - scheme_type: intention_data['方案类型']
+    - metadata: 由修正后的 files 重新构造出的 {"filesInfo": [...]} 结构
+    """
+    req_json = request.get_json(force=True, silent=False)
+
+    # 1) intention_data 校验/解析
+    intention_raw = req_json.get('intention_data')
+    if not isinstance(intention_raw, (str, dict)):
+        raise Exception('intention_data 必须是字符串或对象')
+
+    intention_data = extract_intention_data(intention_raw)
     scheme_type = intention_data.get('方案类型')
-    # sleep(1200) 测试dify网关超时
     if not scheme_type:
         raise Exception('方案类型不能为空')
-    
-    return files, intention_data, scheme_type
+
+    # 2) files 读取与归一化
+    if 'files' not in req_json:
+        raise Exception('No files part in the request')
+    files_input = req_json.get('files')
+    print('[get_request_data] files = %s' % json.dumps(files_input, ensure_ascii=False, indent=4))
+    files = _normalize_files(files_input)
+
+    # 3) 读入 metadata.filesInfo，用于用 storedName(去后缀) 匹配 desc 并改写 files[*].name
+    meta_files_info: list[dict[str, Any]] = []
+    metadata_in = req_json.get('metadata') or {}
+    if isinstance(metadata_in, dict):
+        mfi = metadata_in.get('filesInfo')
+        if isinstance(mfi, list):
+            meta_files_info = mfi
+
+    # 3.1) 名称修正
+    _rewrite_file_names_with_metadata(files, meta_files_info)
+
+    # 4) 调试输出
+    try:
+        print('[get_request_data_v7] files(after rewrite) = %s' %
+              json.dumps(files, ensure_ascii=False, indent=4))
+    except Exception:
+        pass
+
+    # 5) 用“修正后的 files”构造 metadata
+    metadata = _build_files_info_from_files(files)
+
+    return files, intention_data, scheme_type, metadata
+
 
 def read_files_v7(files, progress_callback=None, opts={}):
-    fmted_files = []
-    index = 0
-    # 并行处理远程文件
+    data = {}
+    file_infos = {}
+    try:
+        fmted_files = []
+        index = 0
+        # 并行处理远程文件
+        if files:
+            t = time.time()
+            with ThreadPoolExecutor(max_workers=20) as executor:
+                future_to_url = {executor.submit(get_file_bytes, url): url for url in files}
+                for future in as_completed(future_to_url):
+                    url = future_to_url[future]
+                    try:
+                        filename, file_bytes = future.result()
+                        if file_bytes:
+                            # file_bytes.seek(0)
+                            fmted_files.append((filename, file_bytes, opts))
+                    except Exception as e:
+                        print(f"获取 {url} 失败: {str(e)}")
+                        # 可以选择添加一个空的BytesIO或者跳过
+                        # fmted_files.append(BytesIO())  # 或者直接跳过
+                    if progress_callback:
+                        index += 1
+                        progress_callback(math.floor(index/len(files) * 100))
+            print(f'[read_files_v7] 耗时 {time.time() - t} 秒')
+
+        def is_param_file(file):
+            try:
+                wb = load_workbook(filename=file[1], read_only=True)
+                sheet = wb.active
+                first_cell = sheet.cell(row=1, column=1).value
+                if first_cell is None:
+                    print("参数文件识别","false")
+                    return False
+                print("参数文件识别",str(first_cell).strip().replace(" ", "") in ['参数名称'])
+                return str(first_cell).strip().replace(" ", "") in ['参数名称']
+            except Exception as e:
+                print("检测是否是参数文件时出错：", e)
+                return False
+        # 分离参数文件和其他文件
+        param_file = None
+        other_files = []
+
+        for file in fmted_files:
+            filename = file[0]
+            ext = filename.rsplit('.', 1)[-1].lower()
+            if ext == 'xlsx':
+                if is_param_file(file):
+                    param_file = file
+                    continue
+            other_files.append(file)
+
+        file_infos = read_fmted_files(other_files)
+        # file_contents = [a.get('content') for a in file_infos]
+        data = read_fmted_params_file(param_file)
+        if progress_callback:
+            progress_callback(100)
+    except Exception as e:
+        print(f"[read_files_v7] 处理文件时出错： {e}")
+
+    return data, file_infos
+
+
+# ==== v8 惰性全局池 + 预热 + 仅主进程创建 ====
+V8_WORKER_PIDS = set()
+# 放在 v8 区域任意顶层位置（与 _v8_read_fmted_file_from_path 同级）
+def _v8_whoami_pid() -> int:
+    import os
+    return os.getpid()
+
+def v8_refresh_worker_pids() -> None:
+    """在父进程里调用：向解析池派发小任务，收集各 worker 的 PID 并缓存到 V8_WORKER_PIDS。"""
+    if _V8_STATE.parse_pool is None:
+        return
+    try:
+        futs = [_V8_STATE.parse_pool.submit(_v8_whoami_pid) for _ in range(V8_PARSE_PROCS)]
+        pids = {f.result(timeout=5) for f in futs}
+        if pids:
+            V8_WORKER_PIDS.clear()
+            V8_WORKER_PIDS.update(sorted(pids))
+    except Exception:
+        # 调试工具，失败忽略
+        pass
+
+
+import time
+import tempfile
+import threading
+import multiprocessing as mp
+from multiprocessing import current_process
+from io import BytesIO
+from typing import Any, Dict, Iterable, List, Optional, Tuple
+
+from concurrent.futures import (
+    ThreadPoolExecutor,
+    ProcessPoolExecutor,
+    Future,
+    as_completed,
+)
+
+# ---------- 参数 ----------
+# 下载线程数（下载文件的线程池大小）
+V8_DOWNLOAD_THREADS: int = int(os.getenv("READ_FILES_DOWNLOAD_THREADS", "8"))
+# 解析进程数（解析文件的进程池大小）注意：如果是多核 CPU，建议设置为 CPU 核心数的
+V8_PARSE_PROCS_ENV: int = int(os.getenv("READ_FILES_PARSE_PROCS", str(min(os.cpu_count() or 2, 4))))
+# 解析进程数（解析文件的进程池大小），至少为 1
+V8_PARSE_PROCS: int = max(1, V8_PARSE_PROCS_ENV)
+# 解析队列倍率（背压倍率），用于控制解析任务的并发度 例如：设置为 2 时，表示每个解析进程最多处理
+V8_QUEUE_MULT: int = int(os.getenv("READ_FILES_PARSE_QUEUE_MULT", "2"))  # 背压倍率
+# 每次请求读取的文件数上限（0 表示不限） # 0 不限；>0 单请求提交上限
+V8_PER_REQUEST_MAX: int = int(os.getenv("READ_FILES_PER_REQUEST_MAX", "0"))
+# 是否开启日志输出
+V8_LOG: bool = os.getenv("READ_FILES_V8_LOG", "1") == "1"
+
+# ---------- 状态池 ----------
+class _V8State:
+    dl_pool: Optional[ThreadPoolExecutor] = None
+    mp_ctx: Optional[mp.context.BaseContext] = None
+    parse_pool: Optional[ProcessPoolExecutor] = None
+    parse_gate: Optional[threading.Semaphore] = None
+
+_V8_STATE = _V8State()
+
+
+def _v8_pool_init() -> None:
+    """子进程预热：导入重库，降低首任务抖动。"""
+    try:
+        import docx  # noqa: F401
+    except Exception:
+        pass
+    try:
+        from openpyxl import load_workbook  # noqa: F401
+    except Exception:
+        pass
+    try:
+        import lxml.etree as ET  # noqa: F401
+    except Exception:
+        pass
+    if V8_LOG:
+        # ★ 记录本解析子进程 PID
+        V8_WORKER_PIDS.add(os.getpid())
+        print(f"[v8] worker ready, pid={os.getpid()}")
+
+
+def _v8_ensure_pools() -> Tuple[
+    Optional[ThreadPoolExecutor],
+    Optional[mp.context.BaseContext],
+    Optional[ProcessPoolExecutor],
+    Optional[threading.Semaphore],
+]:
+    """
+    只在主进程里创建/复用 v8 的全局池；
+    子进程里不创建，返回 (None, None, None, None) 表示走同步兜底。
+    """
+    if current_process().name != "MainProcess":
+        return None, None, None, None
+
+    if _V8_STATE.dl_pool is None:
+        _V8_STATE.dl_pool = ThreadPoolExecutor(max_workers=max(1, V8_DOWNLOAD_THREADS))
+
+    if _V8_STATE.mp_ctx is None:
+        # 强制使用 spawn（Linux/Windows 通用，避免 fork 遗留的锁问题）
+        _V8_STATE.mp_ctx = mp.get_context("spawn")
+
+    if _V8_STATE.parse_pool is None:
+        _V8_STATE.parse_pool = ProcessPoolExecutor(
+            max_workers=V8_PARSE_PROCS,
+            mp_context=_V8_STATE.mp_ctx,
+            initializer=_v8_pool_init,
+        )
+
+    if _V8_STATE.parse_gate is None:
+        _V8_STATE.parse_gate = threading.Semaphore(
+            max(1, V8_PARSE_PROCS * max(1, V8_QUEUE_MULT))
+        )
+
+    return _V8_STATE.dl_pool, _V8_STATE.mp_ctx, _V8_STATE.parse_pool, _V8_STATE.parse_gate
+
+
+def _v8_spill_to_tmp(filename: str, file_bytes: BytesIO) -> str:
+    t0 = time.perf_counter()
+    suffix = os.path.splitext(filename)[1] if "." in filename else ""
+    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as f:
+        buf = file_bytes.getbuffer() if hasattr(file_bytes, "getbuffer") else file_bytes
+        f.write(buf)
+        path = f.name
+    if V8_LOG:
+        try:
+            size = len(buf)  # memoryview/bytes 均支持 len
+        except Exception:
+            size = -1
+        print(
+            f"[v8] spill {filename} -> {path} in {(time.perf_counter() - t0) * 1000:.1f} ms, size={size} bytes"
+        )
+    return path
+
+
+def _v8_read_fmted_file_from_path(args: Tuple[str, str, Dict[str, Any]]) -> Any:
+    filename, path, opts = args
+    if V8_LOG:
+        print(f"[v8] start parse {filename} (pid={os.getpid()})")
+    t0 = time.perf_counter()
+    with open(path, "rb") as fp:
+        data = fp.read()
+    # 保持原业务逻辑：构造 BytesIO 再复用现有的 read_fmted_file
+    res = read_fmted_file((filename, BytesIO(data), opts))
+    if V8_LOG:
+        print(f"[v8] done parse {filename} in {time.perf_counter() - t0:.3f}s")
+    return res
+
+
+
+# -*- coding: utf-8 -*-
+import os, re, uuid, time, threading
+from io import BytesIO
+from typing import Optional, Iterable, Dict, Any, Tuple, List
+from concurrent.futures import Future, as_completed
+from datetime import datetime
+
+
+
+def read_files_v8(
+    files: Optional[Iterable[Any]],
+    progress_callback: Optional[Any] = None,
+    opts: Optional[Dict[str, Any]] = None,
+):
+    """
+    与 v7 逻辑一致：下载 -> 识别参数 xlsx -> 解析其他文件 -> 返回 (data, file_infos)
+    """
+
+    v8_debug_status(_V8_STATE)
+
+    if opts is None:
+        opts = {}
+    if V8_LOG:
+        print(
+            f"[v8] cfg: PARSE_PROCS={V8_PARSE_PROCS}, DL_THREADS={V8_DOWNLOAD_THREADS}, "
+            f"QUEUE_MULT={V8_QUEUE_MULT}, PER_REQUEST_MAX={V8_PER_REQUEST_MAX}"
+        )
+
+    # 惰性获取池（子进程里得到 None 值，走同步兜底）
+    dl_pool, mp_ctx, parse_pool, parse_gate = _v8_ensure_pools()
+
+    fmted_files: List[Tuple[str, BytesIO, Dict[str, Any]]] = []
+    index: int = 0
+
+    # 1) 下载阶段（I/O）
     if files:
-        t = time.time()
-        with ThreadPoolExecutor(max_workers=20) as executor:
-            future_to_url = {executor.submit(get_file_bytes, url): url for url in files}
-            for future in as_completed(future_to_url):
-                url = future_to_url[future]
+        t0 = time.perf_counter()
+        file_list = list(files)
+
+        if dl_pool is None:
+            # 子进程兜底：同步下载
+            for src in file_list:
                 try:
-                    filename, file_bytes = future.result()
+                    filename, file_bytes = get_file_bytes(src)
                     if file_bytes:
-                        # file_bytes.seek(0)
                         fmted_files.append((filename, file_bytes, opts))
                 except Exception as e:
-                    print(f"获取 {url} 失败: {str(e)}")
-                    # 可以选择添加一个空的BytesIO或者跳过
-                    # fmted_files.append(BytesIO())  # 或者直接跳过
-                if progress_callback:
+                    print(f"[read_files_v8] 获取 {src} 失败: {e}")
+                finally:
                     index += 1
-                    progress_callback(math.floor(index/len(files) * 100))
-        print(f'[read_files_v7] 耗时 {time.time() - t} 秒')
+                    if progress_callback:
+                        try:
+                            progress_callback(int(index / max(1, len(file_list)) * 100))
+                        except Exception:
+                            pass
+        else:
+            fut2src: Dict[Future, Any] = {
+                dl_pool.submit(get_file_bytes, src): src for src in file_list
+            }
+            for fut in as_completed(fut2src):
+                src = fut2src[fut]
+                try:
+                    filename, file_bytes = fut.result()
+                    if file_bytes:
+                        fmted_files.append((filename, file_bytes, opts))
+                except Exception as e:
+                    print(f"[read_files_v8] 获取 {src} 失败: {e}")
+                finally:
+                    index += 1
+                    if progress_callback:
+                        try:
+                            progress_callback(int(index / max(1, len(file_list)) * 100))
+                        except Exception:
+                            pass
 
-    def is_param_file(file):
+        if V8_LOG:
+            print(
+                f"[read_files_v8] 下载阶段: {time.perf_counter() - t0:.3f}s, "
+                f"成功 {len(fmted_files)}/{len(file_list)}"
+            )
+
+    # 2) 识别参数文件（保持原逻辑）
+    def is_param_file(file_tuple: Tuple[str, BytesIO, Dict[str, Any]]) -> bool:
         try:
-            wb = load_workbook(filename=file[1], read_only=True)
-            sheet = wb.active
-            first_cell = sheet.cell(row=1, column=1).value
-            if first_cell is None:
-                print("参数文件识别","false")
+            filename, file_bytes, _ = file_tuple
+            if not filename.lower().endswith(".xlsx"):
                 return False
-            print("参数文件识别",str(first_cell).strip().replace(" ", "") in ['参数名称'])
-            return str(first_cell).strip().replace(" ", "") in ['参数名称']
+            from openpyxl import load_workbook
+            wb = load_workbook(filename=file_bytes, read_only=True)
+            sheet = wb.active
+            first = sheet.cell(row=1, column=1).value
+            wb.close()
+            hit = (first is not None) and (str(first).strip().replace(" ", "") in ["参数名称"])
+            if V8_LOG:
+                print(f"[v8] 参数文件识别 {filename}: {hit}")
+            return hit
         except Exception as e:
-            print("检测是否是参数文件时出错：", e)
+            print("[read_files_v8] 检测是否是参数文件出错：", e)
             return False
-    # 分离参数文件和其他文件
-    param_file = None
-    other_files = []
 
-    for file in fmted_files:
-        filename = file[0]
-        ext = filename.rsplit('.', 1)[-1].lower()
-        if ext == 'xlsx':
-            if is_param_file(file):
-                param_file = file
-                continue
-        other_files.append(file)
+    param_file: Optional[Tuple[str, BytesIO, Dict[str, Any]]] = None
+    other_files: List[Tuple[str, BytesIO, Dict[str, Any]]] = []
+    for ft in fmted_files:
+        if ft[0].lower().endswith(".xlsx") and is_param_file(ft):
+            param_file = ft
+        else:
+            other_files.append(ft)
 
-    file_infos = read_fmted_files(other_files)
-    # file_contents = [a.get('content') for a in file_infos]
+    # 3) 解析其他文件（CPU）
+    file_infos: List[Any] = []
+    if other_files:
+        t1 = time.perf_counter()
+        tasks: List[Tuple[int, Tuple[str, str, Dict[str, Any]]]] = []
+        tmp_paths: List[str] = []
+        try:
+            # 3.1 落盘：避免 BytesIO 跨进程拷贝
+            ts_spill0 = time.perf_counter()
+            for i, (filename, file_bytes, o) in enumerate(other_files):
+                path = _v8_spill_to_tmp(filename, file_bytes)
+                tmp_paths.append(path)
+                tasks.append((i, (filename, path, o)))
+            if V8_LOG:
+                print(f"[v8] spill-all done in {time.perf_counter() - ts_spill0:.3f}s for {len(tasks)} files")
+
+            # 结果容器显式标注为 List[Any]，避免 IDE 类型告警
+            results_ordered: List[Any] = [None] * len(other_files)
+
+            # 3.2 提交/收集
+            if parse_pool is None:
+                # 子进程兜底：同步解析
+                for i, payload in tasks:
+                    results_ordered[i] = _v8_read_fmted_file_from_path(payload)
+            else:
+                ts_sub0 = time.perf_counter()
+                fut2idx: Dict[Future, int] = {}
+
+                # （可选）单请求的提交并发上限，避免单个大请求独占所有 worker
+                per_req_max = max(1, V8_PER_REQUEST_MAX) if V8_PER_REQUEST_MAX > 0 else None
+                per_req_gate = threading.Semaphore(per_req_max) if per_req_max else None
+
+                for i, payload in tasks:
+                    assert parse_gate is not None  # 为类型检查器澄清
+                    parse_gate.acquire()
+                    if per_req_gate:
+                        per_req_gate.acquire()
+                    fut = parse_pool.submit(_v8_read_fmted_file_from_path, payload)
+                    def _release(_f, g1=parse_gate, g2=per_req_gate):
+                        g1.release()
+                        if g2:
+                            g2.release()
+                    fut.add_done_callback(_release)
+                    fut2idx[fut] = i
+                if V8_LOG:
+                    print(f"[v8] submit-all done in {time.perf_counter() - ts_sub0:.3f}s")
+
+                ts_col0 = time.perf_counter()
+                for fut in as_completed(fut2idx):
+                    i = fut2idx[fut]
+                    results_ordered[i] = fut.result()
+                if V8_LOG:
+                    print(f"[v8] collect-all done in {time.perf_counter() - ts_col0:.3f}s")
+
+            file_infos = results_ordered
+        finally:
+            for p in tmp_paths:
+                try:
+                    os.unlink(p)
+                except OSError:
+                    pass
+
+        if V8_LOG:
+            print(f"[read_files_v8] 解析阶段: {time.perf_counter() - t1:.3f}s, 解析文件 {len(file_infos)}")
+
+    # 4) 参数文件（保持原逻辑）
     data = read_fmted_params_file(param_file)
+
     if progress_callback:
-        progress_callback(100)
+        try:
+            progress_callback(100)
+        except Exception:
+            pass
+
+    v8_debug_status(_V8_STATE)
+
     return data, file_infos
+
 
 def save_file_to_static(url, source=None):
     """
@@ -529,6 +1109,378 @@ def save_file_to_static(url, source=None):
 
 
 
+def read_files_v9(
+    files: Optional[Iterable[Any]],
+    progress_callback: Optional[Any] = None,
+    opts: Optional[Dict[str, Any]] = None,
+):
+    """
+    v9：下载 -> 识别参数xlsx -> 解析其他文件 -> 返回 (data, file_infos)
+
+    增强：
+      1) 不依赖 metadata。直接使用 files[i] 中的 name / id / url。
+      2) 下载后立刻持久化到 app/static 或 opts.persist_dir。
+      3) 在 file_info 中同时保留 displayName/name、rawBytes、local_path（绝对路径）、ext。
+      4) 按跨越类型（scheme_type）配置固定文件。命中者跳过解析池，交由插件处理。
+      5) 修复 _v8_read_fmted_file_from_path 的三参数调用（不再对 tasks 进行 enumerate 破坏形态）。
+    """
+    v8_debug_status(_V8_STATE)
+
+    # ---- opts 与默认 ----
+    opts = opts or {}
+    scheme_type: str = (opts.get("scheme_type") or "").strip()
+    persist_dir: str = (opts.get("persist_dir") or get_static_dir())
+    persist_all: bool = bool(opts.get("persist_all", True))
+
+    print(f"当前目录：{get_static_dir()}")
+
+    # 按跨越类型设置“固定文件”正则（可用 opts['fixed_docs_by_scene'] 覆盖）
+    fixed_docs_by_scene: Dict[str, Any] = opts.get("fixed_docs_by_scene") or {
+        "跨输电线": [r"(现场勘察记录|现场勘察|现场勘查|勘察记录|现场踏勘)"],
+        "跨高速":   [r"(现场勘察记录|现场勘察|现场勘查|勘察记录|现场踏勘)"],
+        "跨铁路":   [r"(现场勘察记录|现场勘察|现场勘查|勘察记录|现场踏勘)"],
+    }
+    def _compile_fixed_regex(scene: str) -> re.Pattern:
+        pat_src = fixed_docs_by_scene.get(scene)
+        if isinstance(pat_src, list):
+            pat = "|".join([f"(?:{p})" for p in pat_src if p])
+        elif isinstance(pat_src, str):
+            pat = pat_src
+        else:
+            pat = r"(现场勘察记录|现场勘察|现场勘查|勘察记录|现场踏勘)"
+        return re.compile(pat, re.I)
+    fixed_doc_re = _compile_fixed_regex(scheme_type)
+
+    if V8_LOG:
+        print(f"[v9] scene={scheme_type or '-'} persist_dir={persist_dir} persist_all={persist_all} fixed_re={fixed_doc_re.pattern}")
+
+    # ---- 线程/进程池 ----
+    dl_pool, mp_ctx, parse_pool, parse_gate = _v8_ensure_pools()
+
+    fmted_files: List[Tuple[str, BytesIO, Dict[str, Any]]] = []
+    index: int = 0
+
+    # ---- 下载阶段（I/O）----
+    if files:
+        file_list = list(files)
+        t0 = time.perf_counter()
+
+        def _report(i: int):
+            if not progress_callback:
+                return
+            try:
+                progress_callback(int(i / max(1, len(file_list)) * 100))
+            except Exception:
+                pass
+
+        # 把 BytesIO 直接落到 persist_dir；文件名不加时间戳，避免重复下载
+        def _persist_from_bytes(display_name: str, file_id: str, file_bytes: BytesIO) -> str:
+            # name_part, ext = os.path.splitext(display_name)
+            safe_display = display_name.replace("\\", "_").replace("/", "_").strip() or "file"
+            # 用第三方 id 保证唯一；若缺失 id，回退到 uuid
+            prefix = (file_id or uuid.uuid4().hex)
+            final_name = f"{prefix}_{safe_display}"
+            os.makedirs(persist_dir, exist_ok=True)
+            abs_path = os.path.join(persist_dir, final_name)
+            raw = file_bytes.getvalue() if hasattr(file_bytes, "getvalue") else bytes(file_bytes or b"")
+            with open(abs_path, "wb") as f:
+                f.write(raw)
+            return abs_path
+
+        def _post_download_enrich(src_obj, filename: str, file_bytes: BytesIO) -> Dict[str, Any]:
+            # files[i] 结构：{ id, name, url, size, type, ... }
+            if isinstance(src_obj, dict):
+                display_name = src_obj.get("name") or filename
+                file_id = src_obj.get("id") or src_obj.get("desc") or ""
+                url = src_obj.get("url") or ""
+            else:
+                display_name = filename
+                file_id = ""
+                url = src_obj if isinstance(src_obj, str) else ""
+
+            safe_name = display_name.replace("\\", "_").replace("/", "_").strip()
+            ext = os.path.splitext(safe_name)[1].lower()
+
+            # 持久化（避免二次下载）；persist_all=True 或命中固定文件时落盘
+            local_path = None
+            try:
+                if persist_all or fixed_doc_re.search(safe_name):
+                    local_path = _persist_from_bytes(safe_name, file_id, file_bytes)
+            except Exception as e:
+                print(f"[read_files_v9] 持久化失败: {e}")
+
+            raw_content = file_bytes.getvalue() if hasattr(file_bytes, "getvalue") else bytes(file_bytes or b"")
+            return {
+                "displayName": safe_name,
+                "ext": ext,
+                "rawBytes": raw_content,
+                "local_path": local_path,  # 若存在，插件优先用它
+                "_url": url,
+                "_id": file_id,
+            }
+
+        if dl_pool is None:
+            for src in file_list:
+                try:
+                    filename, file_bytes = get_file_bytes(src)
+                    if file_bytes:
+                        enrich = _post_download_enrich(src, filename, file_bytes)
+                        fmted_files.append((filename, file_bytes, {**opts, **enrich}))
+                except Exception as e:
+                    print(f"[read_files_v9] 获取 {src} 失败: {e}")
+                finally:
+                    index += 1
+                    _report(index)
+        else:
+            fut2src: Dict[Future, Any] = {
+                dl_pool.submit(get_file_bytes, src): src for src in file_list
+            }
+            for fut in as_completed(fut2src):
+                src = fut2src[fut]
+                try:
+                    filename, file_bytes = fut.result()
+                    if file_bytes:
+                        enrich = _post_download_enrich(src, filename, file_bytes)
+                        fmted_files.append((filename, file_bytes, {**opts, **enrich}))
+                except Exception as e:
+                    print(f"[read_files_v9] 获取 {src} 失败: {e}")
+                finally:
+                    index += 1
+                    _report(index)
+
+        if V8_LOG:
+            print(f"[read_files_v9] 下载阶段: {time.perf_counter() - t0:.3f}s, 成功 {len(fmted_files)}/{len(file_list)}")
+
+    # ---- 识别参数文件（保持 v8 逻辑）----
+    def is_param_file(file_tuple: Tuple[str, BytesIO, Dict[str, Any]]) -> bool:
+        try:
+            filename, file_bytes, _ = file_tuple
+            if not filename.lower().endswith(".xlsx"):
+                return False
+            from openpyxl import load_workbook
+            wb = load_workbook(filename=file_bytes, read_only=True)
+            sheet = wb.active
+            first = sheet.cell(row=1, column=1).value
+            wb.close()
+            hit = (first is not None) and (str(first).strip().replace(" ", "") in ["参数名称"])
+            if V8_LOG:
+                print(f"[v9] 参数文件识别 {filename}: {hit}")
+            return hit
+        except Exception as e:
+            print("[read_files_v9] 检测是否是参数文件出错：", e)
+            return False
+
+    param_file: Optional[Tuple[str, BytesIO, Dict[str, Any]]] = None
+    other_files: List[Tuple[str, BytesIO, Dict[str, Any]]] = []
+    for ft in fmted_files:
+        if ft[0].lower().endswith(".xlsx") and is_param_file(ft):
+            param_file = ft
+        else:
+            other_files.append(ft)
+
+    # ---- 固定文件分流 + 解析 ----
+    file_infos: List[Any] = []
+    # 固定文件
+    light_infos: List[Dict[str, Any]] = []
+    # 普通文件
+    normal_files: List[Tuple[str, BytesIO, Dict[str, Any]]] = []
+
+    for filename, file_bytes, o in other_files:
+        disp = o.get("displayName") or filename
+        if fixed_doc_re.search(disp):
+            # 固定文件：跳过解析池
+            light_infos.append({
+                "displayName": disp,
+                "name": disp,
+                "ext": o.get("ext"),
+                "rawBytes": o.get("rawBytes"),
+                "local_path": o.get("local_path"),
+                "content": "",                      # 插件不需要 HTML 文本
+                "tags": ["fixed_doc_candidate"],
+            })
+        else:
+            normal_files.append((filename, file_bytes, o))
+
+    if normal_files:
+        t1 = time.perf_counter()
+        tasks: List[Tuple[int, Tuple[str, str, Dict[str, Any]]]] = []
+        tmp_paths: List[str] = []
+        try:
+            # 3.1 落盘到临时目录（供解析进程使用）
+            ts_spill0 = time.perf_counter()
+            for i, (filename, file_bytes, o) in enumerate(normal_files):
+                path = _v8_spill_to_tmp(filename, file_bytes)
+                tmp_paths.append(path)
+                tasks.append((i, (filename, path, o)))
+            if V8_LOG:
+                print(f"[v9] spill-all done in {time.perf_counter() - ts_spill0:.3f}s for {len(tasks)} files")
+
+            results_ordered: List[Any] = [None] * len(normal_files)
+
+            if parse_pool is None:
+                # 子进程兜底：同步解析
+                for i, payload in tasks:
+                    # payload 形如: (filename, path, o)
+                    results_ordered[i] = _v8_read_fmted_file_from_path(payload)
+            else:
+                ts_sub0 = time.perf_counter()
+                fut2idx: Dict[Future, int] = {}
+
+                per_req_max = max(1, V8_PER_REQUEST_MAX) if V8_PER_REQUEST_MAX > 0 else None
+                per_req_gate = threading.Semaphore(per_req_max) if per_req_max else None
+
+                # 注意：这里不能 enumerate(tasks) 再传，否则会变成二段结构
+                for i, payload in tasks:
+                    assert parse_gate is not None
+                    parse_gate.acquire()
+                    if per_req_gate:
+                        per_req_gate.acquire()
+                    fut = parse_pool.submit(_v8_read_fmted_file_from_path, payload)
+                    def _release(_f, g1=parse_gate, g2=per_req_gate):
+                        g1.release()
+                        if g2:
+                            g2.release()
+                    fut.add_done_callback(_release)
+                    fut2idx[fut] = i
+
+                if V8_LOG:
+                    print(f"[v9] submit-all done in {time.perf_counter() - ts_sub0:.3f}s")
+
+                ts_col0 = time.perf_counter()
+                for fut in as_completed(fut2idx):
+                    i = fut2idx[fut]
+                    results_ordered[i] = fut.result()
+                if V8_LOG:
+                    print(f"[v9] collect-all done in {time.perf_counter() - ts_col0:.3f}s")
+
+            # 给解析结果补全信息
+            enriched_results: List[Any] = []
+            for (filename, _fb, o), fi in zip(normal_files, results_ordered):
+                if isinstance(fi, dict):
+                    fi.setdefault("displayName", o.get("displayName") or filename)
+                    fi.setdefault("name", o.get("displayName") or filename)
+                    fi.setdefault("ext", o.get("ext"))
+                    fi.setdefault("rawBytes", o.get("rawBytes"))
+                    if o.get("local_path"):
+                        fi.setdefault("local_path", o.get("local_path"))
+                enriched_results.append(fi)
+
+            file_infos = enriched_results
+        finally:
+            # 清理解析临时文件（与持久化目录无关）
+            for p in tmp_paths:
+                try:
+                    os.unlink(p)
+                except OSError:
+                    pass
+
+        if V8_LOG:
+            print(f"[read_files_v9] 解析阶段: {time.perf_counter() - t1:.3f}s, 解析文件 {len(file_infos)}")
+
+    # 合并固定文件
+    if light_infos:
+        file_infos = light_infos + (file_infos or [])
+
+    # ---- 参数文件（保持原逻辑）----
+    data = read_fmted_params_file(param_file)
+
+    if progress_callback:
+        try:
+            progress_callback(100)
+        except Exception:
+            pass
+
+    v8_debug_status(_V8_STATE)
+    return data, file_infos
+
+# 放在声明 _V8_STATE / 常量同一模块里
+try:
+    import psutil  # 可选
+except Exception:
+    psutil = None
+
+def v8_debug_status(_v8_state: Optional[_V8State] = None) -> None:
+    """
+    打印 v8 的下载线程池 / 解析进程池 / 背压信号量状态（健壮版，不依赖私有属性）。
+    """
+    state = _v8_state or _V8_STATE
+
+    pid = os.getpid()
+    proc_name = current_process().name
+
+    dl_pool = state.dl_pool
+    parse_pool = state.parse_pool
+    parse_gate = state.parse_gate
+
+    # 线程池的“配置上限”，用我们创建时的参数作为参考
+    configured_dl_threads = V8_DOWNLOAD_THREADS
+
+    # 解析进程“配置上限”
+    configured_parse_procs = V8_PARSE_PROCS
+
+    # 尝试读私有字段（若存在就显示），否则用“配置上限”
+    dl_pool_workers = getattr(dl_pool, "_max_workers", None) if dl_pool else None
+    parse_pool_workers = getattr(parse_pool, "_max_workers", None) if parse_pool else None
+
+    # 背压信号量剩余许可（如果实现里没有 _value 就返回 None）
+    gate_value = getattr(parse_gate, "_value", None) if parse_gate else None
+    gate_capacity = configured_parse_procs * max(1, V8_QUEUE_MULT)
+
+    print("\n=== V8 池运行状态 ===")
+    print(f"PID: {pid} ({proc_name})")
+
+    # 下载线程池
+    if dl_pool:
+        print("下载线程池: 已创建"
+              + (f", max_workers={dl_pool_workers}" if dl_pool_workers is not None else f", (配置)={configured_dl_threads}")
+        )
+    else:
+        print("下载线程池: 未创建")
+
+    # 解析进程池
+    if parse_pool:
+        print("解析进程池: 已创建"
+              + (f", max_workers={parse_pool_workers}" if parse_pool_workers is not None else f", (配置)={configured_parse_procs}")
+        )
+    else:
+        print("解析进程池: 未创建")
+
+    # 背压信号量
+    if parse_gate:
+        if gate_value is not None:
+            inflight_est = gate_capacity - gate_value
+            print(f"背压信号量: 已创建, 剩余许可≈{gate_value}/{gate_capacity}, 估算在途任务≈{inflight_est}")
+        else:
+            print(f"背压信号量: 已创建, 容量={gate_capacity}（实现不暴露剩余值）")
+    else:
+        print("背压信号量: 未创建")
+
+    # 运行时“实际活跃”观察（可选）
+    if psutil:
+        try:
+            p = psutil.Process(pid)
+            children = p.children(recursive=False)
+            # 解析进程一般是我们这套 ProcessPoolExecutor 的子进程
+            print(f"解析子进程(实际): {len(children)} 个, PID={ [c.pid for c in children] }")
+            v8_refresh_worker_pids()
+            if V8_WORKER_PIDS:
+                print(f"v8 解析进程 PID（精确）: {sorted(V8_WORKER_PIDS)}")
+
+        except Exception:
+            pass
+    else:
+        print("提示: 未安装 psutil，已跳过实际子进程统计（pip install psutil 可获得更准确信息）")
+
+    # 粗略线程观测（包含下载线程池中的线程，但也包含其他线程）
+    try:
+        total_threads = threading.active_count()
+        print(f"当前进程线程总数(粗略): {total_threads}")
+    except Exception:
+        pass
+
+    print("====================\n")
+
+
 if __name__ == '__main__':
     save_file_to_static("https://public-1320390762.cos.ap-guangzhou.myqcloud.com//%E8%B7%A8%E9%AB%98%E9%80%9F%E5%8F%82%E6%95%B0.xlsx")
-    # get_file_bytes('//localhost:5000/static/test/参数.xlsx?name=1')
+    # get_file_bytes('//localhost:5000/static/shudianxian/参数.xlsx?name=1')

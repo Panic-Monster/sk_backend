@@ -983,6 +983,62 @@ def fmt_included_angle(value, left_unit='', right_unit='', index_=None):
     return str(matches[0]) + left_unit + str(matches[1]) + right_unit
 
 
+
+# ========= 规格解析工具 =========
+# 目的：支持 "Φ14×600米" 这类规格的按需抽取（左/右、直径、长度数值或单位）
+_X_SEPS = ("×", "x", "X", "*")
+
+def split_by_x(spec: str, seps=_X_SEPS):
+    """按 ×/x/X/* 分隔，返回 (left, right)（去空格）；分不到返回 (spec, '')"""
+    if not isinstance(spec, str):
+        spec = str(spec or "")
+    for s in seps:
+        if s in spec:
+            a, b = spec.split(s, 1)
+            return a.strip(), b.strip()
+    return spec.strip(), ""
+
+def fmt_pick(spec: str, mode="right"):
+    """
+    统一入口：
+      pick('Φ14×600米', 'left')     -> 'Φ14'
+      pick('Φ14×600米', 'right')    -> '600米'
+      pick('Φ14×600米', 'phi')      -> '14'
+      pick('Φ14×600米', 'len_num')  -> '600'
+      pick('Φ14×600米', 'len_unit') -> '米'
+    """
+    L, R = split_by_x(spec)
+    if mode == "left":
+        return L
+    if mode == "right":
+        return R
+    if mode == "phi":
+        m = re.search(r"[Φφ□]\s*(\d+(?:\.\d+)?)", L)
+        return m.group(1) if m else ""
+    if mode == "len":
+        return R
+    if mode == "len_num":
+        m = re.search(r"(\d+(?:\.\d+)?)", R)
+        return m.group(1) if m else ""
+    if mode == "len_unit":
+        # 右侧去掉数字后的非空部分即单位
+        m = re.search(r"\d+(?:\.\d+)?\s*(.*)", R)
+        return (m.group(1) or "").strip() if m else ""
+    return ""
+
+def fmt_num(s, default=None):
+    """提取第一个数字（含小数）"""
+    if s is None:
+        return default
+    m = re.search(r"-?\d+(?:\.\d+)?", str(s))
+    return float(m.group(0)) if m else default
+
+def extract_re(text: str, pattern: str, group: int = 1, default: str = ""):
+    """自定义正则提取（兜底）"""
+    m = re.search(pattern, str(text) or "")
+    return m.group(group) if m else default
+
+
 if __name__ == "__main__":
     # 基本单位转换测试
     print("基本单位转换测试:")
@@ -1019,4 +1075,13 @@ if __name__ == "__main__":
     # print(fmt_general("2.49°", '°'))
     # print(fmt_general("8", 'φ', 'l'))
 
-    print(fmt_combined_units_tail("25mm²×5m","mm²","m","×",))
+    # print(fmt_combined_units_tail("25mm²×5m","mm²","m","×",))
+
+    # print(fmt_general("27Φ", 'Φ'))
+
+    # print(fmt_combined_units("Φ17.5×6m", "Φ",
+    #                          "", "×", "l",
+    #                          decimal1=0))
+    # print(fmt_combined_units("∮5  0*6  m", "∮", "", "*", "l"))
+
+    print(f"fmt_pick(_value_t1, 'left'):{fmt_pick('Φ16×300m', 'phi')}")

@@ -50,14 +50,21 @@ class FlaskOwl(object):
             level = getattr(logging, level_name, logging.INFO)
             app.logger.setLevel(level)
 
+            root_logger = logging.getLogger()  # root
+            root_logger.setLevel(level)
+
             # 已存在的文件 handler 路径去重（防止同一 log 文件被重复挂载）
             existing_files = {os.path.abspath(h.baseFilename)
                               for h in app.logger.handlers if hasattr(h, "baseFilename")}
             # 已存在的“非文件” handler 类型（例如控制台），只保留一个
             existing_nonfile_types = {type(h) for h in app.logger.handlers
                                       if not hasattr(h, "baseFilename")}
+            existing_root = {id(h) for h in root_logger.handlers}
 
             for h in handlers:
+                if id(h) not in existing_root:
+                    root_logger.addHandler(h)
+
                 if hasattr(h, "baseFilename"):
                     bf = os.path.abspath(h.baseFilename)
                     if bf in existing_files:

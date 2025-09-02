@@ -18,25 +18,27 @@ from flask import Blueprint, Response, request, jsonify
 import pandas as pd
 import requests
 from app.extensions.process_pool_extension import process_request_model
+from app.services.home_service import apply_formula
 from app.services.message_service import MessageService
 
 from app.utils.banlanceUtil import balance_proxy_request
-from app.utils.baseUtil import bimports, bpath, gfloat
-from app.utils.docx2html import word_to_html
+from app.utils.deprecated_util import deprecated
 from app.utils.exceptions import handle_error
 import logging
 
+from app.config.field_rules import FIELD_RULES
 from app.utils.html2docx import html_to_word
 from app.utils.jsonUtil import CustomJSONEncoder
 from app.utils.parseWordUtil import extract_text_from_docx, clean_text, convertWord, parse_word_file, \
     AI_CHECK_SYSTEM_PROMPT
 from app.utils.request_with_retry_util import request_with_retry, MAX_WORKERS, ModelRequestError
-from app.utils.sankuaUtil import tiqu_prompt, yitu_worker, TIQU_MIN_PROCESS, TIQU_MAX_PROCESS
+from app.utils.sankuaUtil import yitu_worker, TIQU_MIN_PROCESS, TIQU_MAX_PROCESS
+from app.utils.tableUtil import render_table
 from app.utils.tplUtil import content2tpl_data, get_tpl_config, tpl_jisuan, tpl_tiqu, tpl_tuili, tpl_tuili_prompts, \
-    tpl_tuili_v7, tpl_tiqu_v7, TUILI_MIN_PROGRESS
+    tpl_tuili_v8, tpl_tiqu_v8, TUILI_MIN_PROGRESS
 from app.utils.uploadUtil import upload_json2xlsx, upload_markdown
 from app.utils.workflow_scripts import dict_merge, extract_intention_data, get_request_data, get_request_data_v7, \
-    read_files_v7, strs2dict, get_file_bytes, save_file_to_static, read_fmted_file
+    read_files_v7, strs2dict, get_file_bytes, save_file_to_static, read_files_v8, read_files_v9
 from configs.index import get_sankua_config
 from app.utils.verify import check_document_format_with_page
 import concurrent.futures
@@ -45,6 +47,9 @@ import traceback
 
 from app.utils.redisManager import RedisManager
 from collections import defaultdict
+
+from owl_common.base.model import AjaxResponse
+from owl_common.descriptor.serializer import JsonSerializer
 from owl_common.owl.config import CONFIG_CACHE
 
 executor = concurrent.futures.ThreadPoolExecutor()
@@ -71,16 +76,6 @@ def config():
     else:
         return jsonify({'message': 'not dev environment'})
     
-# 人工智能平台_通用接口测试
-@bp.route('/test/tongyi', methods=['GET', 'POST'])
-def test_tongyi():
-    params = request.args.to_dict()
-    data = request.get_json()
-    result = {
-        "params": params,
-        "data": data,
-    }
-    return jsonify({ "result": result })
 
 """
 http://localhost:5000/markdown
@@ -118,7 +113,6 @@ def app_markdown():
     except Exception as e:
         logger.info('[app_markdown] error')
         return jsonify({'msg': f'An error occurred: {str(e)}', 'status': 500 })
-
 
 
 @bp.route('/save_plane_section_file', methods=['POST'])
@@ -373,19 +367,6 @@ def v6_tpl_config():
         
         return jsonify(configs)
 
-# 提取
-# @bp.route('/tiqu_prompts', methods=['POST'])
-# def app_tiqu_prompts():
-#     # params = request.args.to_dict()
-#     req_json = request.get_json()
-#     if not isinstance(file_contents, dict):
-#         raise Exception("请求参数不能为空")
-#     file_contents = req_json.get("fileContents", [])
-#     config = req_json.get("config", [])
-#
-#     prompts = tpl_tiqu_prompts(config, file_contents)
-#     return prompts
-
 # 生成提取xlsx
 @bp.route('/tiqu_xlsx', methods=['POST'])
 def app_tiqu_xlsx():
@@ -441,7 +422,6 @@ def app_tuili_prompts():
     prompts = tpl_tuili_prompts(config, data)
     return prompts
 
-
 @bp.route('/dict2xlsx', methods=['POST'])
 def app_dict2xlsx():
     params = request.args.to_dict()
@@ -464,6 +444,7 @@ def app_dict2xlsx():
     return file_path
 
 @bp.route('/v6/yitu', methods=['POST'])
+@deprecated
 def v6_yitu():
     req_json = request.get_json()
     if not isinstance(req_json, dict):
@@ -489,74 +470,8 @@ def v6_yitu():
             }, ensure_ascii=False, indent=4)
     return json.dumps({ "result": res }, ensure_ascii=False, indent=4)
 
-@bp.route('/test/config', methods=['POST'])
-def test_config():
-    req_json = request.get_json()
-    filename = req_json.get('filename', '跨高速.xlsx')
-    config_type = req_json.get('config_type', '提取')
-    filepath = Path(f'configs/{filename}').resolve()
-    data = get_sankua_config(filepath)
-    result = {a.get('参数名称'): a.get(config_type) for a in data if a.get(config_type)}
-    result = json.dumps(result, ensure_ascii=False, indent=4)
-    return Response(
-        response=result,
-        status=200,
-        mimetype='application/json; charset=utf-8'
-    )
-
-@bp.route('/test/tpl', methods=['POST'])
-def test_tpl():
-    logger.info('test_tpl')
-    req_json = request.get_json()
-    tpl_type = req_json.get('tpl_type', '跨高速')
-    col_type = req_json.get('col_type', '默认值')
-    xlsx_name = f'{tpl_type}.xlsx'
-    filepath = Path(f'configs/{xlsx_name}').resolve()
-    data = get_sankua_config(filepath)
-    default_data = {a.get('参数名称'): a.get(col_type) for a in data if a.get(col_type)}
-
-    logger.info('word_to_html')
-    out_dir = Path('app/static').resolve()
-    docx_path = Path('templates', f'{tpl_type}.docx').resolve()
-    html_path = Path(f'app/static/{tpl_type}.html').resolve()
-
-    images_dir = Path('app/static/images/{tpl_type}').resolve()
-    images_proxy = f'/static/images/{tpl_type}'
-    os.makedirs(images_dir, exist_ok=True)
-    if not os.path.exists(out_dir):
-        os.makedirs(out_dir)
-    # 处理docx文件
-    time1 = time.time()
-    # logger.info(images_dir)
-    tpl_content = word_to_html(docx_path, images_dir, images_proxy)
-    key_map_origin_key, tpl_default_data = content2tpl_data(tpl_content)
-    default_data = {k: v for k, v in default_data.items() if k in key_map_origin_key}
-    logger.info('insert_data')
-    for k, v in default_data.items():
-        # v = data.get(k, v)
-        origin_keys = key_map_origin_key.get(k)
-        for origin_key in origin_keys:
-            tpl_content = tpl_content.replace(origin_key, str(v))
-    # 将内容写入txt文件
-    with open(html_path, 'w', encoding='utf-8') as f:
-        f.write(tpl_content)
-    logger.info("word_to_html 处理完成！", time.time() - time1)
-
-    logger.info('html_to_word')
-    images_dir = Path(f'app/static/images/{tpl_type}').resolve()
-    img_dir = "/mnt/cloud_dist/data/"
-    img_dict = {"static": images_dir, "draw": img_dir}
-    out_docx_name = f'{tpl_type}_{str(uuid.uuid4())}.docx'
-    out_docx_path = Path(f'app/static/{out_docx_name}').resolve()
-    # 打开并读取HTML文件
-    with open(html_path, 'r', encoding='utf-8') as file:
-        content = file.read()
-    logger.info(images_dir, img_dir)
-    html_to_word(out_docx_path, content, img_dict)
-
-    return f'/static/{out_docx_name}'
-
 @bp.route('/v6/model', methods=['POST'])
+@deprecated
 def v6_model():
     req_json = request.get_json()
     user_content = req_json.get('user_content')
@@ -577,32 +492,9 @@ def v6_model():
     # )
     res = process_request_model(user_content=user_content, system_content=system_content, temperature=temperature)
     return res
-    
-    
-# @bp.route('/v6/model', methods=['POST'])
-# def v6_model():
-#     req_json = request.get_json()
-#     user_content = req_json.get('user_content')
-#     system_content = req_json.get('system_content')
-#     # stream = req_json.get('stream', True)
-#     temperature = req_json.get('temperature', 0.7)
 
-#     def generate():
-#         for chunk in request_model(user_content, system_content, temperature):
-#             yield f"data: {json.dumps({'result': chunk}, ensure_ascii=False)}\n\n"
-
-#     return Response(
-#         generate(),
-#         mimetype='text/event-stream',
-#         headers={
-#             'Cache-Control': 'no-cache',
-#             'Connection': 'keep-alive'
-#         }
-#     )
-#     # res = request_model(user_content, system_content, temperature)
-#     # return res
-    
 @bp.route('/tongyi/tiqu', methods=['POST'])
+@deprecated
 def tongyi_tiqu():
     scheme_type, data, file_contents = get_request_data(request)
     logger.info("通义平台文件内容",data)
@@ -629,6 +521,7 @@ def tongyi_tiqu():
         return jsonify({ 'output': file_path })
     
 @bp.route('/tongyi/tuili', methods=['POST'])
+@deprecated
 def tongyi_tuili():
     scheme_type, data, file_contents = get_request_data(request)
 
@@ -657,7 +550,7 @@ def tongyi_tuili():
 # progress: 进度 10
 @bp.route('/v7/tongyi/tiqu', methods=['POST'])
 def tongyi_tiqu_v7():
-    files, intention_data, scheme_type = get_request_data_v7(request)
+    files, intention_data, scheme_type,metadata = get_request_data_v7(request)
     filename = f'%s参数_提取_%s.xlsx' % (scheme_type, str(uuid.uuid4()))
     app = current_app._get_current_object()
 
@@ -665,11 +558,24 @@ def tongyi_tiqu_v7():
         with app.app_context():
             try:
                 opts = {
-                    'scheme_type': scheme_type
+                    "scheme_type": scheme_type,  # "跨输电线"/"跨高速"/"跨铁路"
+                    # "persist_dir": current_app.config.get("DOCS_PERSIST_DIR", "/data/uploads/docs"),
+                    "persist_all": False,  # True=全部落盘；False=仅固定文件落盘
+                    # "fixed_docs_by_scene": {...}                        # 可选自定义
                 }
-                data, file_infos = read_files_v7(files, progress_callback = lambda progress: RedisManager.set(filename, {'status': 'pending','progress':math.floor(progress * TIQU_MIN_PROCESS/100), 'message':'文件读取中...'}), opts=opts)
-                
+                # data, file_infos = read_files_v7(files, progress_callback = lambda progress: RedisManager.set(filename, {'status': 'pending','progress':math.floor(progress * TIQU_MIN_PROCESS/100), 'message':'文件读取中...'}), opts=opts)
                 # file_contents = [del_element(a) for a in file_contents]
+
+                # 文件读取修改为 read_files_v9
+                data, file_infos = read_files_v9(
+                    files,
+                    progress_callback=lambda progress: RedisManager.set(filename, {
+                        'status': 'pending',
+                        'progress': math.floor(progress * TIQU_MIN_PROCESS / 100),
+                        'message': '文件读取中...'
+                    }),
+                    opts=opts
+                )
                 
                 tpl_path = Path(f'app/static/{scheme_type}.html')
                 with open(str(tpl_path), "r", encoding="utf-8") as f:
@@ -677,11 +583,17 @@ def tongyi_tiqu_v7():
 
                 config_filename = f'{scheme_type}.xlsx'
                 RedisManager.set(filename, {'status': 'pending', 'progress': TIQU_MIN_PROCESS, 'message': '参数提取中...'})
-                key_map, all_data = tpl_tiqu_v7(tpl_content, file_infos, data, config_filename, current_app.extensions["process_pool_extension"].process_pool,filename)
+                key_map, all_data = tpl_tiqu_v8(tpl_content, file_infos,
+                                                data, config_filename,
+                                                current_app.extensions["process_pool_extension"].process_pool,
+                                                filename, metadata=metadata,
+                                                scheme_type=scheme_type)
                 RedisManager.set(filename, {'status': 'pending','progress':TIQU_MAX_PROCESS, 'message':'生成文件中...'})
-                file_path = upload_json2xlsx(filename, all_data)
+                upload_json2xlsx(filename, all_data)
                 RedisManager.set(filename, {'status': 'done','progress':100, 'message':'提取完成'})
             except Exception as e:
+                logging.error(f"参数提取发生错误: {str(e)}" )
+                logging.error(f"完整的堆栈跟踪:\n{traceback.format_exc()}", )
                 RedisManager.update(filename, status='error', message=str(e), trace=traceback.format_exc())
     RedisManager.set(filename, {'status': 'pending','progress':0, 'message':'文件读取中...'})
 
@@ -691,41 +603,54 @@ def tongyi_tiqu_v7():
 # 这个方法是本地测试方法
 @bp.route('/v8/tongyi/tiqu', methods=['POST'])
 def tongyi_tiqu_v8():
-    files, intention_data, scheme_type = get_request_data_v7(request)
+    files, intention_data, scheme_type,metadata = get_request_data_v7(request)
     filename = f'%s参数_提取_%s.xlsx' % (scheme_type, str(uuid.uuid4()))
-    try:
-        opts = {
-            'scheme_type': scheme_type
-        }
-        data, file_infos = read_files_v7(files, progress_callback=lambda progress: RedisManager.set(filename, {
-            'status': 'pending', 'progress': math.floor(progress * TIQU_MIN_PROCESS / 100),
-            'message': '文件读取中...'}), opts=opts)
+    # try:
+    # 设置参数
+    opts = {
+        "scheme_type": scheme_type,  # "跨输电线"/"跨高速"/"跨铁路"
+        # "persist_dir": current_app.config.get("DOCS_PERSIST_DIR", "/data/uploads/docs"),
+        "persist_all": False,  # True=全部落盘；False=仅固定文件落盘
+        # "fixed_docs_by_scene": {...}                        # 可选自定义
+    }
+    # 文件读取
+    data, file_infos = read_files_v9(
+        files,
+        progress_callback=lambda progress: RedisManager.set(filename, {
+            'status': 'pending',
+            'progress': math.floor(progress * TIQU_MIN_PROCESS / 100),
+            'message': '文件读取中...'
+        }),
+        opts=opts
+    )
+    # file_contents = [del_element(a) for a in file_contents]
 
-        # file_contents = [del_element(a) for a in file_contents]
+    tpl_path = Path(f'app/static/{scheme_type}.html')
+    with open(str(tpl_path), "r", encoding="utf-8") as f:
+        tpl_content = f.read()
 
-        tpl_path = Path(f'app/static/{scheme_type}.html')
-        with open(str(tpl_path), "r", encoding="utf-8") as f:
-            tpl_content = f.read()
-
-        config_filename = f'{scheme_type}.xlsx'
-        RedisManager.set(filename,
-                         {'status': 'pending', 'progress': TIQU_MIN_PROCESS, 'message': '参数提取中...'})
-        key_map, all_data = tpl_tiqu_v7(tpl_content, file_infos, data, config_filename,
-                                        current_app.extensions["process_pool_extension"].process_pool, filename)
-        RedisManager.set(filename,
-                         {'status': 'pending', 'progress': TIQU_MAX_PROCESS, 'message': '生成文件中...'})
-        file_path = upload_json2xlsx(filename, all_data)
-        RedisManager.set(filename, {'status': 'done', 'progress': 100, 'message': '提取完成'})
-    except Exception as e:
-        RedisManager.update(filename, status='error', message=str(e), trace=traceback.format_exc())
+    config_filename = f'{scheme_type}.xlsx'
+    RedisManager.set(filename,
+                     {'status': 'pending', 'progress': TIQU_MIN_PROCESS, 'message': '参数提取中...'})
+    key_map, all_data = tpl_tiqu_v8(tpl_content, file_infos,
+                                    data, config_filename,
+                                    current_app.extensions["process_pool_extension"].process_pool,
+                                    filename,metadata = metadata,scheme_type= scheme_type)
+    RedisManager.set(filename,
+                     {'status': 'pending', 'progress': TIQU_MAX_PROCESS, 'message': '生成文件中...'})
+    upload_json2xlsx(filename, all_data)
+    RedisManager.set(filename, {'status': 'done', 'progress': 100, 'message': '提取完成'})
+    # except Exception as e:
+    #     logger.error(f"参数提取异常：{e}")
+    #     RedisManager.update(filename, status='error', message=str(e), trace=traceback.format_exc())
 
     RedisManager.set(filename, {'status': 'pending', 'progress': 0, 'message': '文件读取中...'})
-    return "成功"
+    return jsonify({'output': filename})
 
 
 @bp.route('/v7/tongyi/tuili', methods=['POST'])
 def tongyi_tuili_v7():
-    files, intention_data, scheme_type = get_request_data_v7(request)
+    files, intention_data, scheme_type,metadata = get_request_data_v7(request)
     filename = f'{scheme_type}参数_推理_{uuid.uuid4()}.xlsx'
     app = current_app._get_current_object()
     
@@ -743,7 +668,7 @@ def tongyi_tuili_v7():
                     tpl_content = f.read()
 
                 config_filename = f'{scheme_type}.xlsx'
-                key_map, all_data = tpl_tuili_v7(
+                key_map, all_data = tpl_tuili_v8(
                     tpl_content,
                     data,
                     config_filename,
@@ -757,6 +682,8 @@ def tongyi_tuili_v7():
                 RedisManager.set(filename, {'status': 'done', 'progress': 100, 'message': '参数推理完成...'})
 
             except Exception as e:
+                logging.error("参数推理发生错误: %s", str(e))
+                logging.error("完整的堆栈跟踪:\n%s", traceback.format_exc())
                 RedisManager.update(filename, status='error', message=str(e), trace=traceback.format_exc())
     RedisManager.set(filename, {'status': 'pending', 'progress': 0, 'message': '文件读取中...'})
     executor.submit(background_task)
@@ -765,7 +692,7 @@ def tongyi_tuili_v7():
 
 @bp.route('/v8/tongyi/tuili', methods=['POST'])
 def tongyi_tuili_v8():
-    files, intention_data, scheme_type = get_request_data_v7(request)
+    files, intention_data, scheme_type,metadata = get_request_data_v7(request)
     filename = f'{scheme_type}参数_推理_{uuid.uuid4()}.xlsx'
     app = current_app._get_current_object()
     opts = {
@@ -782,7 +709,7 @@ def tongyi_tuili_v8():
                 tpl_content = f.read()
 
             config_filename = f'{scheme_type}.xlsx'
-            key_map, all_data = tpl_tuili_v7(
+            key_map, all_data = tpl_tuili_v8(
                 tpl_content,
                 data,
                 config_filename,
@@ -796,6 +723,7 @@ def tongyi_tuili_v8():
             RedisManager.set(filename, {'status': 'done', 'progress': 100, 'message': '参数推理完成...'})
 
         except Exception as e:
+            logger.error(f"推理异常：{e}")
             RedisManager.update(filename, status='error', message=str(e), trace=traceback.format_exc())
     RedisManager.set(filename, {'status': 'pending', 'progress': 0, 'message': '文件读取中...'})
     return jsonify({'output': filename})
@@ -815,7 +743,6 @@ def tongyi_process_v7():
     return jsonify(task)
 
 
-    
 @bp.route('/tongyi/xlsx2markdown', methods=['POST'])
 def tongyi_xlsx2markdown():
     scheme_type, data, file_contents = get_request_data(request)
@@ -855,57 +782,6 @@ def tongyi_html_word():
     result = f'/static/{docx_name}'
     return jsonify({ 'output': result })
 
-@bp.route('/test/draw', methods=['POST'])
-def test_draw():
-    req_json = request.get_json()
-    fn = req_json.get('fn')
-    args = req_json.get('args')
-    huitu_fn_data = bimports(bpath('app/utils/drawings.py'))
-    try:
-        res = huitu_fn_data.get(fn)(*args)
-        return res
-    except Exception as e:
-        logger.info(e)
-        return str(e)
-
-# 测试计算书
-@bp.route('/test/jisuanshu', methods=['POST'])
-def test_jisuanshu():
-    req_json = request.get_json()
-    return jsonify({ 'data': [{ '计算书': json.dumps(req_json, ensure_ascii=False, indent=4) }] })
-    
-@bp.route('/test/upload', methods=['POST'])
-def test_upload():
-    # 获取普通字段
-    username = request.form.get('username')
-    description = request.form.get('description')
-
-    # 获取上传的文件
-    uploaded_file = request.files.get('file')
-
-    if not uploaded_file:
-        return {"error": "File is required"}, 400
-
-    # 打印接收到的参数
-    logger.info("Username:", username)
-    logger.info("Description:", description)
-    logger.info("Filename:", uploaded_file.filename)
-
-    # 读取文件内容（如果是文本文件）
-    try:
-        content = uploaded_file.read().decode('utf-8')  # 读取并解码为字符串
-        uploaded_file.seek(0)  # 如果后续还需要使用文件对象，记得重置指针
-        logger.info("文件内容前50字：", content[:50])
-    except Exception as e:
-        return {"error": f"无法读取文件内容: {str(e)}"}, 400
-
-    return {
-        "message": "文件上传成功",
-        "username": username,
-        "description": description,
-        "filename": uploaded_file.filename,
-        "content_preview": content[:100]
-    }
 
 # 人工智能平台门户接口代理
 @bp.route('/lmp-cloud-ias-server/<path:subpath>', methods=['GET', 'POST', 'PUT', 'DELETE', 'PATCH'])
@@ -918,7 +794,7 @@ def proxy_request1(subpath):
             question = json_data.get('text')
         else:
             question = next((a for a in json_data['messages'] if a.get('role') == 'user'), {}).get('content')
-        message_data = {k: json_data.get(k) for k in ['appKey', 'agentId', 'agentVersion', 'sessionId', 'files'] if json_data.get(k)}
+        message_data = {k: json_data.get(k) for k in ['appKey', 'agentId', 'agentVersion', 'sessionId', 'files','filesInfo'] if json_data.get(k)}
         client_id = json_data.get('clientId')
         project_id = json_data.get('projectId')
         user_name = json_data.get('userName')
@@ -963,172 +839,6 @@ def proxy_request2(subpath):
     resp = balance_proxy_request(user_id, request=request, subpath=subpath, on_url=on_url, on_authorization=on_authorization, timeout=3)
     return  resp
 
-@bp.route('/test/bigmodel', methods=['POST'])
-def test_bigmodel():
-    url = 'https://open.bigmodel.cn/api/paas/v4/chat/completions'
-    headers = {
-        'Content-Type': 'application/json;charset=utf-8',
-        'Authorization': 'Bearer f7dd8dccf4e341c5800a1c67c87ef4ae.hsRdEthggIoglvmh'
-    }
-    request_data = request.get_json()
-    full_content = []
-    def generate():
-        with requests.request("POST", url=url, headers=headers, data=json.dumps(request_data), stream=True) as r:
-            for chunk in r.iter_content(chunk_size=None, decode_unicode=True):
-                if chunk:
-                    yield chunk  # 直接转发给前端
-                    
-                    # 解析 data: 行，提取 content 字段
-                    lines = chunk.strip().splitlines()
-                    for line in lines:
-                        if line.startswith("data:"):
-                            index = line.find('{')
-                            if index < -1:
-                                continue
-                            data_str = line[index:]
-                            if data_str:
-                                try:
-                                    data = json.loads(data_str)
-                                    # ['choices'][0]['delta']['content']
-                                    content = data['choices'][0]['delta']['content']
-                                    if content:
-                                        full_content.append(content)
-                                except json.JSONDecodeError:
-                                    pass  # 忽略非 JSON 内容
-        logger.info('full_content = %s' % "".join(full_content))
-    return Response(generate(), mimetype="text/event-stream")
-
-@bp.route('/test/text', methods=['POST'])
-def test_text():
-    # 获取原始二进制数据
-    raw_data = request.data
-
-    # 获取解码后的文本（自动使用请求头中的编码）
-    # text_data = request.get_data(as_text=True)
-
-    # 或者明确指定编码（如UTF-8）
-    text_data_utf8 = raw_data.decode('utf-8')
-
-    return jsonify(text_data_utf8)
-
-@bp.route('/test/tiqu', methods=['POST'])
-def test_tiqu():
-    intention_data = request.args.get('intention_data')  # 假设有一个名为 textField 的文本字段
-    if not isinstance(intention_data, str):
-        raise Exception('intention_data 必须是字符串')
-
-    intention_data = extract_intention_data(intention_data)
-    scheme_type = intention_data.get('方案类型')
-    # sleep(1200) 测试dify网关超时
-    if not scheme_type:
-        raise Exception('方案类型不能为空')
-
-    # model = request.args.get('model')
-    # url = request.args.get('url')
-    # authorization = request.args.get('authorization')
-    # temperature = gfloat(request.args.get('temperature', 0))
-    user_content = request.data.decode('utf-8')
-    match = re.search(r'(.*?【文本】：.*?\"\"\")(.*?)(\"\"\".*)', user_content, re.DOTALL)
-    if not match:
-        raise Exception('reg 未匹配')
-    content = match.groups()[1]
-    match1 = re.search(r'<\s*title.*?>(.*?)</\s*title\s*>', content, re.DOTALL)
-    filename = match1.groups()[0] if match1 else 'test.html'
-    file_path = Path(filename)
-    filename = f'{file_path.stem}.html'
-    
-    # content = del_element(match.groups()[1])
-    # contents = workflow_clip_contents.main([content]).get('result', [])
-    # user_contents = [f'{match.groups()[0]}{a}{match.groups()[2]}' for a in contents]
-    file_info = {
-        'filename': filename,
-        'content': content
-    }
-
-    config_filename = f'{scheme_type}.xlsx'
-    tpl_path = Path(f'app/static/{scheme_type}.html').resolve()
-    with open(tpl_path, "r", encoding="utf-8") as f:
-        tpl_content = f.read()
-
-    key_map, all_data = tpl_tiqu_v7(tpl_content, [file_info], {}, config_filename,
-                         current_app.extensions["process_pool_extension"].process_pool, None)
-    
-    # tiqu_data = {k: v for k, v in merged_res.items() if k in tiqu_config}
-    # loss_keys = {k: v for k, v in tiqu_config.items() if k not in merged_res}
-    return jsonify(all_data.get('提取', {}))
-
-# 将提示词完整打印出来
-# 传入提示词，调用大模型惊醒提取测试
-@bp.route('/test/tiqu_prompt', methods=['POST'])
-def test_get_prompt():
-    intention_data = request.form.get('intention_data')  # 假设有一个名为 textField 的文本字段
-    if not isinstance(intention_data, str):
-        raise Exception('intention_data 必须是字符串')
-    intention_data = extract_intention_data(intention_data)
-    scheme_type = intention_data.get('方案类型')
-    
-    file = request.files.get('file')
-    if not file:
-        raise Exception('请通过 form-data 上传文件')
-    # 获取文件内容为 BytesIO 对象
-    file_bytesio = BytesIO(file.read())
-    # 重置文件指针位置（因为 read() 会移动指针到末尾）
-    file_bytesio.seek(0)
-    
-    images_dir = Path(f'app/static/images/{scheme_type}')
-    # 创建该目录及其所有不存在的父目录（包括祖父文件夹）
-    images_dir.mkdir(parents=True, exist_ok=True)
-    
-    opts = {
-        'scheme_type': scheme_type,
-    }
-    file_read_res = read_fmted_file((file.filename, file_bytesio, opts))
-    content = file_read_res.get('content')
-    # content = del_element(content)
-
-    # cliped_contents = workflow_clip_contents.main([content]).get('result', [])
-
-    config_filename = f'{scheme_type}.xlsx'
-    tpl_path = Path(f'app/static/{scheme_type}.html').resolve()
-
-    with open(tpl_path, "r", encoding="utf-8") as f:
-        tpl_content = f.read()
-    key_map_origin_key, tpl_default_data = content2tpl_data(tpl_content)
-    sankua_config = get_sankua_config(config_filename, *key_map_origin_key.keys())
-    tiqu_config = {a.get('参数名称'): a.get('提取') for a in sankua_config if a.get('参数名称') and a.get('提取') }
-
-    user_content = tiqu_prompt(content, tiqu_config)
-
-    # user_content = user_content.replace('"', r"\"")
-    # return jsonify(user_content)
-    return user_content
-
-@bp.route('/test/reg_find', methods=['POST'])
-def test_reg_find():
-    file = request.files.get('file')
-    param_reg = request.form.get('param_reg')
-    separator_reg = request.form.get('separator_reg')
-    file_bytesio = BytesIO(file.read())
-    file_bytesio.seek(0)
-    file_read_res = read_fmted_file((file.filename, file_bytesio))
-    
-    content = file_read_res.get('content')
-    if not separator_reg:
-        return content
-    
-    lines = re.split(separator_reg, content)
-    if not param_reg:
-        return jsonify(lines)
-    
-    res = []
-    for a in lines:
-        all = re.findall(param_reg, a)
-        if all:
-            res.append({
-                "findall": all,
-                "line": a,
-            })
-    return jsonify(res)
     
 @bp.route('/tongyi/parse-word', methods=['POST'])
 def parse_word():
@@ -1202,7 +912,27 @@ def parse_word():
     except Exception as e:
         return jsonify({"filename": filename if 'filename' in locals() else 'unknown', "error": str(e)}), 500
 
+@bp.route('/tongyi/check', methods=['POST'])
+@deprecated
+def tongyi_check():
+    req_json = request.get_json()
+    # **创建新任务**
+    files = req_json.get("files", [])
+    if not files:
+        return jsonify({"error": "filename 和 files 不能为空"}), 400
+    intention_data = extract_intention_data(req_json.get("intention_data", ''))
+    task_id = str(uuid.uuid4())
 
+    # 初始化 Redis 状态
+    RedisManager.set(task_id, {
+        'status': 'pending',
+        'progress': 0,
+        'message': '任务已提交'
+    })
+    start_document_review_task(task_id, files, intention_data)
+    return jsonify({'output': task_id})
+
+@deprecated
 def start_document_review_task(filename, files, intention_data):
     app_config = current_app.config.copy()  # 复制当前配置
     def run_task():
@@ -1322,27 +1052,6 @@ def start_document_review_task(filename, files, intention_data):
 
     threading.Thread(target=run_task, daemon=True).start()
 
-
-@bp.route('/tongyi/check', methods=['POST'])
-def tongyi_check():
-    req_json = request.get_json()
-    # **创建新任务**
-    files = req_json.get("files", [])
-    if not files:
-        return jsonify({"error": "filename 和 files 不能为空"}), 400
-    intention_data = extract_intention_data(req_json.get("intention_data", ''))
-    task_id = str(uuid.uuid4())
-
-    # 初始化 Redis 状态
-    RedisManager.set(task_id, {
-        'status': 'pending',
-        'progress': 0,
-        'message': '任务已提交'
-    })
-    start_document_review_task(task_id, files, intention_data)
-    return jsonify({'output': task_id})
-
-
 # 优化后（增加重试和模型切换） 2025-8-6
 @bp.route('/v7/tongyi/check', methods=['POST'])
 def tongyi_check_v7():
@@ -1365,7 +1074,6 @@ def tongyi_check_v7():
     start_document_review_task_v7_sync(task_id, files, intention_data)
 
     return jsonify({'output': task_id})
-
 
 # 核心任务入口（优化后）2025-08-05 #
 def start_document_review_task_v7_sync(task_id: str, files: list[bytes], intention_data: dict):
@@ -1668,6 +1376,36 @@ def start_document_review_task_v7_sync(task_id: str, files: list[bytes], intenti
     # 以守护线程后台运行
     threading.Thread(target=run_task, daemon=True).start()
 
+@bp.route('/v7/table/preview', methods=['POST'])
+@JsonSerializer()
+def preview_table():
+    payload = request.get_json(force=True) or {}
+    scheme_type = payload.get('schemeType')  # 业务类型 跨高速、跨铁路、跨输电线
+    type_name  = payload['typeName']  # 表格名称
+    version     = payload['version']  # 版本号
+    ctx         = payload.get('context', {})  # 上下文数据
+    need_html = payload.get('needHtml', {})  # 是否需要渲染 HTML
+
+    # 渲染表格，填充 ctx['_table_vals']
+    _html = render_table(type_name, version, ctx, scheme_type)
+    raw_vals = ctx.get('_table_vals', {}).get(type_name, {}) or {}
+    # 从配置读取规则
+    rules = FIELD_RULES.get((type_name, version), [])
+
+    # 格式化处理
+    vals = {}
+    for rule in rules:
+        raw_key = rule['raw_key']
+        display_key = rule['display_key']
+        formula = rule['formula']
+
+        raw_value = raw_vals.get(display_key)
+        formatted_value = apply_formula(formula, raw_value)
+        vals[raw_key] = formatted_value
+    if need_html:
+        vals.update({type_name: _html})
+    return AjaxResponse.from_success(data={"version": version,"vals": vals})
+
 
 def set_task_status(task_id: str, data: dict):
     """
@@ -1679,3 +1417,5 @@ def set_task_status(task_id: str, data: dict):
     """
     key = f"{task_id}"
     RedisManager.set(key, data)
+
+

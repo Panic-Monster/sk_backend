@@ -1,0 +1,192 @@
+# 这里配置A、B表还有A/B表的规则
+FIELD_RULES = {
+    ('施工工器具配置计划表', '档距在200米及以下'): [
+        {
+            "raw_key": "眼镜滑车规格",
+            "display_key": "眼镜滑车__眼镜滑车__规格",
+            "formula": "fmt_pick(value,'left')"
+        },
+        {
+            "raw_key": "承载索规格",
+            "display_key": "迪尼玛绳__承载索__规格",
+            "formula": "fmt_pick(value,'left')"
+        },
+        {
+            "raw_key": "承载索长度",
+            "display_key": "迪尼玛绳__承载索__规格",
+            "formula": "fmt_pick(value,'right')"
+        },
+        {
+            "raw_key": "牵网绳规格",
+            "display_key": "迪尼玛绳__牵网绳__规格",
+            "formula": "fmt_pick(value,'left')"
+        },
+        {
+            "raw_key": "牵网绳长度",
+            "display_key": "迪尼玛绳__牵网绳__规格",
+            "formula": "fmt_pick(value,'right')"
+        },
+        {
+            "raw_key": "绝缘杆直径",
+            "display_key": "绝缘撑杆__组合网装置__规格",
+            "formula": "fmt_pick(value,'left')"
+        },
+        {
+            "raw_key": "绝缘杆长度",
+            "display_key": "绝缘撑杆__组合网装置__规格",
+            "formula": "fmt_pick(value,'right')"
+        },
+        {
+            "raw_key": "封网绳直径",
+            "display_key": "封网绳__组合网装置__规格",
+            "formula": "fmt_pick(value,'left')"
+        },
+        {
+            "raw_key": "封网绳长度",
+            "display_key": "封网绳__组合网装置__规格",
+            "formula": "fmt_pick(value,'right')"
+        },
+        {
+            "raw_key": "非绝缘段钢丝绳规格",
+            "display_key": "钢丝绳套__承载索非绝缘段__规格",
+            "formula": ""
+        },
+        {
+            "raw_key": "地锚规格",
+            "display_key": "地锚__承载索锚固及机动绞磨锚固__规格",
+            "formula": ""
+        },
+        {
+            "raw_key": "承载索公称直径",
+            "display_key": "迪尼玛绳__承载索__规格",
+            "formula": "fmt_pick(value, 'phi')"
+        },
+
+    ],
+    ('施工工器具配置计划表', '档距在200米～300米'): [
+        {
+            "raw_key": "眼镜滑车规格",
+            "display_key": "眼镜滑车__眼镜滑车__规格",
+            "formula": "fmt_pick(value,'left')"
+        },
+        {
+            "raw_key": "承载索规格",
+            "display_key": "迪尼玛绳__承载索__规格",
+            "formula": "fmt_pick(value,'left')"
+        },
+        {
+            "raw_key": "承载索长度",
+            "display_key": "迪尼玛绳__承载索__规格",
+            "formula": "fmt_pick(value,'right')"
+        },
+        {
+            "raw_key": "牵网绳规格",
+            "display_key": "迪尼玛绳__牵网绳__规格",
+            "formula": "fmt_pick(value,'left')"
+        },
+        {
+            "raw_key": "牵网绳长度",
+            "display_key": "迪尼玛绳__牵网绳__规格",
+            "formula": "fmt_pick(value,'right')"
+        },
+        {
+            "raw_key": "绝缘杆直径",
+            "display_key": "绝缘撑杆__组合网装置__规格",
+            "formula": "fmt_pick(value,'left')"
+        },
+        {
+            "raw_key": "绝缘杆长度",
+            "display_key": "绝缘撑杆__组合网装置__规格",
+            "formula": "fmt_pick(value,'right')"
+        },
+        {
+            "raw_key": "封网绳直径",
+            "display_key": "封网绳__组合网装置__规格",
+            "formula": "fmt_pick(value,'left')"
+        },
+        {
+            "raw_key": "封网绳长度",
+            "display_key": "封网绳__组合网装置__规格",
+            "formula": "fmt_pick(value,'right')"
+        },
+        {
+            "raw_key": "非绝缘段钢丝绳规格",
+            "display_key": "钢丝绳套__承载索非绝缘段__规格",
+            "formula": ""
+        },
+        {
+            "raw_key": "地锚规格",
+            "display_key": "地锚__承载索锚固及机动绞磨锚固__规格",
+            "formula": ""
+        },
+        {
+            "raw_key": "承载索公称直径",
+            "display_key": "迪尼玛绳__承载索__规格",
+            "formula": "fmt_pick(value, 'phi')"
+        },
+
+    ],
+    ('施工工器具配置计划表', '档距在300米～400米'): [
+            {
+                "raw_key": "眼镜滑车规格",
+                "display_key": "眼镜滑车__眼镜滑车__规格",
+                "formula": "fmt_pick(value,'left')"
+            },
+            {
+                "raw_key": "承载索规格",
+                "display_key": "迪尼玛绳__承载索__规格",
+                "formula": "fmt_pick(value,'left')"
+            },
+            {
+                "raw_key": "承载索长度",
+                "display_key": "迪尼玛绳__承载索__规格",
+                "formula": "fmt_pick(value,'right')"
+            },
+            {
+                "raw_key": "牵网绳规格",
+                "display_key": "迪尼玛绳__牵网绳__规格",
+                "formula": "fmt_pick(value,'left')"
+            },
+            {
+                "raw_key": "牵网绳长度",
+                "display_key": "迪尼玛绳__牵网绳__规格",
+                "formula": "fmt_pick(value,'right')"
+            },
+            {
+                "raw_key": "绝缘杆直径",
+                "display_key": "绝缘撑杆__组合网装置__规格",
+                "formula": "fmt_pick(value,'left')"
+            },
+            {
+                "raw_key": "绝缘杆长度",
+                "display_key": "绝缘撑杆__组合网装置__规格",
+                "formula": "fmt_pick(value,'right')"
+            },
+            {
+                "raw_key": "封网绳直径",
+                "display_key": "封网绳__组合网装置__规格",
+                "formula": "fmt_pick(value,'left')"
+            },
+            {
+                "raw_key": "封网绳长度",
+                "display_key": "封网绳__组合网装置__规格",
+                "formula": "fmt_pick(value,'right')"
+            },
+            {
+                "raw_key": "非绝缘段钢丝绳规格",
+                "display_key": "钢丝绳套__承载索非绝缘段__规格",
+                "formula": ""
+            },
+            {
+                "raw_key": "地锚规格",
+                "display_key": "地锚__承载索锚固及机动绞磨锚固__规格",
+                "formula": ""
+            },
+            {
+                "raw_key": "承载索公称直径",
+                "display_key": "迪尼玛绳__承载索__规格",
+                "formula": "fmt_pick(value, 'phi')"
+            },
+
+        ],
+}

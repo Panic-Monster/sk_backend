@@ -21,6 +21,8 @@ class Message(db.Model):
     question = db.Column('question', db.Text, nullable=False)
     answer = db.Column('answer', db.Text, nullable=False)
     files = db.Column('files', db.JSON)
+    # 上传的文件信息，文件映射信息
+    filesInfo = db.Column('files_info', db.JSON)
     createdAt = db.Column('created_at', db.DateTime, server_default=text('NOW()'), nullable=False)
     updatedAt = db.Column('updated_at', db.DateTime, server_default=text('NOW()'), onupdate=datetime.now, nullable=False)
     

@@ -1,0 +1,480 @@
+# -*- coding: utf-8 -*-
+"""
+施工图设计说明书 提取器 v2.2
+- 仅正文提取：设计风速、覆冰厚度、导线/地线/光缆型号
+- 表格按“型号行”就近表头取：截面/外径/弹性模量/膨胀系数/计算重量/额定(最小)拉断力/安全系数
+- 兼容：OPGW-36B1.3(G.652D)-150、JLB20A-150、JL1/G3A-1250/70 等写法
+"""
+from __future__ import annotations
+
+import json
+import re
+from typing import List, Dict, Tuple
+from docx import Document
+
+from app.utils.unit_normalization import remove_units_except_special_shapes
+
+
+# ================= 基础 =================
+def norm(s: str) -> str:
+    if not isinstance(s, str):
+        return ""
+    s = (s.replace("：", "：")
+           .replace(":", "：")
+           .replace("—", "-").replace("－", "-").replace("–", "-")
+           .replace("～", "~")
+           .replace("／", "/")     # m／s -> m/s
+           .replace("×", "x"))     # 6×JL -> 6xJL
+    s = re.sub(r"[\u00A0\t ]+", " ", s)
+    return s.strip()
+
+def simp(s: str) -> str:
+    return re.sub(r"\s+", "", norm(s))
+
+def read_docx_to_lines_and_tables(doc_path: str) -> tuple[list[str], list[list[list[str]]]]:
+    doc = Document(doc_path)
+    lines: List[str] = []
+    tables: List[List[List[str]]] = []
+    for p in doc.paragraphs:
+        t = p.text.strip()
+        if t:
+            lines.append(norm(t))
+    for tb in doc.tables:
+        grid = []
+        for row in tb.rows:
+            row_vals = []
+            for cell in row.cells:
+                txt = "\n".join(norm(p.text) for p in cell.paragraphs if p.text.strip())
+                row_vals.append(txt)
+            grid.append(row_vals)
+        tables.append(grid)
+    return lines, tables
+
+def cleanup_value(v: str) -> str:
+    if not v:
+        return ""
+    v = v.strip()
+    v = re.sub(r"[，,。；;]+$", "", v)
+    return v
+
+def uniq_keep_order(items: List[str]) -> List[str]:
+    seen = set()
+    out = []
+    for x in items:
+        k = (x or "").strip()
+        if not k:
+            continue
+        kk = k.lower()
+        if kk in seen:
+            continue
+        seen.add(kk)
+        out.append(k)
+    return out
+
+# ================= 正文提取（只文本） =================
+NUM = r"[0-9]+(?:\.[0-9]+)?"
+
+RE_WIND_LIST = re.compile(
+    # 如：风速 27m/s 、29m/s 、31m/s   或  基本风速 27m/s/29m/s/31m/s
+    r"(?:基本)?风速[^。\n\r]*?((?:" + NUM + r")\s*(?:m\s*/\s*s|m/?s|米/?秒)(?:\s*[、/,；;]\s*(?:" + NUM + r")\s*(?:m\s*/\s*s|m/?s|米/?秒))*)",
+    re.I,
+)
+
+RE_WIND_SINGLE = re.compile(
+    r"设计风速(?:(?:为|[:：]|取值为|取值|约)\s*|.{0,12}?)(" + NUM + r")\s*(?:m\s*/\s*s|m/?s|米/?秒)",
+    re.I,
+)
+
+RE_ICE_LIST = re.compile(
+    # 冰：10mm 或 覆冰 10mm（可枚举）
+    r"(?:覆冰|冰)[^。\n\r]*?((?:" + NUM + r")\s*(?:mm|毫米)(?:\s*[、/,；;]\s*(?:" + NUM + r")\s*(?:mm|毫米))*)",
+    re.I,
+)
+
+RE_ICE_SINGLE = re.compile(
+    r"覆冰厚度(?:(?:为|[:：]|取值为|取值|约)\s*|.{0,12}?)(" + NUM + r")\s*(?:mm|毫米)",
+    re.I,
+)
+
+# 导线型号：6xJL1/G3A-1250/70 或 JL1/G2A-1000/80
+PAT_CONDUCTOR_BASE = r"JL[0-9]/G[0-9]A-\d+/\d+"
+RE_CONDUCTOR = re.compile(r"(?:\b(?:\d+x)?\s*)(" + PAT_CONDUCTOR_BASE + r")\b", re.I)
+
+# 光缆/地线型号（只文本）
+# 允许括号、点号、小数、斜杠
+RE_OPGW = re.compile(r"\b(OPGW[\-\s]?[0-9A-Za-z\.\(\)\/\-_]+)\b", re.I)
+RE_ADSS = re.compile(r"\b(ADSS[\-\s]?[0-9A-Za-z\.\(\)\/\-_]+)\b", re.I)
+RE_GW_METAL = re.compile(r"\b(JLB[0-9A-Z]*-\d+)\b", re.I)
+
+# ================= 表格口径 =================
+# 列头关键词
+COL_PATTERNS = {
+    "总截面": re.compile(r"(?:截面积|总截面)", re.I),  # 后续对“计算截面积(铝/钢/总)”做二次处理
+    "外径": re.compile(r"(?:外径|直径)", re.I),
+    "弹性模量": re.compile(r"(?:综合)?弹性(?:模量|系数)", re.I),
+    "膨胀系数": re.compile(r"(?:线|温度)?膨胀系(?:数)?|综合(?:线|温度)?膨胀系(?:数)?", re.I),
+    "计算重量": re.compile(r"(?:单位质量|单位重量|计算质量|计算重量)", re.I),
+    "额定拉断力": re.compile(r"(?:额定|最小)?(?:破断)?拉断?力", re.I),  # 兼容“最小拉断力/破断力”
+    "安全系数": re.compile(r"(?:设计)?安全系数", re.I),
+    "_型号列": re.compile(r"(?:型号|规格)", re.I),
+    "_截面积块": re.compile(r"计算?\s*截面积", re.I),  # 识别“计算截面积(铝/钢/总)”
+}
+
+NUM_MM2 = re.compile(r"(" + NUM + r")\s*(?:mm2|mm²|mm\^?2)", re.I)
+
+def _normalize_model_for_match(m: str) -> str:
+    return re.sub(r"[\s\-]", "", (m or "")).lower()
+
+def _row_contains_model(row: List[str], model_norm: str) -> bool:
+    for cell in row:
+        if not cell:
+            continue
+        if model_norm in _normalize_model_for_match(cell):
+            return True
+    return False
+
+def _score_header_row(row: List[str]) -> int:
+    hits = 0
+    for c in row:
+        s = c or ""
+        for k, pat in COL_PATTERNS.items():
+            if k.startswith("_"):
+                # 型号列/截面积块命中也加分
+                if pat.search(s):
+                    hits += 1
+            else:
+                if pat.search(s):
+                    hits += 1
+    return hits
+
+def _find_near_header(grid: List[List[str]], model_r: int, look_up: int = 6) -> Tuple[int | None, Dict[str, int]]:
+    if not grid:
+        return None, {}
+    start = max(0, model_r - look_up)
+    best_idx, best_hits, best_map = None, -1, {}
+    for r_idx in range(start, model_r + 1):
+        row = grid[r_idx]
+        score = _score_header_row(row)
+        if score > best_hits and score >= 2:
+            colmap = {}
+            for c_idx, cell in enumerate(row):
+                s = cell or ""
+                for key, pat in COL_PATTERNS.items():
+                    if pat.search(s):
+                        colmap.setdefault(key, c_idx)
+            best_idx, best_hits, best_map = r_idx, score, colmap
+    return best_idx, best_map
+
+def _first_number_mm2(s: str) -> str | None:
+    if not s:
+        return None
+    m = NUM_MM2.search(s.replace(" ", ""))
+    return m.group(1) if m else None
+
+def _prefer_total_in_block(grid: List[List[str]], start_r: int, col_idx: int, max_down: int = 4) -> str | None:
+    """
+    处理“计算截面积(铝/钢/总)”：从 start_r 向下找“总/合计”的 mm2；找不到就取附近出现的最后一个 mm2，或铝+钢求和
+    """
+    # 1) 优先：同列向下若出现“总/合计”所在行的 mm2
+    C = len(grid[0]) if grid else 0
+    for rr in range(start_r, min(start_r + max_down, len(grid))):
+        row = grid[rr]
+        left = ""
+        if col_idx - 1 >= 0 and col_idx - 1 < len(row):
+            left = row[col_idx - 1] or ""
+        if re.search(r"(总|合计)", left):
+            v = _first_number_mm2(row[col_idx] if col_idx < len(row) else "")
+            if v:
+                return v
+
+    # 2) 次优：在块内向下扫描同列的所有 mm2，取“最后一个”视为总
+    cand = []
+    for rr in range(start_r, min(start_r + max_down, len(grid))):
+        row = grid[rr]
+        v = _first_number_mm2(row[col_idx] if col_idx < len(row) else "")
+        if v:
+            cand.append(v)
+    if cand:
+        return cand[-1]
+
+    # 3) 兜底：若“铝/钢”在相邻列，尝试找“铝/钢”所在列并相加（结构复杂时略过）
+    # ——该兜底为保守实现，避免误加。可按你后续样本再扩展。
+    return None
+
+
+def _find_model_cells(grid: list[list[str]], model_norm: str) -> list[tuple[int,int]]:
+    hits = []
+    for r, row in enumerate(grid):
+        for c, cell in enumerate(row):
+            if not cell:
+                continue
+            if model_norm in _normalize_model_for_match(cell):
+                hits.append((r, c))
+    return hits
+
+def _find_row_by_label(grid: list[list[str]], pat: re.Pattern, prefer_left=True) -> int | None:
+    """返回匹配该行标签的行号；对左侧列命中给予优先"""
+    best = None
+    best_score = 10**9
+    for r, row in enumerate(grid):
+        for c, cell in enumerate(row):
+            if not cell:
+                continue
+            if pat.search(cell):
+                score = c if prefer_left else 0
+                if score < best_score:
+                    best, best_score = r, score
+    return best
+
+def _find_total_in_block(grid: list[list[str]], start_r: int, col_j: int, max_down: int = 8) -> str | None:
+    """在“计算截面积”块自 start_r 往下，优先找‘总/合计’行第 col_j 列；退化取块内最后一个 mm²"""
+    C = len(grid[0]) if grid else 0
+    # 1) 找“总/合计”
+    for rr in range(start_r, min(start_r + max_down, len(grid))):
+        row = grid[rr]
+        left = " ".join((row[0] or "", row[1] or "")) if len(row) >= 2 else (row[0] if row else "")
+        if ROW_PATTERNS["_总行"].search(left or ""):
+            v = row[col_j] if col_j < len(row) else ""
+            v = cleanup_value(v or "")
+            if v:
+                return v
+    # 2) 次优：块内向下扫描同列的所有带 mm² 的文本，取最后一个
+    cand = []
+    for rr in range(start_r, min(start_r + max_down, len(grid))):
+        row = grid[rr]
+        raw = row[col_j] if col_j < len(row) else ""
+        m = NUM_MM2.search((raw or "").replace(" ", ""))
+        if m:
+            cand.append(cleanup_value(raw))
+    if cand:
+        return cand[-1]
+    return None
+
+def extract_by_model_from_tables(tables: list[list[list[str]]], model: str) -> dict[str, str]:
+    """
+    累积式：在所有表里找包含 model 的列，按“行标签”取该列的值，直到把需要的键都填满。
+    兼容两类表：
+      - 横表：型号在上方一行，不同区段占不同列；参数在下方若干行 -> 用“型号所在列”当取值列
+      - 竖表：左列是项目，右列是值 -> 型号通常同一列，仍可用“型号所在列”取右值
+    """
+    if not model:
+        return {}
+
+    wanted_keys = ["总截面", "外径", "弹性模量", "膨胀系数", "计算重量", "额定拉断力", "安全系数"]
+    filled = {k: False for k in wanted_keys}
+    result: dict[str, str] = {}
+
+    model_norm = _normalize_model_for_match(model)
+
+    for grid in tables:
+        if not grid:
+            continue
+
+        # 找到所有“型号单元格”
+        model_cells = _find_model_cells(grid, model_norm)
+        if not model_cells:
+            continue
+
+        for (r_model, c_model) in model_cells:
+            j = c_model  # 取值列即型号所在列
+
+            def take_row_val(row_idx: int | None) -> str:
+                if row_idx is None:
+                    return ""
+                row = grid[row_idx]
+                if j < len(row):
+                    return cleanup_value(row[j] or "")
+                return ""
+
+            # —— 常规行：按行标签取值
+            def fill_one(logical_key: str, pat: re.Pattern):
+                if filled[logical_key]:
+                    return
+                ridx = _find_row_by_label(grid, pat)
+                v = take_row_val(ridx)
+                if v:
+                    result[logical_key] = v
+                    filled[logical_key] = True
+
+            fill_one("外径", ROW_PATTERNS["外径"])
+            fill_one("弹性模量", ROW_PATTERNS["弹性模量"])
+            fill_one("膨胀系数", ROW_PATTERNS["膨胀系数"])
+            fill_one("计算重量", ROW_PATTERNS["计算重量"])
+            fill_one("额定拉断力", ROW_PATTERNS["额定拉断力"])
+            fill_one("安全系数", ROW_PATTERNS["安全系数"])
+
+            # —— 截面积块（优先“总/合计”，否则块内最后一个 mm²）
+            if not filled["总截面"]:
+                ridx_blk = _find_row_by_label(grid, ROW_PATTERNS["_截面积块"])
+                if ridx_blk is not None:
+                    v = _find_total_in_block(grid, ridx_blk + 1, j, max_down=8)
+                    if v:
+                        result["总截面"] = v
+                        filled["总截面"] = True
+                else:
+                    # 有些表直接“总截面(mm2)”一行
+                    ridx = _find_row_by_label(grid, ROW_PATTERNS["总截面"])
+                    v = take_row_val(ridx)
+                    if v:
+                        result["总截面"] = v
+                        filled["总截面"] = True
+
+            # 如果这一张表已经补齐了所有想要的键，可以提前结束整个函数
+            if all(filled.values()):
+                return result
+
+        # 继续看下一张表，累加还没填的键
+        if all(filled.values()):
+            break
+
+    return result
+
+# ================= 输出字段 =================
+PARAMS = [
+    # 文本-only
+    "跨越地点设计风速", "跨越地点覆冰厚度",
+
+    # 导线
+    "导线型号", "导线型号_全部",
+    "导线总截面", "导线外径", "导线弹性模量", "导线膨胀系数",
+    "导线计算重量", "导线额定拉断力", "导线安全系数",
+
+    # 地线
+    "地线型号",
+    "地线总截面", "地线外径", "地线弹性模量", "地线膨胀系数",
+    "地线计算重量", "地线额定拉断力", "地线安全系数",
+
+    # 光缆1/2
+    "光缆1型号", "光缆1总截面", "光缆1外径", "光缆1弹性模量", "光缆1膨胀系数", "光缆1计算重量", "光缆1额定拉断力", "光缆1安全系数",
+    "光缆2型号", "光缆2总截面", "光缆2外径", "光缆2弹性模量", "光缆2膨胀系数", "光缆2计算重量", "光缆2额定拉断力", "光缆2安全系数",
+]
+
+ROW_PATTERNS = {
+    "总截面": re.compile(r"(?:计算)?\s*截面积|总截面", re.I),
+    "外径": re.compile(r"(?:外径|直径)", re.I),
+    "弹性模量": re.compile(r"(?:综合)?\s*弹性(?:模量|系数)", re.I),             # 兼容 “弹性模量(GPa)”
+    "膨胀系数": re.compile(r"(?:线|温度)?\s*膨胀系(?:数)?|综合(?:线|温度)?膨胀系(?:数)?", re.I),  # 兼容 “线膨胀系数(10^-6/℃)”
+    "计算重量": re.compile(r"(?:单位质量|单位重量|计算质量|计算重量)", re.I),      # 兼容 “单位质量(kg/km)”
+    "额定拉断力": re.compile(r"(?:额定|最小)?(?:破断)?拉断?力", re.I),            # 兼容 “最小拉断力(kN)”
+    "安全系数": re.compile(r"安全系数", re.I),
+    "_截面积块": re.compile(r"计算?\s*截面积", re.I),
+    "_总行": re.compile(r"(?:^|[^一-龥])(总|合计)(?:$|[^一-龥])", re.I),
+}
+
+
+# ================= 主流程 =================
+def _pick_wind(text: str) -> str:
+    # 优先抓“列举式”
+    m = RE_WIND_LIST.search(text)
+    if m:
+        # 规范化形如 “27m/s、29m/s、31m/s” -> 保持原单位
+        raw = m.group(1)
+        items = re.findall(r"(" + NUM + r")\s*(?:m\s*/\s*s|m/?s|米/?秒)", raw, flags=re.I)
+        items = uniq_keep_order(items)
+        if items:
+            return "、".join([f"{a}m/s" for a in items])
+    # 其次抓“单值写法”
+    m = RE_WIND_SINGLE.search(text)
+    if m:
+        return f"{m.group(1)}m/s"
+    return ""
+
+def _pick_ice(text: str) -> str:
+    m = RE_ICE_LIST.search(text)
+    if m:
+        raw = m.group(1)
+        items = re.findall(r"(" + NUM + r")\s*(?:mm|毫米)", raw, flags=re.I)
+        items = uniq_keep_order(items)
+        if items:
+            return "、".join([f"{a}mm" for a in items])
+    m = RE_ICE_SINGLE.search(text)
+    if m:
+        return f"{m.group(1)}mm"
+    return ""
+
+def extract(doc_path: str) -> Dict[str, str]:
+    lines, tables = read_docx_to_lines_and_tables(doc_path)
+    text = "\n".join(lines)
+    out: Dict[str, str] = {k: "" for k in PARAMS}
+
+    # 1) 文本-only：风速/覆冰
+    out["跨越地点设计风速"] = _pick_wind(text)
+    out["跨越地点覆冰厚度"] = _pick_ice(text)
+
+    # 2) 文本-only：导线/地线/光缆型号
+    conductors = uniq_keep_order([m.group(1) for m in RE_CONDUCTOR.finditer(text)])
+    if conductors:
+        out["导线型号"] = conductors[0]                    # 任取 1 个（取第一个）
+        out["导线型号_全部"] = "、".join(conductors)
+
+    opgws  = uniq_keep_order([m.group(1) for m in RE_OPGW.finditer(text)])
+    adsss  = uniq_keep_order([m.group(1) for m in RE_ADSS.finditer(text)])
+    jlbs   = uniq_keep_order([m.group(1) for m in RE_GW_METAL.finditer(text)])
+
+    # 地线：优先非光缆（JLB…），否则退到 OPGW/ADSS
+    picked_gw = jlbs[0] if jlbs else (opgws[0] if opgws else (adsss[0] if adsss else ""))
+    if picked_gw:
+        out["地线型号"] = picked_gw
+
+    # 光缆：第1 -> 光缆1，第2 -> 光缆2
+    cables = uniq_keep_order(opgws + adsss)
+    if cables:
+        out["光缆1型号"] = cables[0]
+        if len(cables) >= 2:
+            out["光缆2型号"] = cables[1]
+
+    # 3) 表格：按“已选型号”去取参数
+    # 导线参数
+    if out["导线型号"]:
+        vals = extract_by_model_from_tables(tables, out["导线型号"])
+        if vals:
+            out["导线总截面"] = vals.get("总截面", "")
+            out["导线外径"] = vals.get("外径", "")
+            out["导线弹性模量"] = vals.get("弹性模量", "")
+            out["导线膨胀系数"] = vals.get("膨胀系数", "")
+            out["导线计算重量"] = vals.get("计算重量", "")
+            out["导线额定拉断力"] = vals.get("额定拉断力", "")
+            out["导线安全系数"] = vals.get("安全系数", "")
+
+    # 地线参数
+    if out["地线型号"]:
+        vals = extract_by_model_from_tables(tables, out["地线型号"])
+        if vals:
+            out["地线总截面"] = vals.get("总截面", "")
+            out["地线外径"] = vals.get("外径", "")
+            out["地线弹性模量"] = vals.get("弹性模量", "")
+            out["地线膨胀系数"] = vals.get("膨胀系数", "")
+            out["地线计算重量"] = vals.get("计算重量", "")
+            out["地线额定拉断力"] = vals.get("额定拉断力", "")
+            out["地线安全系数"] = vals.get("安全系数", "")
+
+    # 光缆1参数
+    if out["光缆1型号"]:
+        vals = extract_by_model_from_tables(tables, out["光缆1型号"])
+        if vals:
+            out["光缆1总截面"] = vals.get("总截面", "")
+            out["光缆1外径"] = vals.get("外径", "")
+            out["光缆1弹性模量"] = vals.get("弹性模量", "")
+            out["光缆1膨胀系数"] = vals.get("膨胀系数", "")
+            out["光缆1计算重量"] = vals.get("计算重量", "")
+            out["光缆1额定拉断力"] = vals.get("额定拉断力", "")
+            out["光缆1安全系数"] = vals.get("安全系数", "")
+
+    # 光缆2参数
+    if out["光缆2型号"]:
+        vals = extract_by_model_from_tables(tables, out["光缆2型号"])
+        if vals:
+            out["光缆2总截面"] = vals.get("总截面", "")
+            out["光缆2外径"] = vals.get("外径", "")
+            out["光缆2弹性模量"] = vals.get("弹性模量", "")
+            out["光缆2膨胀系数"] = vals.get("膨胀系数", "")
+            out["光缆2计算重量"] = vals.get("计算重量", "")
+            out["光缆2额定拉断力"] = vals.get("额定拉断力", "")
+            out["光缆2安全系数"] = vals.get("安全系数", "")
+
+    return remove_units_except_special_shapes(out)
+
+if __name__ == "__main__":
+    # 自测：替换本地路径
+    sample = r"E:\company\code\sk_backend\app\static\新版跨输电线路\施工图设计说明书\D0100 第9施工标段施工图设计总说明书.docx"
+    print(json.dumps(extract(sample), ensure_ascii=False, indent=2))

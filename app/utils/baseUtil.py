@@ -108,6 +108,34 @@ def gfloat(s, default_value=None):
         print(f"[bfloat] 未知输入 '{s}'\n")
         return default_value
 
+def gfloat_v2(s, default_value=None):
+    """
+    将带单位的字符串转换为整数。
+    特殊规则：如果字符串中出现直径/方形标记（Φ/φ/Ø/ø/∅/⌀/□），则认为是规格描述（如 'Φ10×2m'、'Φ18'、'□500'），直接跳过，返回 default_value。
+    其他情况提取第一个数字（含小数、负号），并转换为 int（截断小数部分）。
+    """
+    # 直接透传数字类型
+    if isinstance(s, (int, float)):
+        return int(s)  # 转为 int
+
+    if isinstance(s, str):
+        s_trim = s.strip()
+        # 命中规格描述：直径/方钢等标记 -> 不处理
+        if re.search(r'[ΦφØø∅⌀□]', s_trim):
+            return s
+
+        # 去除所有空白
+        s_compact = re.sub(r'\s+', '', s_trim)
+        # 提取第一个数字（支持负号与小数）
+        finds = re.findall(r'-?\d+(?:\.\d+)?', s_compact)
+        if finds:
+            return int(float(finds[0]))  # 先转 float，再截断转 int
+        return s
+
+    # 其他类型
+    print(f"[gfloat_v2] 未知输入类型: {type(s).__name__}, 值: {s!r}")
+    return s
+
 
 def gint(s, default_value=None):
     """将带单位的字符串转换为整数"""

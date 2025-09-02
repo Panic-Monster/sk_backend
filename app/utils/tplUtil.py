@@ -1,24 +1,27 @@
 # 模板引擎
 import ast
-import logging
-from collections import defaultdict
 import json
-from multiprocessing import Pool
-import os
-from pathlib import Path
+import logging
 import re
-
-import  requests
-
-from app.utils.layerouted import layerouted_fwbgs
-from app.utils import workflow_clip_contents
-from configs.index import get_sankua_config, get_sankua_tuili_db_data
-from app.utils.baseUtil import bimports, bpath, btranslate, gfloat, try_eval
-from app.utils.sankuaUtil import huitu_thread_pool_executor, tiqu_prompt, tiqu_thread_pool_executor, tuili_prompt, \
-    tuili_thread_pool_executor,count_set
-from app.utils.workflow_scripts import dict_merge
+import time
+from collections import defaultdict
+from pathlib import Path
 from typing import Optional, Dict, Any, Union
+
+import requests
+
+from app.extensions.registry_plugin import REGISTRY, load_plugins, detect_and_run_plugins_v2
+from app.utils import workflow_clip_contents
+from app.utils.baseUtil import bimports, bpath, try_eval
+from app.utils.build_all_data import align_options_excluding_selected, fill_options_from_config
+from app.utils.files_mapping_util import attach_display_names
+from app.utils.layerouted import layerouted_fwbgs_v8
+from app.utils.sankuaUtil import huitu_thread_pool_executor, tiqu_prompt, tiqu_thread_pool_executor, tuili_prompt, \
+    tuili_thread_pool_executor, count_set
+from app.utils.tableUtil import pick_lin_shi_heng_liang_version
+from app.utils.workflow_scripts import dict_merge
 from configs import app_config
+from configs.index import get_sankua_config, get_sankua_tuili_db_data
 
 logger = logging.getLogger(__name__)
 
@@ -85,7 +88,7 @@ def fmt_param_data(data: dict, fmt_config: dict):
             a1 = fmt_param_value(v, fmt_config[k])
             if a1 is None:
                 # 排除不满足格式的
-                logger.info(f'[fmt_param_data] 排除不满足格式的:{k}{a}{fmt_config[k]}')
+                logger.info(f'[fmt_param_data] 排除不满足格式的:{k}{a1}{fmt_config[k]}')
                 continue
             data1[k] = a1
 
@@ -451,30 +454,217 @@ def tpl_tiqu(tpl_content: str, file_contents: list[str], tiankong_data: dict, co
     return key_map_origin_key, all_data
 
 
-def tpl_tiqu_v7(tpl_content: str, file_infos: list, tiankong_data: dict, config_filename: str, process_pool, taskId):
+def _try_eval_table(expr: str, base_ctx: dict):
+    """
+    与之前 eval(expr, ctx, table_util) 等价：
+    - globals = base_ctx（参数池），并额外提供别名 ctx/context 指向同一池
+    - locals  = table_util（render_table/from_table/pick 等）
+    """
+    if not isinstance(expr, str) or not expr.strip():
+        return None
+    locals_env = getattr(table_util, '__dict__', table_util)
+    # 不修改原字典，临时做一份 globals 并补充别名
+    globals_env = dict(base_ctx)
+    globals_env.setdefault('ctx', base_ctx)
+    globals_env.setdefault('context', base_ctx)
+    return eval(expr, globals_env, locals_env)
+
+
+def eval_tables(stage_name: str,
+                san_kua_config: list[dict],
+                ctx_sources: dict,
+                translation_table,
+                fmt_config) -> dict:
+    logger.info(f'表格start - {stage_name}')
+
+    # 读取所有配置了【表格】表达式的行
+    table_key_dict = {a.get('参数名称'): a.get('表格')
+                      for a in san_kua_config if a.get('表格') and a.get('类型') =='function'}
+
+    # 统一上下文与求值
+    table_data = {}
+    for k, expr in table_key_dict.items():
+        try:
+            code = str(expr).translate(translation_table)
+            # 统一走专用入口，兼容 render_table / 旧有 table_xxx
+            val = _try_eval_table(code, ctx_sources)
+            table_data[k] = val
+        except Exception as e:
+            logger.error(f'[表格函数异常][{stage_name}] {k} = {e}')
+
+    # 格式化与缺失项统计
+    table_data = fmt_param_data(table_data, fmt_config)
+    table_keys_loss = [k for k in table_key_dict.keys() if k not in table_data]
+
+    logger.info(f'table_keys_loss({stage_name}) = {table_keys_loss}')
+    logger.info(f'table_data({stage_name})')
+    logger.info(f'表格end - {stage_name}', )
+    return table_data
+
+def eval_functions(stage_name: str,
+                   sankua_config: list[dict],
+                   ctx_sources: dict,
+                   translation_table,
+                   fmt_config,
+                   only_missing_keys: set[str] | None = None) -> dict:
+    """
+    逐项执行 类型=function 的【提取】表达式。
+    - only_missing_keys: 若提供，则仅计算这些 key（例如只补缺失）
+    """
+    logger.info(f'function start - {stage_name}')
+
+    func_rows = [a for a in sankua_config
+                 if a.get('参数名称') and a.get('提取') and a.get('类型') == 'function'
+                 and (only_missing_keys is None or a.get('参数名称') in only_missing_keys)]
+
+    out = {}
+    for row in func_rows:
+        k, expr = row['参数名称'], row['提取']
+        try:
+            code = str(expr).translate(translation_table)
+            val = try_eval(code, ctx_sources)
+            out[k] = val
+        except Exception as e:
+            logger.error('[function异常][%s] %s = %s', stage_name, k, e)
+
+    out = fmt_param_data(out, fmt_config)
+    logger.info(f'function end - {stage_name}')
+    return out
+
+def _parse_plugin_binding(raw: str) -> dict | None:
+    # 形如 "plugin:emergency_team_v7" 或 "plugin:site_survey_v6"
+    raw = (raw or "").strip()
+    if not raw.startswith("plugin:"):
+        return None
+    return {"plugin": raw[len("plugin:"):].strip(), "args": {}}
+
+def _propagate_binding(auto_binding: dict, auto_keys: set) -> dict:
+    """
+    “锚点扩散”：
+      只要某插件在本批字段中有任意一个显式绑定（plugin:xxx），
+      就把它能提供的其它字段（与 auto_keys 的交集）也视作绑定到该插件，
+      这样你只需在某个代表性字段配一次 plugin:xxx，整组字段都由该插件写入。
+    """
+    # 确保插件已加载
+    if not REGISTRY:
+        load_plugins("app.extensions.plugin")
+
+    bound_pids = {cfg.get("plugin") for cfg in auto_binding.values() if isinstance(cfg, dict) and cfg.get("plugin")}
+    for pid in bound_pids:
+        plug = REGISTRY.get(pid)
+        if not plug:
+            continue
+        for k in (plug.provides & auto_keys):
+            auto_binding.setdefault(k, {"plugin": pid, "args": {}})
+    return auto_binding
+
+def make_ctx_for_project_team(file_infos: list[dict], scheme_type: str) -> dict:
+    def pick_name(fi: dict) -> str:
+        return fi.get("name") or fi.get("displayName") or fi.get("filename") or "unknown.docx"
+
+    batch_files = []
+    for fi in file_infos:
+        if not isinstance(fi, dict):
+            continue
+        item = {
+            # 主插件会用到的最小字段
+            "name": pick_name(fi),
+            "ext": fi.get("ext") or ".docx",
+            # 对象里没有 url，只有 rawBytes；把 bytes 传进去
+            "rawBytes": fi.get("rawBytes"),
+        }
+        # 允许有 HTML 预览等其他字段，但不会影响解析
+        batch_files.append(item)
+    return {"scene": scheme_type, "batch_files": batch_files}
+
+
+def tpl_tiqu_v8(tpl_content: str, file_infos: list, tiankong_data: dict, config_filename: str, process_pool, taskId, metadata=None,scheme_type = None):
     key_map_origin_key, tpl_default_data = content2tpl_data(tpl_content)
     # TEST: 手动添加key
     # key_map_origin_key['现场勘察记录'] = None
-    # key_map_origin_key['杆塔明细表'] = None
-    
+    # 1、根据类型读取配置表信息
     sankua_config = get_sankua_config(config_filename, *key_map_origin_key.keys())
     fmt_config = {a.get('参数名称'): a.get('格式化') for a in sankua_config if a.get('格式化')}
-    
-    # 格式和父文本处理
+
+    sankua_dict = {item["参数名称"]: item.get("默认值") for item in sankua_config if item.get("参数名称")}
+
+    # 2、处理file_infos，添加映射关系 在“父文本格式处理”前：为文件贴上显示名,这里主要是为了处理固定文件的场景
+    file_infos = attach_display_names(file_infos, metadata)
+
+    # 3、这段逻辑处理自动匹配文件,使用插件的方式，如果有固定文件注册对应的插件即可，无需调整这里代码
+    logger.info("独立文件自动识别参数-start")
+    total_start = time.time()
+    auto_items = [a for a in sankua_config if (a.get('类型') or '').strip() == 'backend_auto_calc']
+    # 需要自动识别的参数
+    auto_keys = {a['参数名称'] for a in auto_items if a.get('参数名称')}
+
+    # 解析“提取”列的 plugin 绑定（锚点）
+    auto_binding = {}
+    for a in auto_items:
+        b = _parse_plugin_binding(a.get('提取') or '')
+        if b:
+            auto_binding[a['参数名称']] = b
+
+    # 锚点扩散：一行绑定，全组跟随
+    auto_binding = _propagate_binding(auto_binding, auto_keys)
+
+    # 准备上下文
+    ctx = make_ctx_for_project_team(file_infos, scheme_type)
+
+    auto_calc_data = {}
+    # 调高识别阈值，进一步降低误判，默认设置为 0.7
+    if auto_keys:
+        # 1) 先处理现场勘察（site_survey_v6），需要提到跨越线路起始桩号和终止桩号，其结果写回 ctx，供后续插件使用
+        survey_keys = set()
+        plug = REGISTRY.get("site_survey_v6")
+        if plug:
+            survey_keys = plug.provides & auto_keys
+            if survey_keys:
+                # 这里配置相关字段优先在某个插件执行，强制
+                auto_binding.update({
+                    "跨越地点设计风速": {"plugin": "site_survey_v6"},
+                })
+                survey_data = detect_and_run_plugins_v2(
+                    file_infos, survey_keys, binding=auto_binding, ctx=ctx, threshold=0.7
+                )
+                survey_data = fmt_param_data(survey_data, fmt_config)
+                auto_calc_data.update(survey_data)
+                ctx.update(survey_data)
+
+        # 2) 再跑剩余插件（含 line_sections_v1）
+        rest_keys = auto_keys - survey_keys
+        if rest_keys:
+            rest_data = detect_and_run_plugins_v2(
+                file_infos, rest_keys, binding=auto_binding, ctx=ctx, threshold=0.75
+            )
+            rest_data = fmt_param_data(rest_data, fmt_config)
+            auto_calc_data.update(rest_data)
+
+        total_time = time.time() - total_start
+        logger.info(f"独立文件自动识别参数完成-end，总耗时: {total_time:.3f}秒")
+        # 格式化单位
+        auto_calc_data = fmt_param_data(auto_calc_data, fmt_config)
+        # 更新提取从固定文件提取到的参数
+        sankua_dict.update(auto_calc_data)
+
+    # 4、格式和父文本处理
     fwb_expression_map = {a.get('参数名称'):a.get('父文本格式') for a in sankua_config if a.get('参数名称') and a.get('父文本格式')}
-    new_file_infos = layerouted_fwbgs(process_pool, file_infos, fwb_expression_map)
+    new_file_infos = layerouted_fwbgs_v8(process_pool, file_infos, fwb_expression_map)
 
     logger.info('默认数据start')
-    default_data = {a.get('参数名称'): a.get('默认值') for a in sankua_config if a.get('参数名称')}
+    default_data = {a.get('参数名称'): a.get('默认值') for a in sankua_config
+                    if a.get('参数名称') and a.get('默认值')!= 'default'}
     default_data = fmt_param_data(default_data, fmt_config)
     # logger.info('default_data =')
     # logger.info(json.dumps(default_data, ensure_ascii=False, indent=4))
     logger.info('默认数据end')
 
+    # 4、处理填空也就是用户自己上传的Excel参数，这一版暂时无（2025-08-29）
     logger.info('填空start')
     tiankong_data = {k: v for k, v in tiankong_data.items() if k in default_data}
     logger.info('填空end')
 
+    # 5、提示词提取（大模型）
     logger.info('提取start')
     # 提取支持的类型：python, tiqu_prompt, function
     tiqu_config = [a for a in sankua_config if a.get('参数名称') and a.get('提取')]
@@ -482,12 +672,7 @@ def tpl_tiqu_v7(tpl_content: str, file_infos: list, tiankong_data: dict, config_
     tiqu_type_group = tpl_config_group(tiqu_config, '类型')
     # python脚本执行
     tiqu_python_data = {a.get('参数名称'):try_eval(str(a.get('提取')).translate(translation_table), {**default_data, **tiankong_data}) for a in tiqu_type_group.get('python', [])}
-    # function
-    function_config = tiqu_type_group.get('function', [])
-    layerouted_gtmxb_index, layerouted_gtmxb_key, layerouted_gtmxb_value = next(((i, a.get('参数名称'), a.get('提取')) for i,a in enumerate(function_config) if 'layerouted_gtmxb' in a.get('提取')), (None, None, None))
-    if layerouted_gtmxb_index is not None:
-        function_config.pop(layerouted_gtmxb_index)
-    tiqu_function_data = {a.get('参数名称'):try_eval(str(a.get('提取')).translate(translation_table), {**default_data, **tiqu_python_data, **tiankong_data, '_files': file_infos, **layerouted_util}) for a in function_config}
+
     # 提示词提取
     tiqu_prompt_dict = {a.get('参数名称'): a.get('提取') for a in [*tiqu_type_group.get('tiqu_prompt', []), *tiqu_type_group.get(None, [])]}
     tiqu_prompt_items = list(tiqu_prompt_dict.items())
@@ -497,31 +682,56 @@ def tpl_tiqu_v7(tpl_content: str, file_infos: list, tiankong_data: dict, config_
     ]
     # 文本切割
     file_contents = workflow_clip_contents.main([a.get('content') for a in new_file_infos if a.get('content')]).get('result', [])
-    
+
     tiqu_prompt_data = process_pool.apply(tiqu_thread_pool_executor, [(file_contents, tiqu_prompt_chunks, taskId)])
     tiqu_prompt_data1 = [fmt_param_data(a, fmt_config) for a in tiqu_prompt_data]
     tiqu_prompt_merge1, tiqu_prompt_merge = dict_merge(*tiqu_prompt_data1)
-    tiqu_data = {**tiqu_prompt_merge1, **tiqu_python_data, **tiqu_function_data}
-    # logger.info('tiqu_data =')
-    # logger.info(json.dumps(tiqu_data, ensure_ascii=False, indent=4))
-    if layerouted_gtmxb_value:
-        gtmxb_value = try_eval(layerouted_gtmxb_value, {**default_data, **tiqu_data, **tiankong_data, '_files': file_infos, **layerouted_util})
-        tiqu_data[layerouted_gtmxb_key] = gtmxb_value
+    # 先合并 python + prompt
+    tiqu_data = {**tiqu_prompt_merge1, **tiqu_python_data}
+
+    # 6、提取类型为 function，并且提取配置的为方法的项，排除python和tiqu_prompt已经计算过的
+    loss_keys_before_func = [k for k, _ in tiqu_dict.items() if k not in tiqu_data]
+    if loss_keys_before_func:
+        full_ctx = {**default_data, **tiqu_data,
+            **tiankong_data,'_files': new_file_infos, **table_util}
+        # 仅计算缺失的 function 项
+        tiqu_function_data = eval_functions(
+            'func_after_prompt',
+            sankua_config,
+            full_ctx,
+            translation_table,
+            fmt_config,
+            only_missing_keys=set(loss_keys_before_func)
+        )
+        tiqu_data.update(tiqu_function_data)
     loss_keys = [k for k, v in tiqu_dict.items() if k not in tiqu_data]
-    
     logger.info(f'提取loss_keys = {json.dumps(loss_keys, ensure_ascii=False, indent=4)}' )
     logger.info('提取end')
-    
-    # 只返回提取和填空的默认值
-    default_data = {k: v for k, v in default_data.items() if k in tiqu_data or k in tiankong_data}
 
-    # 填空 绘图 计算 推理 提取 默认
+    ## 7、 开始处理类型为 function，表格配置函数的字段
+    table_ctx = {**default_data, **tiqu_data, **tiankong_data}
+    table_data = eval_tables('tiqu',
+                                    sankua_config,
+                                    table_ctx,
+                                    translation_table,
+                                    fmt_config)
+    # 只返回提取、填空、表格里用到的默认值
+    # default_data = {k: v for k, v in default_data.items()
+    #                 if k in tiqu_data or k in tiankong_data or k in table_data}
+
+    # 返回全部参数
     all_data = {
-        "填空": tiankong_data,
-        "提取": tiqu_data,
-        "默认": default_data,
+        "全部": {**sankua_dict, **default_data, **tiankong_data, **tiqu_data, **table_data},
     }
+    all_data = fill_options_from_config(all_data)
+    # all_data = {
+    #     "默认": default_data,
+    #     "填空": tiankong_data,
+    #     "提取": tiqu_data,
+    #     "表格": table_data,
+    # }
     return key_map_origin_key, all_data
+
 
 def tpl_tuili(tpl_content: str, tiankong_data: dict, config_filename: str, process_pool,scheme_type:str):
     key_map_origin_key, tpl_default_data = content2tpl_data(tpl_content)
@@ -653,24 +863,29 @@ def tpl_tuili(tpl_content: str, tiankong_data: dict, config_filename: str, proce
 
 TUILI_MIN_PROGRESS = 40
 TUILI_MAX_PROGRESS = 90
-def tpl_tuili_v7(tpl_content: str, tiankong_data: dict, config_filename: str, process_pool, scheme_type: str, progress_callback=None):
+def tpl_tuili_v8(tpl_content: str, tiankong_data: dict, config_filename: str, process_pool, scheme_type: str, progress_callback=None):
     if progress_callback:
         progress_callback({'status': 'pending', 'progress': TUILI_MIN_PROGRESS, 'message': '计算中...'})
     key_map_origin_key, tpl_default_data = content2tpl_data(tpl_content)
     sankua_config = get_sankua_config(config_filename, *key_map_origin_key.keys())
 
+    # sankua_dict = {item["参数名称"]: item.get("默认值") for item in sankua_config if item.get("参数名称")}
+
     fmt_config = {a.get('参数名称'): a.get('格式化') for a in sankua_config if a.get('格式化')}
-    default_data = {a.get('参数名称'): a.get('默认值') for a in sankua_config if a.get('参数名称')}
-    default_data = fmt_param_data(default_data, fmt_config)
+    # 这里默认值只取不为default的（default表示未设置默认值）
+    # default_data = {a.get('参数名称'): a.get('默认值') for a in sankua_config
+    #                 if a.get('参数名称')  and a.get('默认值')!= 'default'}
+    # 这一步是 提取之后所有的参数
+    default_data = tiankong_data
 
     loss_keys = [k for k, v in key_map_origin_key.items() if k not in default_data]
     logger.info(f'loss_keys = {loss_keys} ')
-    tiankong_data = fmt_param_data(tiankong_data, fmt_config)
+    # tiankong_data = fmt_param_data(tiankong_data, fmt_config)
     # logger.info('default_data =')
     # logger.info(json.dumps(default_data, ensure_ascii=False, indent=4))
     logger.info('默认数据')
 
-    logger.info('计算开始')
+    # logger.info('计算开始')
     jisuan_key_dict = {a.get('参数名称'): a.get('计算') for a in sankua_config if a.get('计算')}
     jisuan_data = {k: try_eval(str(v).translate(translation_table), {**default_data, **tiankong_data, **newmath_util}) for k, v in jisuan_key_dict.items()}
     jisuan_data = fmt_param_data(jisuan_data, fmt_config)
@@ -681,7 +896,7 @@ def tpl_tuili_v7(tpl_content: str, tiankong_data: dict, config_filename: str, pr
     logger.info('计算完成')
     if progress_callback:
         progress_callback({'status': 'pending', 'progress': 50, 'message': '推理中...'})
-        
+
     # 分组推理
     logger.info('推理开始')
     tuili_config = [a for a in sankua_config if a.get('参数名称') and a.get('推理')]
@@ -715,7 +930,7 @@ def tpl_tuili_v7(tpl_content: str, tiankong_data: dict, config_filename: str, pr
     logger.info('推理完成')
     if progress_callback:
         progress_callback({'status': 'pending', 'progress': 70, 'message': '绘图中...'})
-        
+
     # 绘图
     logger.info('绘图开始')
     huitu_key_dict = {a.get('参数名称'): a.get('绘图') for a in sankua_config if a.get('绘图')}
@@ -726,9 +941,10 @@ def tpl_tuili_v7(tpl_content: str, tiankong_data: dict, config_filename: str, pr
     logger.info('huitu_data =')
     logger.info(json.dumps(huitu_data, ensure_ascii=False, indent=4))
     logger.info('绘图完成')
-    
+
     if progress_callback:
         progress_callback({'status': 'pending', 'progress': 80, 'message': '生成计算书中...'})
+
     logger.info("计算书开始")
     count_param = {**default_data, **jisuan_data, **tuili_data, **tiankong_data}
     if scheme_type == "跨输电线":
@@ -740,39 +956,53 @@ def tpl_tuili_v7(tpl_content: str, tiankong_data: dict, config_filename: str, pr
     count_param.update({"type": scheme_type})
     # count_param.update({"type":scheme_type,"paramName":"计算参数","paramValue":"50"})
     jisuanshu_data = process_pool.apply(count_set, (count_param,))
-
-    logger.info("jisuanshu_data =")
-    logger.info(json.dumps(jisuanshu_data, ensure_ascii=False, indent=4))
+    logger.info(f"jisuanshu_data：{json.dumps(jisuanshu_data, ensure_ascii=False, indent=4)}")
     jisuan_data = {**jisuan_data, **jisuanshu_data}
     logger.info('计算书完成')
-    
+
     if progress_callback:
         progress_callback({'status': 'pending', 'progress': 85, 'message': '生成表格中...'})
-    # 表格
-    logger.info('表格开始')
-    table_key_dict = {a.get('参数名称'): a.get('表格') for a in sankua_config if a.get('表格')}
 
-    table_data = {
-        k: try_eval(str(v).translate(translation_table), {**default_data, **jisuan_data, **tuili_data, **huitu_data, **tiankong_data, **table_util})
-        for k, v in table_key_dict.items()}
-    table_data = fmt_param_data(table_data, fmt_config)
-    table_keys_loss = [k for k, v in table_key_dict.items() if k not in table_data]
-    logger.info(f'table_keys_loss = {table_keys_loss}' )
-    logger.info('table_data =')
-    logger.info(json.dumps(table_data, ensure_ascii=False, indent=4))
-    logger.info('表格完成')
+    # 表格
+    table_ctx = {
+        **default_data, **jisuan_data, **tuili_data, **tiankong_data, **table_util
+    }
+
+    # 这个方法处理 类型为switch的（主要是A/B表中还有切换）
+    switch_items = [a for a in sankua_config if str(a.get('类型')).strip() == 'switch']
+    for item in switch_items:
+        pname = item.get('参数名称')
+        if pname == '临时横梁悬吊介绍':
+            # 这个依赖计算书的结果，只能放在推理步骤（计算书在推理阶段）
+            lh_version = pick_lin_shi_heng_liang_version(jisuan_data)
+            default_data[pname] = lh_version
+            table_ctx[pname] = lh_version
+
+    # 处理表格表达式
+    table_data = eval_tables('tuili', sankua_config, table_ctx,translation_table,fmt_config)
+
     if progress_callback:
         progress_callback({'status': 'pending', 'progress': TUILI_MAX_PROGRESS, 'message': '生成表格完成...'})
+
     # 填空 绘图 计算 推理 提取 默认
+    # all_data = {
+    #     "填空": tiankong_data,
+    #     "绘图": huitu_data,
+    #     "计算": jisuan_data,
+    #     "推理": tuili_data,
+    #     "表格": table_data,
+    #     # "提取": tiqu_data,
+    #     "默认": default_data,
+    # }
+
+    # 这里直接返回所有的参数，默认这里就不处理了，提取阶段已经处理的default_data
+    # tiankong_data 就是提取阶段提取的所有值，**huitu_data, **jisuan_data, **tuili_data, **table_data 这些都是后续更新的，需要覆盖前面的
     all_data = {
-        "填空": tiankong_data,
-        "绘图": huitu_data,
-        "计算": jisuan_data,
-        "推理": tuili_data,
-        "表格": table_data,
-        # "提取": tiqu_data,
-        "默认": default_data,
+        "全部": {**default_data, **tiankong_data, **jisuan_data, **tuili_data, **table_data, **huitu_data},
     }
+
+    all_data = align_options_excluding_selected(all_data)
+
     return key_map_origin_key, all_data
 
 def generic_request(

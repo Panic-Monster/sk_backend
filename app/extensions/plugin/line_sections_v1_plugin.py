@@ -1,0 +1,186 @@
+# -*- coding: utf-8 -*-
+"""
+line_sections_v1 插件
+- 命中《架线施工方案》类文件，抽取放线区段表；
+- 结合 ctx 中“跨越线路起始桩号/跨越线路终止桩号”，计算：
+  放线段起始桩号 / 放线段终止桩号 / 放线段总长度(km) / 放线段含铁塔数量
+"""
+from __future__ import annotations
+
+import logging
+import re
+from typing import Dict, Any, List, Optional
+from app.utils.content_matcher import match_score_v2
+from app.extensions.registry_plugin import (register_plugin, MatchResult, resolve_local_docx_path)
+from app.extensions.shudianxian.extract_line_construction_v1 import extract_line_sections
+
+logger = logging.getLogger(__name__)
+
+# 插件处理的基础字段
+PROVIDES = {
+    "放线段起始桩号",
+    "放线段终止桩号",
+    "放线段总长度",
+    "放线段含铁塔数量"
+}
+
+# 1、默认包含的内容
+INCLUDE = []
+# 2、默认排除的内容
+EXCLUDE = []
+# 3、文件名称匹配（最关键）
+NAME_PATS = [r"(架线施工方案|张力架线施工方案|一般段架线施工方案|架线方案)"]
+# 3、黑名单 # 反向排
+BL_NAME = [r"(勘察记录|勘察|踏勘|记录模板|现场勘查|现场勘测|现场记录)"]
+# 4、黑名单内容 # 反向排
+BL_CONT = []
+
+def _match(file_info, _ctx):
+    score, reason = match_score_v2(
+        file_info,
+        include=INCLUDE,
+        exclude=EXCLUDE,
+        name_patterns=NAME_PATS,
+        blacklist_names=BL_NAME,
+        blacklist_content=BL_CONT,
+        struct_patterns=None,
+        struct_cap_total=8,
+        max_chars=8000, name_weight=1, content_weight=0, struct_weight=0.0,
+        neg_penalty=0
+    )
+    return MatchResult(score=score, reason=reason)
+
+def _digits(n: str) -> Optional[int]:
+    if not n:
+        return None
+    m = re.search(r"(\d+)", n)
+    return int(m.group(1)) if m else None
+
+def _as_km(length_val) -> Optional[float]:
+    """
+    兼容两种来源：
+      - 从 docx 解析器：单位“米 m” -> 转 km，保留 3 位小数
+      - 若外部已是 km（接口给的 5.671 这类）：值 < 1000 即认为是 km
+    """
+    if length_val is None:
+        return None
+    try:
+        v = float(length_val)
+    except Exception:
+        return None
+    # >1000 基本是米；否则按 km 处理
+    if v >= 1000.0:
+        return round(v / 1000.0, 3)
+    return round(v, 3)
+
+def _num(n: str) -> Optional[int]:
+    if n is None:
+        return None
+    m = re.search(r"(-?\d+)", str(n))
+    return int(m.group(1)) if m else None
+
+def _find_exact(secs: List[Dict], start: str, end: str) -> Optional[Dict]:
+    """
+    返回“覆盖了[start, end] 区间”的那一行：
+      rs <= s0  且  e0 <= re
+    其中 rs/re 是该行的开始/结束桩号（取数字部分），s0/e0 是目标区间（取数字部分）。
+    """
+    s0 = _num(start)
+    e0 = _num(end)
+    if s0 is None or e0 is None:
+        return None
+    if s0 > e0:
+        s0, e0 = e0, s0
+
+    for row in secs:
+        rs = _num(row.get("开始"))
+        re_ = _num(row.get("结束"))
+        if rs is None or re_ is None:
+            continue
+        if rs > re_:
+            rs, re_ = re_, rs
+
+        # 只要这行能覆盖 [s0, e0]，就认为命中
+        if rs <= s0 and e0 <= re_:
+            return row
+    return None
+
+def _find_chain(secs: List[Dict], start: str, end: str) -> Optional[Dict]:
+    """
+    若没有单行命中，尝试从 start 起依次拼接到 end，累计长度
+    """
+    if not secs:
+        return None
+    # 建索引：开始桩 -> 行
+    idx = {}
+    for r in secs:
+        ks = r.get("开始")
+        if ks and ks not in idx:
+            idx[ks] = r
+
+    cur = start
+    acc_len = 0.0
+    guard = 0
+    while cur and cur in idx and guard < 10000:
+        r = idx[cur]
+        v = r.get("长度")
+        acc_len += float(v) if (v is not None) else 0.0
+        cur = r.get("结束")
+        if cur == end:
+            return {"开始": start, "结束": end, "长度": acc_len}
+        guard += 1
+    return None
+
+# 注册架线施工方案插件
+@register_plugin("line_sections_v1", provides=list(PROVIDES), match=_match)
+def run_line_sections(file_info: dict, ctx: dict) -> Dict[str, Any]:
+    """
+    依赖 ctx 中的：
+      - '跨越线路起始桩号'
+      - '跨越线路终止桩号'
+    """
+    start = (ctx or {}).get("跨越线路起始桩号")
+    end   = (ctx or {}).get("跨越线路终止桩号")
+    if not start or not end:
+        # 没有现场勘察的起止桩，先不回填（保证“现场勘察”优先）
+        logger.info("未提取到跨越线路起始/终止桩号，跳过 line_sections_v1 插件")
+        return {}
+
+    print(f"架线施工方案----跨越线路起始桩号:{start},跨越线路终止桩号:{end}")
+
+    # 先看 ctx 是否已有外部接口的 sections（可选）
+    sections: List[Dict] = (ctx or {}).get("_line_sections_api") or []
+
+    # 没有接口数据则从当前 docx 解析
+    if not sections:
+        path = resolve_local_docx_path(file_info)
+        if not path:
+            return {}
+        try:
+            sections = extract_line_sections(path) or []
+        except Exception:
+            return {}
+
+    if not sections:
+        return {}
+
+    # 先精确命中；再链式累计
+    hit = _find_exact(sections, start, end) or _find_chain(sections, start, end)
+    if not hit:
+        return {}
+
+    line_start = hit.get("开始")
+    line_end = hit.get("结束")
+
+    # 计算四个字段
+    start_num = _digits(line_start)
+    end_num   = _digits(line_end)
+    tower_cnt = (end_num - start_num + 1) if (start_num is not None and end_num is not None) else None
+
+    out = {
+        "放线段起始桩号": line_start,
+        "放线段终止桩号": line_end,
+        "放线段总长度": _as_km(hit.get("长度")),     # 返回 km 数值，保留 3 位
+        "放线段含铁塔数量": tower_cnt,               # 1211-1201+1
+    }
+    return {k: v for k, v in out.items() if v not in (None, "", [], {})}

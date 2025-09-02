@@ -1,5 +1,5 @@
+from pathlib import Path
 import json
-import logging
 import os
 import platform
 import subprocess
@@ -12,7 +12,6 @@ from docx.oxml.ns import qn
 from docx.shared import Pt, Cm
 from docx2pdf import convert
 
-logger = logging.getLogger(__name__)
 
 def check_document_format(doc_path):
     """
@@ -29,33 +28,33 @@ def check_document_format(doc_path):
     """
     doc = Document(doc_path)
 
-    logger.info("=== 开始文档格式检查 ===")
+    print("=== 开始文档格式检查 ===")
     verify_data = ""
     # 检查标题和正文格式
-    logger.info("=== 标题和正文格式检查 ===")
+    print("\n=== 标题和正文格式检查 ===")
     verify_data += check_headings_and_text_format(doc)
 
     # 检查目录内容格式
-    logger.info("=== 目录内容格式检查 ===")
+    print("\n=== 目录内容格式检查 ===")
     # check_toc_format(doc)
 
     # 检查图片说明格式
-    logger.info("=== 图片说明格式检查 ===")
+    print("\n=== 图片说明格式检查 ===")
     verify_data += check_image_captions(doc)
 
     # 检查表格格式
-    logger.info("=== 表格格式检查 ===")
+    print("\n=== 表格格式检查 ===")
     verify_data += check_table_formats(doc)
-    # logger.info(verify_data)
+    # print(verify_data)
     # 检查页眉页脚
-    logger.info("=== 页眉页脚检查 ===")
+    print("\n=== 页眉页脚检查 ===")
     verify_data += check_headers_and_footers(doc)
 
     # 检查页面边距
-    logger.info("=== 页面边距检查 ===")
+    print("\n=== 页面边距检查 ===")
     verify_data += check_page_margins(doc)
 
-    logger.info("=== 检查完成 ===")
+    print("\n=== 检查完成 ===")
     return verify_data
 
 
@@ -87,8 +86,8 @@ def get_skip_paragraph_indices(doc):
                     if para._element == prev_element:
                         skip_indices.add(para_idx)
                         break
-    # logger.info(f"检测到图片段落索引: {sorted(picture_indices)}")
-    # logger.info(f"将跳过检查的段落索引: {sorted(skip_indices)}")
+    # print(f"检测到图片段落索引: {sorted(picture_indices)}")
+    # print(f"将跳过检查的段落索引: {sorted(skip_indices)}")
     return skip_indices
 
 
@@ -184,21 +183,21 @@ def check_image_captions(doc):
                             'text': f"{next_para.text.strip()}",
                             'desc': f"字体应为宋体，实际为: {actual_font_cn}"
                         })
-                        # logger.info(f"图片说明段落 {i+2} ('{next_para.text[:20]}...') 中文字体不是宋体，实际为: {actual_font_cn}")
+                        # print(f"图片说明段落 {i+2} ('{next_para.text[:20]}...') 中文字体不是宋体，实际为: {actual_font_cn}")
                     # 检查字号
                     if font.size and abs(font.size.pt - expected_style['size'].pt) > 0.1:
                         problems.append({
                             'text': f"{next_para.text.strip()}",
                             'desc': f"字号应为五号(10.5磅)，实际为: {font.size.pt}"
                         })
-                        # logger.info(f"图片说明段落 {i+2} ('{next_para.text[:20]}...') 字号不是五号(10.5磅)，实际为: {font.size.pt}磅")
+                        # print(f"图片说明段落 {i+2} ('{next_para.text[:20]}...') 字号不是五号(10.5磅)，实际为: {font.size.pt}磅")
                     # 检查加粗
                     if not font.bold:
                         problems.append({
                             'text': f"{next_para.text.strip()}",
                             'desc': f"应为加粗"
                         })
-                        # logger.info(f"图片说明段落 {i+2} ('{next_para.text[:20]}...') 应为加粗")
+                        # print(f"图片说明段落 {i+2} ('{next_para.text[:20]}...') 应为加粗")
     return problems
 
 
@@ -324,11 +323,11 @@ def check_table_formats(doc):
                                 'text': f"{caption} 第{row_idx + 1}行第{col_idx + 1}列 {para.text.strip()}",
                                 'desc': f"应为加粗"
                             })
-                        if para.alignment != header_style['alignment']:
-                            problems.append({
-                                'text': f"{caption} 第{row_idx + 1}行第{col_idx + 1}列 {para.text.strip()}",
-                                'desc': f"应为居中"
-                            })
+                        # if para.alignment != header_style['alignment']:
+                        #     problems.append({
+                        #         'text': f"{caption} 第{row_idx+1}行第{col_idx+1}列 {para.text.strip()}",
+                        #         'desc': f"应为居中"
+                        #     })
                     shading = cell._element.tcPr.find(qn('w:shd'))
                     if shading is None or shading.get(qn('w:fill')) != header_style['bg_color']:
                         problems.append({
@@ -376,11 +375,11 @@ def check_table_formats(doc):
                                 'text': f"{caption} 第{row_idx + 1}行第{col_idx + 1}列 {para.text.strip()}",
                                 'desc': f"字号应为五号(10.5磅)，实际为: {font.size.pt}磅"
                             })
-                    if para.alignment != cell_style['alignment']:
-                        problems.append({
-                            'text': f"{caption} 第{row_idx + 1}行第{col_idx + 1}列 {para.text.strip()}",
-                            'desc': f"应为居中"
-                        })
+                    # if para.alignment != cell_style['alignment']:
+                    #     problems.append({
+                    #         'text': f"{caption} 第{row_idx+1}行第{col_idx+1}列 {para.text.strip()}",
+                    #         'desc': f"应为居中"
+                    #     })
                 grid_span = cell_tc.tcPr.find(qn('w:gridSpan'))
                 if grid_span is not None:
                     span = int(grid_span.get(qn('w:val')))
@@ -431,11 +430,11 @@ def check_headers_and_footers(doc):
                             'text': f"页眉 {para.text.strip()}",
                             'desc': f"没有页眉"
                         })
-                    else:
-                        problems.append({
-                            'text': f"页眉 {para.text.strip()}",
-                            'desc': f"应为居中"
-                        })
+                    # else:
+                    #     problems.append({
+                    #             'text': f"页眉 {para.text.strip()}",
+                    #             'desc': f"应为居中"
+                    #         })
                     # contents += f"页眉 ('{para.text[:20]}...') 应为居中 \n"
 
     # 检查页脚
@@ -472,11 +471,11 @@ def check_headers_and_footers(doc):
                             'text': f"页脚 {para.text.strip()}",
                             'desc': f"没有页脚"
                         })
-                    else:
-                        problems.append({
-                            'text': f"页脚 {para.text.strip()}",
-                            'desc': f"应为居中"
-                        })
+                    # else:
+                    #     problems.append({
+                    #             'text': f"页脚 {para.text.strip()}",
+                    #             'desc': f"应为居中"
+                    #         })
                     # contents += f"页脚 ('{para.text[:20]}...') 应为居中 \n"
     return problems
 
@@ -536,7 +535,7 @@ def check_toc_format(doc):
             toc_idx = i
             break
     if toc_idx is None:
-        logger.info("未找到'目录'段落，跳过目录内容检查")
+        print("未找到'目录'段落，跳过目录内容检查")
         return
     # 只检查目录段落下方，连续的带有\t的段落
     for i in range(toc_idx + 1, len(doc.paragraphs)):
@@ -564,26 +563,26 @@ def check_toc_format(doc):
             # 一级目录：宋体四号加粗
             if not is_level2:
                 if actual_font_cn and actual_font_cn != '宋体':
-                    logger.info(f"目录一级 ('{text[:20]}...') 中文字体不是宋体，实际为: {actual_font_cn}")
+                    print(f"目录一级 ('{text[:20]}...') 中文字体不是宋体，实际为: {actual_font_cn}")
                 if font.size and abs(font.size.pt - 14) > 0.1:
-                    logger.info(f"目录一级 ('{text[:20]}...') 字号不是四号(14磅)，实际为: {font.size.pt}磅")
+                    print(f"目录一级 ('{text[:20]}...') 字号不是四号(14磅)，实际为: {font.size.pt}磅")
                 if not font.bold:
-                    logger.info(f"目录一级 ('{text[:20]}...') 应为加粗")
+                    print(f"目录一级 ('{text[:20]}...') 应为加粗")
             # 二级目录：宋体四号，缩进两个全角字符
             else:
                 if actual_font_cn and actual_font_cn != '宋体':
-                    logger.info(f"目录二级 ('{text[:20]}...') 中文字体不是宋体，实际为: {actual_font_cn}")
+                    print(f"目录二级 ('{text[:20]}...') 中文字体不是宋体，实际为: {actual_font_cn}")
                 if font.size and abs(font.size.pt - 14) > 0.1:
-                    logger.info(f"目录二级 ('{text[:20]}...') 字号不是四号(14磅)，实际为: {font.size.pt}磅")
+                    print(f"目录二级 ('{text[:20]}...') 字号不是四号(14磅)，实际为: {font.size.pt}磅")
                 if font.bold:
-                    logger.info(f"目录二级 ('{text[:20]}...') 不应为加粗")
+                    print(f"目录二级 ('{text[:20]}...') 不应为加粗")
                 # 缩进辅助提示
                 if not (title_part.startswith('　　') or title_part.startswith('  ') or (indent and indent.pt >= 14) or (
                         left_indent and left_indent.pt >= 14)):
-                    logger.info(f"目录二级 ('{text[:20]}...') 建议缩进两个全角字符或设置段落缩进")
+                    print(f"目录二级 ('{text[:20]}...') 建议缩进两个全角字符或设置段落缩进")
         # 检查页码部分是否为数字
         if not page_part.strip().isdigit():
-            logger.info(f"目录第{i + 1}段 ('{text[:20]}...') 页码格式异常，应为数字，实际为: {page_part.strip()}")
+            print(f"目录第{i + 1}段 ('{text[:20]}...') 页码格式异常，应为数字，实际为: {page_part.strip()}")
 
 
 def word_to_pdf(input_path, output_path):
@@ -598,11 +597,9 @@ def word_to_pdf(input_path, output_path):
             # 使用更稳定的方法进行转换
             try:
                 # 方法1: 尝试使用 docx2pdf
-                import pythoncom
-                pythoncom.CoInitialize()  # 初始化COM
                 convert(input_path, output_path)
             except Exception as e:
-                logger.info(f"docx2pdf 转换失败，尝试备用方法: {e}")
+                print(f"docx2pdf 转换失败，尝试备用方法: {e}")
                 # 方法2: 使用 win32com 直接操作 Word
                 try:
                     import win32com.client
@@ -624,7 +621,7 @@ def word_to_pdf(input_path, output_path):
                         doc.Close()
 
                     except Exception as inner_e:
-                        logger.info(f"Word COM 转换失败: {inner_e}")
+                        print(f"Word COM 转换失败: {inner_e}")
                         raise
                     finally:
                         # 确保 Word 应用程序被正确关闭
@@ -641,7 +638,7 @@ def word_to_pdf(input_path, output_path):
                         time.sleep(1)
 
                 except ImportError:
-                    logger.info("win32com 不可用，尝试使用 LibreOffice")
+                    print("win32com 不可用，尝试使用 LibreOffice")
                     # 方法3: 尝试使用 LibreOffice (如果安装了)
                     try:
                         cmd = [
@@ -674,7 +671,7 @@ def word_to_pdf(input_path, output_path):
                 raise RuntimeError(f"LibreOffice 转换失败: {str(e)}")
 
     except Exception as e:
-        logger.info(f"Word转PDF失败: {e}")
+        print(f"Word转PDF失败: {e}")
         raise
 
 
@@ -686,7 +683,7 @@ def find_page_numbers(pdf_path, headings):
     :return: 带页码的标题列表，每个元素是(级别, 文本, 页码)的元组
     """
     try:
-        doc = fitz.open(pdf_path)
+        doc = fitz.Document(pdf_path)
         headings_with_pages = []
         for level, text in headings:
             found = False
@@ -734,10 +731,10 @@ def find_page_numbers(pdf_path, headings):
         # 删除生成的PDF文件
         if os.path.exists(pdf_path):
             os.remove(pdf_path)
-            logger.info(f"已删除PDF文件: {pdf_path}")
+            print(f"已删除PDF文件: {pdf_path}")
         return headings_with_pages
     except Exception as e:
-        logger.info(f"查找页码失败: {e}")
+        print(f"查找页码失败: {e}")
         raise
 
 
@@ -754,7 +751,7 @@ def check_document_format_with_page(doc_path):
     all_problems += check_headers_and_footers(doc)
     all_problems += check_page_margins(doc)
 
-    # logger.info(all_problems)
+    # print(all_problems)
     # 1. Word转PDF
     pdf_path = str(doc_path).replace('.docx', '.pdf')
     text2page = {}
@@ -783,15 +780,15 @@ def check_document_format_with_page(doc_path):
 
         unique_texts = list(set(unique_texts))  # 去重
         if unique_texts:
-            # logger.info(unique_texts)
+            # print(unique_texts)
             # find_page_numbers参数格式[(0, text), ...]
             page_results = find_page_numbers(pdf_path, [(0, t) for t in unique_texts])
-            # logger.info(page_results)
+            # print(page_results)
             for _, text, page in page_results:
                 text2page[text] = page
     except Exception as e:
-        logger.info(f"PDF转换或页码查找失败: {e}")
-        logger.info("将返回不带页码的格式检查结果")
+        print(f"PDF转换或页码查找失败: {e}")
+        print("将返回不带页码的格式检查结果")
         # 如果PDF转换失败，仍然返回格式检查结果，但所有页码都设为-1
 
     # 3. 输出带页码的结果
@@ -817,7 +814,7 @@ def check_document_format_with_page(doc_path):
 
         page = text2page.get(search_text, -1)
         page_key = f"page_{page}" if page > 0 else "page_-1"
-        # logger.info(p['text'])
+        # print(p['text'])
         err_type = "格式错误"
         suggest = p['desc']
         item = {
@@ -836,6 +833,6 @@ def check_document_format_with_page(doc_path):
 if __name__ == "__main__":
     docx_name_prefix = '跨高速617_2b397e45-e626-40e3-9da9-aef5b5f72536'
     # docx_name_prefix = '高速公路专项施工方案'
-    docx_path = Path(f'static', f'{docx_name_prefix}.docx').resolve()
+    docx_path = Path(f'static/test1/', f'{docx_name_prefix}.docx').resolve()
     result = check_document_format_with_page(docx_path)
-    logger.info(result)
+    print(result)

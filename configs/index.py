@@ -1,8 +1,10 @@
 # 按照表头获取xlsx中的参数
+import logging
 from pathlib import Path
 import pandas as pd
+from app.utils.xlsxUtil import read_xlsx, read_xlsx_v8
 
-from app.utils.xlsxUtil import read_xlsx
+logger = logging.getLogger(__name__)
 
 def get_sankua_config(filename, *row_keys):
     """
@@ -19,19 +21,34 @@ def get_sankua_config(filename, *row_keys):
     # 构造同级文件的绝对路径
     file_path = current_dir / filename
 
-    col_keys = ['参数名称', '默认值', '类型', '格式化', '提取', '推理', '计算', '绘图', '表格', '推理规则', '父文本格式']
+    col_keys = ['参数名称','参数性质','默认值', '类型', '格式化', '提取', '推理', '计算', '绘图', '表格', '推理规则', '父文本格式']
     loop_include_keys = ['推理', '计算', '绘图', '表格']
     data = read_xlsx(file_path, col_keys = col_keys)
     data = [a for a in data if a.get('参数名称') is not None]
+
+    logger.info(f"文件名：{filename},总参数：{len(data)}")
+
     if not row_keys:
         return data
-    
-    names = set()
-    names.update(row_keys)
-    data_dict = {a.get('参数名称'): a for a in data}
-    loop_get_names(names, data_dict, loop_include_keys, row_keys)
-    result = [a for a in data if a.get('参数名称') in names]
-    return result
+
+    # names = set()
+    # names.update(row_keys)
+    # data_dict = {a.get('参数名称'): a for a in data}
+    # loop_get_names(names, data_dict, loop_include_keys, row_keys)
+    #
+    # # 2) ★ 包含自身有“表格表达式”的行
+    # self_table_nodes = {a['参数名称'] for a in data if a.get('表格')}
+    # names.update(self_table_nodes)
+    # # 3) ★ 包含自身有“默认值”的行，
+    # self_table_nodes = {a['参数名称'] for a in data if a.get('类型') == 'default'}
+    # names.update(self_table_nodes)
+    #
+    # # 4) ★ 包含提取有，并且类型为default的，
+    # self_table_nodes = {a['参数名称'] for a in data if a.get('类型') == 'function' and a.get('提取')}
+    # names.update(self_table_nodes)
+    #
+    # result = [a for a in data if a.get('参数名称') in names]
+    return data
     
 def get_sankua_tuili_db_data(*sheet_names: str):
     """
@@ -156,8 +173,6 @@ def loop_get_names(result: set[str], data: dict, content_keys: list[str], parent
         _loop(new_names)
 
     _loop(parent_names)
-
-
 
 if __name__ == '__main__':
     pass

@@ -1,4 +1,5 @@
 # 提取参数
+import logging
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime, timedelta
 import json
@@ -9,6 +10,8 @@ from app.utils.baseUtil import bimports, bpath
 from app.utils.redisManager import RedisManager
 from app.utils.workflow_scripts import strs2dict
 from configs import app_config
+
+logger = logging.getLogger(__name__)
 
 def tiqu_prompt(content: str, tiqu_config: dict, indent=0):
     tiqu_config_str = json.dumps(tiqu_config, ensure_ascii=False, indent=indent)
@@ -187,16 +190,28 @@ def tuili_thread_pool_executor(tuili_chunks):
                 print(f"Task {futures[future]} generated an exception: {e}")
     return results
 
+# huitu_fn_data = bimports(bpath('app/utils/drawings.py'))
+huitu_fn_data_v2 = bimports(bpath('app/utils/drawings_v2.py'))
 
-
-
-huitu_fn_data = bimports(bpath('app/utils/drawings.py'))
+_SAFE_BUILTINS = {
+    "abs": abs, "min": min, "max": max, "round": round,
+    "len": len, "sum": sum, "any": any, "all": all
+}
 
 # 绘图
 def huitu_worker(key, expression, data) -> tuple:
-    
+
+    # globals: 函数表 + 安全内建
+    safe_globals = {"__builtins__": _SAFE_BUILTINS}
+    safe_globals.update(huitu_fn_data_v2)
+
+    # locals: 上下文，并提供 ctx 别名（两种写法都能用）
+    local_ctx = {"ctx": data}
+
     try:
-        val = eval(expression, data, huitu_fn_data)
+        # 注意：eval(expr, globals, locals)
+        val = eval(expression, safe_globals, local_ctx)
+
         return key, val
     except Exception as e:
         print(f"Task {key} generated an exception: {e}")
@@ -216,17 +231,18 @@ def huitu_thread_pool_executor(args):
     # print('task_list = ', task_list)
     with ThreadPoolExecutor(max_workers=app_config.PROCESS_THREAD_POOL_SIZE) as executor:  # 限制线程数为 3
         futures = {executor.submit(huitu_worker, k, v, data): k for k, v in chunk_dict.items()}
-        print('futures')
+        # print('futures')
         # 等待所有任务完成
         for future in as_completed(futures):
+            k = futures[future]
             try:
-
                 key,value = future.result()
-                if key and value:
+                # 不要用 if value:，否则 0/False/"" 会被误丢；我们只丢 None
+                if key is not None and value is not None:
                     results[key] = value
 
             except Exception as e:
-                print(f"Task {futures[future]} generated an exception: {e}")
+                print(f"Task {k} generated an exception: {e}")
     return results
 
 
@@ -271,36 +287,32 @@ class CountSetJSONEncoder(json.JSONEncoder):
 
 def count_set(args):
     """
-    发送 POST 请求到指定的 URL，传递计算参数。
-    返回:
-        响应数据，合并后的计算图标标记数据
+    发送 POST 请求，
+    如 {"计算书": "<h1>..</h1>", "临时横梁钢抱杆数量_4m": "2", "临时横梁钢抱杆数量_2m": "1", ...}
     """
     if not app_config.COUNT_SERVICE:
         return {}
-    param = args
-    # json_string = json.dumps(param, ensure_ascii=False)
-    try:
-        json_string = json.dumps(param, cls=CountSetJSONEncoder, ensure_ascii=False, indent=4)
-        headers = {
-            'Content-Type': 'application/json; charset=utf-8'
-        }
-        response = requests.post(app_config.COUNT_SERVICE, headers=headers, data=json_string.encode('utf-8'))
-        if response.status_code == 200:
-            response_data = response.json()
-            print(response_data)
-            # 合并 data 列表中的字典
-            merged_data = {}
-            for key, value in response_data.get('data', {}).items():
-                try:
-                    merged_data[key] = value
-                except Exception as e:
-                    print(f"{key}:{value} generated an exception: {e}")
-            return merged_data
 
-        else:
-            print(f"请求失败，状态码：{response.status_code}")
+    try:
+        json_string = json.dumps(args, cls=CountSetJSONEncoder, ensure_ascii=False, indent=4)
+        logger.info(f"请求计算书原始参数：{json_string}")
+        headers = {'Content-Type': 'application/json; charset=utf-8'}
+        resp = requests.post(app_config.COUNT_SERVICE, headers=headers, data=json_string.encode('utf-8'), timeout=60)
+        if resp.status_code != 200:
+            logger.error(f"请求失败，状态码：{resp.status_code}")
             return {}
 
+        payload = resp.json() or {}
+        logger.info(f"计算书原始返回参数：{payload}")
+        data = payload.get('data') or {}
+        merged = {}
+        for k, v in data.items():
+            if isinstance(v, dict):
+                merged.update(v)   # 如“其他计算参数”
+            else:
+                merged[k] = v      # 如“计算书”“封顶网数量表”等
+        return merged
+
     except requests.exceptions.RequestException as e:
-        print(f"请求发生异常: {e}")
+        logger.error(f"请求发生异常: {e}")
         return {}
