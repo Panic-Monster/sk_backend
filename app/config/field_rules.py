@@ -61,7 +61,10 @@ FIELD_RULES = {
             "display_key": "迪尼玛绳__承载索__规格",
             "formula": "fmt_pick(value, 'phi')"
         },
-
+        {
+            "raw_key": "悬吊眼镜滑车钢丝绳规格",
+            "const": "Φ18"
+        },
     ],
     ('施工工器具配置计划表', '档距在200米～300米'): [
         {
@@ -123,6 +126,10 @@ FIELD_RULES = {
             "raw_key": "承载索公称直径",
             "display_key": "迪尼玛绳__承载索__规格",
             "formula": "fmt_pick(value, 'phi')"
+        },
+        {
+            "raw_key": "悬吊眼镜滑车钢丝绳规格",
+            "const": "Φ20"
         },
 
     ],
@@ -187,6 +194,9 @@ FIELD_RULES = {
                 "display_key": "迪尼玛绳__承载索__规格",
                 "formula": "fmt_pick(value, 'phi')"
             },
-
+            {
+                "raw_key": "悬吊眼镜滑车钢丝绳规格",
+                "const": "Φ22"
+            }
         ],
 }

@@ -972,10 +972,10 @@ def tpl_tuili_v8(tpl_content: str, tiankong_data: dict, config_filename: str, pr
     switch_items = [a for a in sankua_config if str(a.get('类型')).strip() == 'switch']
     for item in switch_items:
         pname = item.get('参数名称')
-        if pname == '临时横梁悬吊介绍':
+        if pname == '临时横梁悬吊介绍类型':
             # 这个依赖计算书的结果，只能放在推理步骤（计算书在推理阶段）
-            lh_version = pick_lin_shi_heng_liang_version(jisuan_data)
-            default_data[pname] = lh_version
+            lh_version = pick_lin_shi_heng_liang_version(tiankong_data)
+            # default_data[pname] = lh_version
             table_ctx[pname] = lh_version
 
     # 处理表格表达式

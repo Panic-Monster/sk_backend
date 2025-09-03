@@ -12,7 +12,8 @@ import re
 from typing import Dict, Any, List, Optional
 from app.utils.content_matcher import match_score_v2
 from app.extensions.registry_plugin import (register_plugin, MatchResult, resolve_local_docx_path)
-from app.extensions.shudianxian.extract_line_construction_v1 import extract_line_sections
+from app.extensions.shudianxian.extract_line_construction_v1 import extract_line_sections, \
+    extract_line_overview_v2
 
 logger = logging.getLogger(__name__)
 
@@ -21,7 +22,8 @@ PROVIDES = {
     "放线段起始桩号",
     "放线段终止桩号",
     "放线段总长度",
-    "放线段含铁塔数量"
+    "放线段含铁塔数量",
+    "工程概述"
 }
 
 # 1、默认包含的内容
@@ -131,6 +133,28 @@ def _find_chain(secs: List[Dict], start: str, end: str) -> Optional[Dict]:
         guard += 1
     return None
 
+# —— 新增：从 sections 或 hit 中提取“工程概述”的统一入口 ——
+def _pick_overview(hit: dict | None, sections: List[Dict] | None, fallback: Optional[str]) -> Optional[str]:
+    """概况优先级：hit > sections任一条目 > fallback(docx解析兜底)；兼容键名“工程概述/工程概述”"""
+    def _get(o: dict | None) -> Optional[str]:
+        if not o:
+            return None
+        for k in ("工程概述", "工程概述"):
+            v = o.get(k)
+            if isinstance(v, str) and v.strip():
+                return v.strip()
+        return None
+
+    v = _get(hit)
+    if v:
+        return v
+    if sections:
+        for item in sections:
+            v = _get(item)
+            if v:
+                return v
+    return (fallback or None) and fallback.strip()
+
 # 注册架线施工方案插件
 @register_plugin("line_sections_v1", provides=list(PROVIDES), match=_match)
 def run_line_sections(file_info: dict, ctx: dict) -> Dict[str, Any]:
@@ -151,28 +175,40 @@ def run_line_sections(file_info: dict, ctx: dict) -> Dict[str, Any]:
     # 先看 ctx 是否已有外部接口的 sections（可选）
     sections: List[Dict] = (ctx or {}).get("_line_sections_api") or []
 
-    # 没有接口数据则从当前 docx 解析
+    overview_fallback = None
     if not sections:
         path = resolve_local_docx_path(file_info)
         if not path:
             return {}
         try:
             sections = extract_line_sections(path) or []
+            overview_fallback = extract_line_overview_v2(path, include_heading=False)  # 兜底
         except Exception:
             return {}
 
     if not sections:
-        return {}
+        # 没有分段也尝试只返回概况（来自 fallback）
+        only_overview = _pick_overview(None, None, overview_fallback)
+        return {"工程概述": only_overview} if only_overview else {}
 
-    # 先精确命中；再链式累计
+    # 命中当前放线段
     hit = _find_exact(sections, start, end) or _find_chain(sections, start, end)
+
+    # —— 返回概况 —— #
+    overview = _pick_overview(hit, sections, overview_fallback)
+
     if not hit:
+        # 命不中本段，但若有概况就只回填概况，不再空返回
+        if overview:
+            short = overview[:80] + ("..." if len(overview) > 80 else "")
+            print(f"工程概述：{short}")
+            return {"工程概述": overview}
         return {}
 
+    # 命中后再回填四个字段
     line_start = hit.get("开始")
-    line_end = hit.get("结束")
+    line_end   = hit.get("结束")
 
-    # 计算四个字段
     start_num = _digits(line_start)
     end_num   = _digits(line_end)
     tower_cnt = (end_num - start_num + 1) if (start_num is not None and end_num is not None) else None
@@ -183,4 +219,9 @@ def run_line_sections(file_info: dict, ctx: dict) -> Dict[str, Any]:
         "放线段总长度": _as_km(hit.get("长度")),     # 返回 km 数值，保留 3 位
         "放线段含铁塔数量": tower_cnt,               # 1211-1201+1
     }
+    if overview:
+        out["工程概述"] = overview
+        short = overview[:80] + ("..." if len(overview) > 80 else "")
+        print(f"工程概述：{short}")
+
     return {k: v for k, v in out.items() if v not in (None, "", [], {})}

@@ -2,28 +2,25 @@ import os
 from pathlib import Path
 import uuid
 import subprocess
+import time
+import socket
+import traceback
+import tempfile
+import re
 from urllib.parse import quote
 from PIL import Image
 from bs4 import BeautifulSoup
 from docx import Document
 from docx.shared import Pt, Inches, Cm, RGBColor
-from docx.enum.text import WD_PARAGRAPH_ALIGNMENT, WD_LINE_SPACING, WD_BREAK, WD_ALIGN_PARAGRAPH, WD_TAB_ALIGNMENT, \
-    WD_TAB_LEADER, WD_UNDERLINE
-from docx.enum.table import WD_TABLE_ALIGNMENT, WD_CELL_VERTICAL_ALIGNMENT  # 表格对齐方式
+from docx.enum.text import WD_PARAGRAPH_ALIGNMENT, WD_LINE_SPACING, WD_BREAK, WD_ALIGN_PARAGRAPH
+from docx.enum.table import WD_TABLE_ALIGNMENT, WD_CELL_VERTICAL_ALIGNMENT
 from docx.oxml.shared import OxmlElement
 from docx.enum.section import WD_SECTION_START
 from docx.oxml.ns import qn
-from docx.oxml import OxmlElement
 import requests
-import re
-import time
 from io import BytesIO
 from docx.opc.exceptions import PackageNotFoundError
 import platform
-from docx2pdf import convert
-from docx.text.paragraph import Paragraph
-import traceback
-import tempfile
 
 
 def set_fixed_line_spacing(paragraph, line_spacing_pt=28):
@@ -67,7 +64,7 @@ def html_to_word(out_path, file_content, img_dict):
     img_counter = 0  # 添加图片计数器
     processed_captions = set()  # 用于记录已处理的图片说明段落
     last_text = None  # 新增：记录上一个非空文本段落内容
-    table_counter = 0  # 添加表格计数器
+    table_counter = 0  # 添加表格计数器，用于识别第一个表格
     for tag in soup.find_all():
         if tag.name == 'title':
             doc_title_name = tag.text.strip()
@@ -93,8 +90,6 @@ def html_to_word(out_path, file_content, img_dict):
                     [new_paragraph := paragraph.insert_paragraph_before() for _ in range(2)]
                     run = paragraph.add_run(text)
                     # 设置第一个p标签的特殊样式
-                    # run.font.name = 'FZXiaoBiaoSong-B05'  # 方正小标宋_GBK的英文名
-                    # run._element.rPr.rFonts.set(qn('w:eastAsia'), '方正小标宋_GBK')
                     run.font.name = "SimSun"
                     run._element.rPr.rFonts.set(qn("w:eastAsia"), "宋体")
                     run.font.size = Pt(18)  # 二号字对应22磅
@@ -109,8 +104,6 @@ def html_to_word(out_path, file_content, img_dict):
                     run.font.name = "SimSun"
                     run._element.rPr.rFonts.set(qn("w:eastAsia"), "宋体")
                     run.font.size = Pt(22)
-                    # run.font.name = 'KaiTi_GB2312'
-                    # run._element.rPr.rFonts.set(qn('w:eastAsia'), '楷体_GB2312')
                     run.font.bold = True
                 elif p_counter == 3:
                     run = paragraph.add_run(text)
@@ -119,8 +112,6 @@ def html_to_word(out_path, file_content, img_dict):
                     run.font.name = "SimSun"
                     run._element.rPr.rFonts.set(qn("w:eastAsia"), "宋体")
                     run.font.size = Pt(18)
-                    # run.font.name = 'KaiTi_GB2312'
-                    # run._element.rPr.rFonts.set(qn('w:eastAsia'), '楷体_GB2312')
                     run.font.bold = False
                 elif p_counter == 4:
                     run = paragraph.add_run(text)
@@ -128,8 +119,6 @@ def html_to_word(out_path, file_content, img_dict):
                     text_alignment_normal(tag.get('style', '').split(";"), paragraph)
                     run.font.name = "SimSun"
                     run._element.rPr.rFonts.set(qn("w:eastAsia"), "宋体")
-                    # run.font.name = 'KaiTi_GB2312'
-                    # run._element.rPr.rFonts.set(qn('w:eastAsia'), '楷体_GB2312')
                     run.font.size = Pt(18)  # 二号字对应22磅
                     run.font.bold = False  # 不加粗
                     [new_paragraph := paragraph.insert_paragraph_before() for _ in range(10)]
@@ -139,8 +128,6 @@ def html_to_word(out_path, file_content, img_dict):
                     text_alignment_normal(tag.get('style', '').split(";"), paragraph)
                     run.font.name = "SimSun"
                     run._element.rPr.rFonts.set(qn("w:eastAsia"), "宋体")
-                    # run.font.name = 'KaiTi_GB2312'
-                    # run._element.rPr.rFonts.set(qn('w:eastAsia'), '楷体_GB2312')
                     run.font.size = Pt(18)  # 二号字对应22磅
                     run.font.bold = False  # 不加粗
                     # 添加连续分节符
@@ -196,21 +183,12 @@ def html_to_word(out_path, file_content, img_dict):
                     pgMar.set(qn("w:right"), "720")  # 1英寸右边距
                     sectPr.append(pgMar)
 
-                    # run.font.bold = True   # 加粗
                     paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.CENTER  # 居中
                     [new_paragraph := paragraph.insert_paragraph_before() for _ in range(3)]
-                    # run.add_break(WD_BREAK.LINE)
-                    # set_font_style(run, level=None)
-                # elif "表" in text and "-" in text:
-                #     run = paragraph.add_run(text)
-                #     # 设置5号字（10.5磅）和黑体GBK
-                #     # run.font.name = 'FZHei-B01'  # 黑体GBK的英文名
-                #     # run._element.rPr.rFonts.set(qn('w:eastAsia'), '方正黑体_GBK')
                 else:
                     run = paragraph.add_run(text)
                     set_font_style(run, level=None)
                     text_alignment_normal(tag.get('style', '').split(";"), paragraph)
-                    # set_font_style(run, level=None)
 
                 if "编审批页" in text or "目  录" in text or "目录" in text or "附件一：" in text or "附件二：" in text:
                     new_paragraph = paragraph.insert_paragraph_before()
@@ -228,17 +206,15 @@ def html_to_word(out_path, file_content, img_dict):
                     paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.CENTER  # 居中
                     # 插入唯一标识的空段落，便于后续插入分页符
                     toc_break_paragraph = doc.add_paragraph("__TOC_BREAK__")
-                # if "目  录" in text or "目录" in text:
-
 
         # 处理图片（div下有img）
-        elif tag.name == 'div' and tag.find('img'):
+        elif (tag.name == 'div' or tag.name == 'p') and tag.find('img'):
             img_tag = tag.find('img')
             src_url = img_tag.get("src")
             PAGE_MAX_WIDTH = Cm(14.5)
             PAGE_MAX_HEIGHT = Cm(22.5)
             paragraph = doc.add_paragraph()
-            # 检查是否是第一张图片 - 更可靠的方法
+            # 检查是否是第一张图片
             is_first_image = True
             for p in doc.paragraphs:
                 for r in p.runs:
@@ -294,7 +270,6 @@ def html_to_word(out_path, file_content, img_dict):
                 run = img_paragraph.add_run()
                 try:
                     if img_path.startswith('http'):
-                        # pass
                         img = download_remote_image(img_path)
                         if img is None:
                             raise Exception("无法下载远程图片")
@@ -356,10 +331,11 @@ def html_to_word(out_path, file_content, img_dict):
                 run.font.name = 'SimSun'
                 run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
                 run.font.size = Pt(10.5)
-                run.font.bold = True
                 processed_captions.add(next_tag)
         # 处理表格
         elif tag.name == 'table' or (tag.name == 'div' and tag.find('table')):
+            # 增加表格计数器
+            table_counter += 1
             # 保存当前文档段落数量，用于后续查找表格下方段落
             current_para_count = len(doc.paragraphs)
 
@@ -479,8 +455,8 @@ def html_to_word(out_path, file_content, img_dict):
                         'content_width': content_width,
                         'line_count': line_count,
                         'is_number': is_number,
-                        'images': cell_images,  # 新增：存储单元格内的图片信息
-                        'original_cell': cell,  # 新增：保存原始单元格对象以便后续处理
+                        'images': cell_images,  # 存储单元格内的图片信息
+                        'original_cell': cell,  # 保存原始单元格对象以便后续处理
                         'is_empty': len(cell_text.strip()) == 0
                     })
 
@@ -516,7 +492,7 @@ def html_to_word(out_path, file_content, img_dict):
             tblPr.append(OxmlElement('w:jc'))
             tblPr.jc.set(qn('w:val'), 'center')
             # 添加表格不分页属性
-            # 设置表格行不分页
+
             # 第三遍：填充内容和设置格式
             for data in cell_data:
                 cell = table.cell(data['row'], data['col'])
@@ -628,8 +604,6 @@ def html_to_word(out_path, file_content, img_dict):
                                     print(
                                         f"表格内图片插入成功: {img_path}, 尺寸: {target_width_inch:.2f} x {final_height_inch:.2f} 英寸")
                                     # 设置段落行高
-                                    # 不要设置图片段落的 line_spacing_rule = WD_LINE_SPACING.EXACTLY
-                                    # 可以用默认，或者
                                     img_paragraph.paragraph_format.line_spacing_rule = WD_LINE_SPACING.SINGLE
                                     # 设置表格行高
                                     table_row = cell._element.getparent()
@@ -676,12 +650,9 @@ def html_to_word(out_path, file_content, img_dict):
                             pf.line_spacing_rule = WD_LINE_SPACING.EXACTLY
                             pf.line_spacing = Pt(12)
 
-                    # pf.keep_together = True
-                    # pf.keep_with_next = True
-                    # pf.widow_control = True
-
-                    # 只有在没有图片的情况下才设置对齐方式，避免与图片段落冲突
-                    if not data['images']:
+                    # 处理对齐方式 - 第一个表格左对齐，其他表格按原有逻辑
+                    if table_counter == 1:  # 第一个表格
+                        # 表头依然居中对齐，内容左对齐
                         if data['is_header']:
                             paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.CENTER
                             pf.keep_with_next = True
@@ -691,33 +662,41 @@ def html_to_word(out_path, file_content, img_dict):
                                 shd.set(qn('w:fill'), 'CCFFFF')  # RGB: 204,255,255
                                 tcPr = cell._element.tcPr
                                 tcPr.append(shd)
-                        elif data['is_number']:
-                            paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.RIGHT
                         else:
-                            paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.LEFT
-                    else:
-                        # 对于有图片的单元格，检查是否是图片段落
-                        has_image = False
-                        for run in paragraph.runs:
-                            if run._element.xpath('.//a:blip'):
-                                has_image = True
-                                break
-
-                        if not has_image:
-                            # 对于非图片段落，设置对齐方式
+                            paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.LEFT  # 第一个表格内容左对齐
+                    else:  # 其他表格
+                        # 只有在没有图片的情况下才设置对齐方式，避免与图片段落冲突
+                        if not data['images']:
                             if data['is_header']:
                                 paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.CENTER
                                 pf.keep_with_next = True
-                                # 设置表头背景色为浅蓝色 - 只对第一行设置
-                                # if data['row'] == 0:
-                                #     shd = OxmlElement('w:shd')
-                                #     shd.set(qn('w:fill'), 'CCFFFF')  # RGB: 204,255,255
-                                #     tcPr = cell._element.tcPr
-                                #     tcPr.append(shd)
+                                # 只有不是勘察记录表才设置表头背景色
+                                if data['row'] == 0 and not is_kcjl_table:
+                                    shd = OxmlElement('w:shd')
+                                    shd.set(qn('w:fill'), 'CCFFFF')  # RGB: 204,255,255
+                                    tcPr = cell._element.tcPr
+                                    tcPr.append(shd)
                             elif data['is_number']:
                                 paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.RIGHT
                             else:
                                 paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.LEFT
+                        else:
+                            # 对于有图片的单元格，检查是否是图片段落
+                            has_image = False
+                            for run in paragraph.runs:
+                                if run._element.xpath('.//a:blip'):
+                                    has_image = True
+                                    break
+
+                            if not has_image:
+                                # 对于非图片段落，设置对齐方式
+                                if data['is_header']:
+                                    paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.CENTER
+                                    pf.keep_with_next = True
+                                elif data['is_number']:
+                                    paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.RIGHT
+                                else:
+                                    paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.LEFT
 
                 for run in paragraph.runs:
                     if data['is_header']:
@@ -731,7 +710,11 @@ def html_to_word(out_path, file_content, img_dict):
                         run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
                         run.font.size = Pt(10.5)  # 五号
                         run.font.bold = False
-                        paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.CENTER
+                        # 第一个表格设置为左对齐
+                        if table_counter == 1:
+                            paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.LEFT
+                        else:
+                            paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.CENTER
 
                 cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
 
@@ -744,46 +727,25 @@ def html_to_word(out_path, file_content, img_dict):
                     run.font.name = "SimSun"
                     run._element.rPr.rFonts.set(qn("w:eastAsia"), "宋体")
                     run.font.size = Pt(10.5)  # 5号字
-                    run.font.bold = True
 
         # 处理标题（h1-h3）
         elif tag.name in ['h1', 'h2', 'h3']:
             level = tag.name[1]
             text_title(doc, tag, level)
-        # 判断是否需要分页
-        # if self_should_page_break(tag):
-        #     paragraph.add_run().add_break(WD_BREAK.PAGE)
+
     print("=============处理html完成=============")
     doc.save(out_path)
     print(f"Word文档已保存为: {out_path}")
 
     set_page_header_from_page5(out_path, soup)
-    # output_directory = None  # 设置为None则使用Word文件所在目录
-    # main(out_path, output_directory)
     add_toc_with_libreoffice_final(out_path)
+    update_toc_with_libreoffice_final(docx_path)
 
 
 def set_page_header_from_page5(out_path, soup):
     doc = Document(out_path)
 
-    # 1. 确保文档足够长（至少5页）
-    # 检查文档是否已经有足够的页数
-    # if len(doc.paragraphs) < 4:
-    #     # 只添加必要的分页符
-    #     for _ in range(4 - len(doc.paragraphs)):
-    #         p = doc.add_paragraph()
-    #         run = p.add_run()
-    #         run.add_break(WD_BREAK.PAGE)
-
-    # 2. 在第4页末尾插入分节符（下一页）
-    # 先检查最后一个段落是否为空，如果是则删除
-    # if doc.paragraphs and not doc.paragraphs[-1].text.strip():
-    #     doc.paragraphs[-1]._element.getparent().remove(doc.paragraphs[-1]._element)
-
-    # 添加分节符
-    # new_section = doc.add_section(WD_SECTION_START.NEW_PAGE)
-
-    # 3. 获取两个节
+    # 获取所有节
     sections = doc.sections
     for section in sections:
         # 设置页边距（上、下、左、右）
@@ -794,7 +756,7 @@ def set_page_header_from_page5(out_path, soup):
     first_section = sections[0]
     second_section = sections[-1]
 
-    # 4. 断开第一节的页眉页脚链接（前4页无页眉页脚）
+    # 断开第一节的页眉页脚链接（前4页无页眉页脚）
     first_header = first_section.header
     first_header.is_linked_to_previous = False
     for paragraph in first_header.paragraphs:
@@ -805,7 +767,7 @@ def set_page_header_from_page5(out_path, soup):
     for paragraph in first_footer.paragraphs:
         paragraph.clear()
 
-    # 5. 在第二节设置自定义页眉页脚
+    # 在第二节设置自定义页眉页脚
     header = second_section.header
     header.is_linked_to_previous = False  # 确保第二节的页眉不链接到第一节
 
@@ -841,13 +803,13 @@ def set_page_header_from_page5(out_path, soup):
     bottom.set(qn('w:color'), '000000')
     pBdr.append(bottom)
 
-    # 6. 设置页码从1开始（剔除前4页）
+    # 设置页码从1开始（剔除前4页）
     sectPr = second_section._sectPr
     pgNumType = OxmlElement('w:pgNumType')
     pgNumType.set(qn('w:start'), '1')  # 页码从1开始
     sectPr.append(pgNumType)
 
-    # 7. 设置页脚（格式：第X页 / 共Y页，Y仅计算第二节的页数）
+    # 设置页脚（格式：第X页 / 共Y页，Y仅计算第二节的页数）
     footer = second_section.footer
     footer.is_linked_to_previous = False  # 确保第二节的页脚不链接到第一节
 
@@ -903,14 +865,12 @@ def set_page_header_from_page5(out_path, soup):
         run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
         run.font.size = Pt(10.5)
     # 设置页脚向上移动3厘米
-    # 在节属性中设置页脚边距
     section.footer_distance = Inches(0.9)
     # 检查并删除最后一个空白段落（如果有）
     if doc.paragraphs and not doc.paragraphs[-1].text.strip():
         doc.paragraphs[-1]._element.getparent().remove(doc.paragraphs[-1]._element)
 
     doc.save(out_path)
-    # print(f"Word文档已保存为: {out_path}")
 
 
 def text_alignment_normal(style_list, paragraph):
@@ -920,7 +880,7 @@ def text_alignment_normal(style_list, paragraph):
     elif "text-align: right" in style_list:
         paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.RIGHT
     elif "text-align: left" in style_list:
-        paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.LEFT
+        paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.JUSTIFY
 
 
 def text_title(doc, tag, level):
@@ -940,26 +900,18 @@ def set_font_style(run, level=None):
         run.font.name = 'SimSun'
         run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
         run.font.size = Pt(16)  # 3号字
-        # run.font.name = 'FZHei-B01'
-        # run._element.rPr.rFonts.set(qn('w:eastAsia'), '方正黑体_GBK')
     elif level == '2':
         run.font.bold = True
         run.font.name = 'SimSun'
         run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
-        # run.font.name = 'KaiTi_GB2312'
-        # run._element.rPr.rFonts.set(qn('w:eastAsia'), '楷体_GB2312')
         run.font.size = Pt(14)  # 4号字
     elif level == '3':
         run.font.bold = True
         run.font.name = 'SimSun'
         run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
-        # run.font.name = 'FZFangSong-Z02'  # 方正仿宋的英文名
-        # run._element.rPr.rFonts.set(qn('w:eastAsia'), '方正仿宋_GBK')
         run.font.size = Pt(14)  # 4号字
     else:
         run.font.bold = False
-        # run.font.name = 'FZFangSong-Z02'  # 方正仿宋的英文名
-        # run._element.rPr.rFonts.set(qn('w:eastAsia'), '方正仿宋_GBK')
         run.font.name = 'SimSun'
         run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
         run.font.size = Pt(14)  # 4号字
@@ -1004,9 +956,6 @@ def remove_existing_text_toc(docx_path):
                 end = first_heading_idx - 1
 
                 print(f"删除目录范围: 第{start + 1}段到第{end + 1}段")
-                print("删除的目录内容预览:")
-                for i in range(start, end + 1):
-                    print(f"  第{i + 1}段: {paragraphs[i].text.strip()[:50]}...")
 
                 # 从后往前删除，避免索引问题
                 for i in range(end, start - 1, -1):
@@ -1040,96 +989,254 @@ def remove_existing_text_toc(docx_path):
         traceback.print_exc()
 
 
-def add_toc_with_libreoffice_final(docx_path):
-    """
-    使用LibreOffice命令为Word文档添加带超链接的目录（最终版本）
-    :param docx_path: Word文件路径
-    """
+def update_toc_with_libreoffice_final(docx_path):
+    """增强版：确保目录正确更新"""
     try:
         pf = platform.system()
-        if "Windows" in pf:
-            print("当前系统不是Linux，跳过LibreOffice目录添加")
-            return
-        elif "Linux" in pf:
-            print("正在使用LibreOffice添加目录...")
 
-            # 检查LibreOffice是否已安装
-            try:
-                subprocess.run(['soffice', '--version'], capture_output=True, check=True, timeout=10)
-            except (subprocess.CalledProcessError, subprocess.TimeoutExpired, FileNotFoundError):
-                print("LibreOffice未安装或不可用，跳过目录添加")
-                return
-            try:
-                # 启动LibreOffice服务（增加超时时间）
-                print("启动LibreOffice服务...")
-                try:
-                    # 使用更长的超时时间和更好的参数
-                    subprocess.run([
-                        'soffice',
-                        '--headless',
-                        '--accept=socket,host=localhost,port=2002;urp;StarOffice.ComponentContext',
-                        '--nofirststartwizard'
-                    ], capture_output=True, timeout=30)
+        if "Linux" in pf:
+            print("正在使用LibreOffice处理目录...")
 
-                    # 等待服务启动
-                    print("等待服务启动...")
-                    import time
-                    time.sleep(10)  # 增加等待时间
+            # # 先删除已有的纯文本书目录
+            # remove_existing_text_toc(docx_path)
 
-                    # 检查服务是否成功启动
-                    try:
-                        import socket
-                        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-                        sock.settimeout(5)
-                        result = sock.connect_ex(('localhost', 2002))
-                        sock.close()
-                        if result != 0:
-                            print("LibreOffice服务启动失败，端口2002不可用")
-                            return
-                    except Exception as e:
-                        print(f"检查服务状态失败: {e}")
-                        return
+            # # 添加新目录
+            # add_table_of_contents(docx_path)
 
-                except subprocess.TimeoutExpired:
-                    print("LibreOffice服务启动超时，尝试使用备用方法")
-                    # 尝试使用不同的端口
-                    try:
-                        subprocess.run([
-                            'soffice',
-                            '--headless',
-                            '--accept=socket,host=localhost,port=2003;urp;StarOffice.ComponentContext',
-                            '--nofirststartwizard'
-                        ], capture_output=True, timeout=30)
-                        import time
-                        print("LibreOffice服务启动成功！！！")
-                        time.sleep(10)
-                    except subprocess.TimeoutExpired:
-                        print("备用端口也启动失败，跳过LibreOffice目录添加")
-                        return
-                # 先删除已有的纯文本书目录
-                remove_existing_text_toc(docx_path)
-                print("执行目录添加脚本...")
-                add_table_of_contents(docx_path)
-            except subprocess.TimeoutExpired:
-                print("LibreOffice操作超时")
-            except Exception as e:
-                print(f"LibreOffice操作失败: {e}")
-            print("LibreOffice目录添加成功")
+            # 确保目录正确更新
+            if ensure_toc_updated(docx_path):
+                print("目录添加并更新成功")
+            else:
+                print("目录添加成功，但更新可能不完整")
+
+        # 插入目录后，插入分页符
+        insert_page_break_after_toc_break(docx_path)
+        return True
+
     except Exception as e:
-        print(f"添加目录失败: {e}")
-    # 插入目录后，插入分页符
-    insert_page_break_after_toc_break(docx_path)
+        print(f"处理目录失败: {e}")
+        traceback.print_exc()
+        return False
+
+
+def add_toc_with_libreoffice_final(docx_path):
+    """增强版：添加并确保目录正确更新"""
+    try:
+        pf = platform.system()
+
+        if "Windows" in pf:
+            print("当前系统是Windows，尝试使用Word COM接口更新目录")
+            # Windows系统下使用pywin32直接调用Word的COM接口
+            try:
+                import win32com.client
+                import pythoncom
+
+                # 初始化COM
+                pythoncom.CoInitialize()
+
+                # 创建Word应用实例
+                word = win32com.client.Dispatch("Word.Application")
+                word.Visible = False  # 后台运行，不显示窗口
+                word.DisplayAlerts = False  # 禁用警告
+
+                try:
+                    # 打开文档
+                    doc = word.Documents.Open(str(docx_path))
+
+                    # 先删除已有的纯文本书目录
+                    remove_existing_text_toc(docx_path)
+
+                    # 查找目录位置
+                    toc_range = None
+                    for para in doc.Paragraphs:
+                        if re.match(r"^目\s*录$", para.Range.Text.strip()):
+                            # 移动到目录标题之后
+                            para.Range.Collapse(1)  # 1 = wdCollapseEnd
+                            toc_range = para.Range
+                            break
+
+                    # 如果找到目录位置，添加目录
+                    if toc_range:
+                        print("在文档中找到目录标题，准备添加目录")
+                        # 添加目录
+                        toc = doc.TablesOfContents.Add(
+                            Range=toc_range,
+                            UseFields=True,
+                            UseHeadingStyles=True,
+                            UpperHeadingLevel=1,
+                            LowerHeadingLevel=3,
+                            IncludePageNumbers=True,
+                            RightAlignPageNumbers=True
+                        )
+                        print("目录添加成功")
+                    else:
+                        print("未找到目录标题，在文档开头添加目录")
+                        # 在文档开头添加目录
+                        toc = doc.TablesOfContents.Add(
+                            Range=doc.Range(0, 0),
+                            UseFields=True,
+                            UseHeadingStyles=True,
+                            UpperHeadingLevel=1,
+                            LowerHeadingLevel=3,
+                            IncludePageNumbers=True,
+                            RightAlignPageNumbers=True
+                        )
+
+                except Exception as e:
+                    print(f"添加目录时出错: {e}")
+                    traceback.print_exc()
+
+                try:
+                    # 强制更新所有目录
+                    print("强制更新所有目录...")
+                    for toc in doc.TablesOfContents:
+                        toc.Update()
+
+                    # 强制更新所有域（包括页码）
+                    print("更新所有文档域...")
+                    doc.Fields.Update()
+
+                    # 保存更改
+                    print("保存文档更改...")
+                    doc.Save()
+
+                    print("Windows系统下使用Word成功更新目录")
+                    return True
+                except Exception as e:
+                    print(f"更新目录时出错: {e}")
+                    traceback.print_exc()
+                finally:
+                    # 关闭文档和Word应用
+                    if 'doc' in locals():
+                        doc.Close()
+                    word.Quit()
+                    # 释放COM资源
+                    pythoncom.CoUninitialize()
+
+            except ImportError:
+                print("未安装pywin32库，无法使用Word COM接口，请安装pywin32")
+                return False
+            except Exception as e:
+                print(f"Windows系统更新目录失败: {e}")
+                traceback.print_exc()
+                return False
+
+        elif "Linux" in pf:
+            print("正在使用LibreOffice处理目录...")
+
+            # 先删除已有的纯文本书目录
+            remove_existing_text_toc(docx_path)
+
+            # 添加新目录
+            add_table_of_contents(docx_path)
+
+            # 确保目录正确更新
+            if ensure_toc_updated(docx_path):
+                print("目录添加并更新成功")
+            else:
+                print("目录添加成功，但更新可能不完整")
+
+        # 插入目录后，插入分页符
+        insert_page_break_after_toc_break(docx_path)
+        return True
+
+    except Exception as e:
+        print(f"处理目录失败: {e}")
+        traceback.print_exc()
+        return False
 
 
 def add_table_of_contents(doc_path):
     try:
         import uno
+        from com.sun.star.connection import NoConnectException
+
+        # 检查端口是否可用
+        def is_port_available(port):
+            try:
+                with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                    s.settimeout(2)
+                    result = s.connect_ex(('localhost', port))
+                    return result != 0  # 端口未被占用则返回True
+            except Exception:
+                return False
+
+        # 尝试连接到可用端口
+        ports = [2002, 2003, 2004, 2005, 2006]
+        context = None
+        connected_port = None
         localContext = uno.getComponentContext()
         resolver = localContext.ServiceManager.createInstanceWithContext(
             "com.sun.star.bridge.UnoUrlResolver", localContext)
-        context = resolver.resolve("uno:socket,host=localhost,port=2003;urp;StarOffice.ComponentContext")
+
+        # 尝试不同的端口
+        for port in ports:
+            try:
+                context = resolver.resolve(f"uno:socket,host=localhost,port={port};urp;StarOffice.ComponentContext")
+                print(f"成功连接到端口 {port}")
+                break
+            except NoConnectException:
+                continue
+
+        if not context:
+            print("无法连接到LibreOffice/OpenOffice服务，尝试启动新实例")
+            # 找到第一个可用端口
+            available_port = None
+            for port in ports:
+                if is_port_available(port):
+                    available_port = port
+                    break
+
+            if not available_port:
+                print("所有端口都被占用，无法启动LibreOffice服务")
+                return False
+
+            # 先确保没有残留的LibreOffice进程
+            try:
+                if subprocess.run(["pgrep", "soffice"], capture_output=True, text=True).returncode == 0:
+                    print("检测到残留的LibreOffice进程，尝试终止它们")
+                    subprocess.run(["pkill", "soffice"], timeout=10)
+                    time.sleep(5)
+            except Exception as e:
+                print(f"终止残留进程时出错: {e}")
+
+            # 启动新的LibreOffice实例
+            try:
+                subprocess.Popen([
+                    'soffice',
+                    '--headless',
+                    f'--accept=socket,host=localhost,port={available_port};urp;StarOffice.ComponentContext',
+                    '--nofirststartwizard',
+                    '--norestore',  # 不恢复上次会话
+                    '--nologo'  # 不显示启动logo
+                ])
+
+                # 等待服务启动
+                max_attempts = 10
+                attempt = 0
+                while attempt < max_attempts:
+                    time.sleep(2)
+                    attempt += 1
+                    try:
+                        context = resolver.resolve(
+                            f"uno:socket,host=localhost,port={available_port};urp;StarOffice.ComponentContext")
+                        connected_port = available_port
+                        print(f"成功启动并连接到端口 {available_port}")
+                        break
+                    except:
+                        print(f"等待服务启动... ({attempt}/{max_attempts})")
+
+                if not context:
+                    print("启动LibreOffice服务失败")
+                    return False
+
+            except Exception as e:
+                print(f"启动LibreOffice服务时出错: {e}")
+                return False
+
         desktop = context.ServiceManager.createInstanceWithContext("com.sun.star.frame.Desktop", context)
-        print("连接成功")
+        print("连接成功，开始添加目录")
+
         # 打开文档
         url = uno.systemPathToFileUrl(str(doc_path))
         doc = desktop.loadComponentFromURL(url, "_blank", 0, ())
@@ -1164,7 +1271,7 @@ def add_table_of_contents(doc_path):
         if not found:
             print("未找到“目录”段落，目录未插入。")
 
-        # 先设置目录样式字体
+        # 设置目录样式字体
         styles = doc.StyleFamilies.getByName("ParagraphStyles")
         for i in range(1, 10):
             style_name = f"Contents {i}"
@@ -1173,7 +1280,7 @@ def add_table_of_contents(doc_path):
                 style.CharFontName = "SimSun"
                 style.CharHeight = 14
 
-        # 再递归设置内容（可选）
+        # 递归设置内容字体
         def set_font_recursively(element):
             try:
                 if hasattr(element, 'CharFontName'):
@@ -1189,7 +1296,6 @@ def add_table_of_contents(doc_path):
         for index in doc.getDocumentIndexes():
             toc_text = index.Anchor
             set_font_recursively(toc_text)
-            # 刷新所有目录字段，确保目录页码和实际页码一致
             index.update()
 
         doc.store()
@@ -1200,9 +1306,266 @@ def add_table_of_contents(doc_path):
         traceback.print_exc()
         print(f"添加目录时出错: {e}")
         try:
-            doc.close(False)
+            if 'doc' in locals():
+                doc.close(False)
         except:
             pass
+
+
+def ensure_toc_updated(docx_path):
+    """
+    确保目录被正确更新的综合方法
+    结合多种更新策略，最大限度保证成功率
+    """
+    # 先尝试API方法更新
+    if update_table_of_contents(docx_path):
+        return True
+
+    # 如果API方法失败，尝试命令行转换方法
+    print("尝试使用命令行方法更新目录")
+    try:
+        # 创建临时文件用于转换
+        temp_dir = tempfile.mkdtemp()
+        file_name = os.path.basename(docx_path)
+        temp_output = os.path.join(temp_dir, file_name)
+
+        # 使用LibreOffice命令行转换来触发更新
+        cmd = [
+            'soffice',
+            '--headless',
+            '--norestore',
+            '--nologo',
+            f'--convert-to', 'docx',
+            '--outdir', temp_dir,
+            docx_path
+        ]
+
+        # 第一次转换
+        result = subprocess.run(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=120,
+            text=True
+        )
+
+        # 第二次转换确保更新生效
+        if result.returncode == 0:
+            result = subprocess.run(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                timeout=120,
+                text=True
+            )
+
+        if result.returncode == 0 and os.path.exists(temp_output):
+            # 替换原文件
+            os.replace(temp_output, docx_path)
+            print("通过命令行转换成功更新目录")
+            return True
+        else:
+            print(f"命令行转换失败: {result.stderr}")
+            return False
+
+    except Exception as e:
+        print(f"命令行更新方法失败: {e}")
+        return False
+    finally:
+        # 清理临时文件
+        try:
+            import shutil
+            shutil.rmtree(temp_dir, ignore_errors=True)
+        except:
+            pass
+
+
+def update_table_of_contents(doc_path):
+    """
+    使用LibreOffice API强制更新文档中的所有目录，修复连接问题
+    """
+    try:
+        import uno
+        from com.sun.star.beans import PropertyValue
+
+        # 检查端口是否可用
+        def is_port_available(port):
+            try:
+                with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                    s.settimeout(2)
+                    result = s.connect_ex(('localhost', port))
+                    return result != 0  # 端口未被占用则返回True
+            except Exception:
+                return False
+
+        # 连接到LibreOffice服务
+        localContext = uno.getComponentContext()
+        resolver = localContext.ServiceManager.createInstanceWithContext(
+            "com.sun.star.bridge.UnoUrlResolver", localContext)
+
+        # 尝试连接到可用端口，扩展端口范围
+        ports = [2002, 2003, 2004, 2005, 2006]
+        context = None
+        connected_port = None
+
+        for port in ports:
+            try:
+                if not is_port_available(port):
+                    print(f"端口 {port} 已被占用，尝试下一个端口")
+                    continue
+
+                context = resolver.resolve(f"uno:socket,host=localhost,port={port};urp;StarOffice.ComponentContext")
+                connected_port = port
+                print(f"成功连接到端口 {port}")
+                break
+            except Exception as e:
+                print(f"端口 {port} 连接失败: {str(e)}")
+                continue
+
+        # 如果没有找到可用连接，尝试启动新实例
+        if not context:
+            print("无法连接到现有LibreOffice服务，尝试启动新实例")
+
+            # 找到第一个可用端口
+            available_port = None
+            for port in ports:
+                if is_port_available(port):
+                    available_port = port
+                    break
+
+            if not available_port:
+                print("所有端口都被占用，无法启动LibreOffice服务")
+                return False
+
+            # 先确保没有残留的LibreOffice进程
+            try:
+                if subprocess.run(["pgrep", "soffice"], capture_output=True, text=True).returncode == 0:
+                    print("检测到残留的LibreOffice进程，尝试终止它们")
+                    subprocess.run(["pkill", "soffice"], timeout=10)
+                    time.sleep(5)
+            except Exception as e:
+                print(f"终止残留进程时出错: {e}")
+
+            # 启动新的LibreOffice实例
+            try:
+                subprocess.Popen([
+                    'soffice',
+                    '--headless',
+                    f'--accept=socket,host=localhost,port={available_port};urp;StarOffice.ComponentContext',
+                    '--nofirststartwizard',
+                    '--norestore',  # 不恢复上次会话
+                    '--nologo'  # 不显示启动logo
+                ])
+
+                # 等待服务启动
+                max_attempts = 10
+                attempt = 0
+                while attempt < max_attempts:
+                    time.sleep(2)
+                    attempt += 1
+                    try:
+                        context = resolver.resolve(
+                            f"uno:socket,host=localhost,port={available_port};urp;StarOffice.ComponentContext")
+                        connected_port = available_port
+                        print(f"成功启动并连接到端口 {available_port}")
+                        break
+                    except:
+                        print(f"等待服务启动... ({attempt}/{max_attempts})")
+
+                if not context:
+                    print("启动LibreOffice服务失败")
+                    return False
+
+            except Exception as e:
+                print(f"启动LibreOffice服务时出错: {e}")
+                return False
+
+        desktop = context.ServiceManager.createInstanceWithContext("com.sun.star.frame.Desktop", context)
+        print(f"成功连接到LibreOffice (端口 {connected_port})，开始更新目录")
+
+        # 准备文件URL
+        url = uno.systemPathToFileUrl(str(doc_path))
+
+        # 设置打开文档的属性
+        load_props = []
+        prop = PropertyValue()
+        prop.Name = "Hidden"
+        prop.Value = True
+        load_props.append(prop)
+
+        # 打开文档
+        doc = desktop.loadComponentFromURL(url, "_blank", 0, load_props)
+
+        if not doc.supportsService("com.sun.star.text.TextDocument"):
+            print("不是Writer文档，无法更新目录")
+            doc.close(True)
+            return False
+
+        # 尝试多种方式更新目录
+        success = False
+        retry_count = 3
+
+        for attempt in range(retry_count):
+            try:
+                print(f"更新目录，尝试 {attempt + 1}/{retry_count}")
+
+                # 方法1：更新所有目录索引
+                indexes = doc.getDocumentIndexes()
+                if indexes.hasElements():
+                    for index in indexes:
+                        # 强制更新目录
+                        index.update()
+                        print("已更新目录内容和页码")
+
+                # 方法2：更新所有字段（包括页码）
+                docFields = doc.getTextFields()
+                if docFields.hasElements():
+                    enum = docFields.createEnumeration()
+                    while enum.hasMoreElements():
+                        field = enum.nextElement()
+                        field.update()
+                    print("已更新所有文档字段")
+
+                # 方法3：刷新整个文档
+                doc.refresh()
+                print("已刷新整个文档")
+
+                # 保存更改
+                doc.store()
+                success = True
+                break
+
+            except Exception as e:
+                print(f"第 {attempt + 1} 次尝试失败: {e}")
+                if attempt < retry_count - 1:
+                    time.sleep(2)  # 等待后重试
+
+        # 关闭文档
+        doc.close(True)
+
+        # 尝试优雅地关闭LibreOffice服务
+        try:
+            if connected_port:
+                print(f"尝试关闭端口 {connected_port} 上的LibreOffice服务")
+                ctx = resolver.resolve(
+                    f"uno:socket,host=localhost,port={connected_port};urp;StarOffice.ComponentContext")
+                manager = ctx.ServiceManager
+                desktop = manager.createInstanceWithContext("com.sun.star.frame.Desktop", ctx)
+                desktop.terminate()
+        except Exception as e:
+            print(f"关闭服务时出错: {e}")
+
+        if success:
+            print("目录更新成功")
+            return True
+        else:
+            print("所有更新尝试都失败")
+            return False
+
+    except Exception as e:
+        traceback.print_exc()
+        print(f"更新目录时发生错误: {e}")
+        return False
 
 
 def update_toc_with_libreoffice_cli(docx_path):
@@ -1213,14 +1576,12 @@ def update_toc_with_libreoffice_cli(docx_path):
     if not os.path.exists(docx_path):
         raise FileNotFoundError(f"文档不存在: {docx_path}")
 
-    # 创建临时文件用于输出（避免覆盖原文件）
+    # 创建临时文件用于输出
     temp_dir = tempfile.mkdtemp()
     file_name = os.path.basename(docx_path)
     temp_output = os.path.join(temp_dir, file_name)
 
     # 构建LibreOffice命令
-    # --infilter确保正确识别Word格式
-    # --norestore禁用恢复模式
     cmd = [
         'soffice',
         '--headless',
@@ -1279,128 +1640,6 @@ def update_toc_with_libreoffice_cli(docx_path):
             pass
 
 
-def add_table_of_contents1(doc_path):
-    try:
-        import uno
-        localContext = uno.getComponentContext()
-        resolver = localContext.ServiceManager.createInstanceWithContext(
-            "com.sun.star.bridge.UnoUrlResolver", localContext)
-        context = resolver.resolve("uno:socket,host=localhost,port=2003;urp;StarOffice.ComponentContext")
-        desktop = context.ServiceManager.createInstanceWithContext("com.sun.star.frame.Desktop", context)
-        print("连接成功")
-        # 打开文档
-        url = uno.systemPathToFileUrl(str(doc_path))
-        doc = desktop.loadComponentFromURL(url, "_blank", 0, ())
-
-        if not doc.supportsService("com.sun.star.text.TextDocument"):
-            print("不是Writer文档，无法添加目录")
-            doc.close(True)
-            return
-
-        text = doc.Text
-        cursor = text.createTextCursor()
-        cursor.gotoStart(False)
-
-        toc = doc.createInstance("com.sun.star.text.ContentIndex")
-        toc.setPropertyValue("Title", "")
-        toc.setPropertyValue("Level", 3)
-        toc.setPropertyValue("CreateFromOutline", True)
-
-        # 遍历段落，查找“目  录”或“目录”
-        enum = text.createEnumeration()
-        found = False
-        while enum.hasMoreElements():
-            para = enum.nextElement()
-            if para.supportsService("com.sun.star.text.Paragraph"):
-                para_text = para.getString().replace(" ", "")
-                if "目录" in para_text:
-                    cursor.gotoRange(para.End, False)
-                    text.insertTextContent(cursor, toc, False)
-                    found = True
-                    break
-
-        if not found:
-            print("未找到“目录”段落，目录未插入。")
-
-        # 先设置目录样式字体
-        styles = doc.StyleFamilies.getByName("ParagraphStyles")
-        for i in range(1, 10):
-            style_name = f"Contents {i}"
-            if styles.hasByName(style_name):
-                style = styles.getByName(style_name)
-                style.CharFontName = "SimSun"
-                style.CharHeight = 14
-
-        # 再递归设置内容（可选）
-        def set_font_recursively(element):
-            try:
-                if hasattr(element, 'CharFontName'):
-                    element.CharFontName = "SimSun"
-                    element.CharHeight = 14
-                if hasattr(element, 'createEnumeration'):
-                    enum = element.createEnumeration()
-                    while enum.hasMoreElements():
-                        set_font_recursively(enum.nextElement())
-            except Exception as e:
-                pass  # 忽略个别对象不支持属性
-
-        # --------------------------
-        # 关键步骤2：超强度目录更新策略
-        # --------------------------
-        indexes = doc.getDocumentIndexes()
-        update_strategy = [3, 2, 4, 3]  # 动态延迟策略
-
-        for index in indexes:
-            for i, delay in enumerate(update_strategy, 1):
-                index.update()
-                print(f"高强度更新第{i}次，延迟{delay}秒")
-                time.sleep(delay)
-                if i % 2 == 0:
-                    doc.store()
-                    print(f"第{i}次更新后保存")
-
-        # 首次关闭文档
-        doc.store()
-        doc.close(True)
-        print("首次关闭，清除内存缓存")
-        time.sleep(4)
-
-        # --------------------------
-        # 关键步骤3：二次打开+最终校验
-        # --------------------------
-        doc = desktop.loadComponentFromURL(url, "_blank", 0, ())
-        indexes = doc.getDocumentIndexes()
-
-        if indexes.hasElements():
-            print("二次打开文档，执行最终校验")
-            view_cursor = doc.getCurrentController().getViewCursor()
-            for _ in range(3):
-                view_cursor.gotoEnd(False)
-                time.sleep(1.5)
-                view_cursor.gotoStart(False)
-                time.sleep(1.5)
-
-            for index in indexes:
-                for i in range(2):
-                    index.update()
-                    print(f"最终校验更新第{i + 1}次")
-                    time.sleep(3)
-
-            doc.store()
-            time.sleep(2)
-            doc.store()
-            doc.close(True)
-            print("目录最终更新完成，页码应已同步")
-
-    except Exception as e:
-        traceback.print_exc()
-        print(f"添加目录时出错: {e}")
-        try:
-            doc.close(False)
-        except:
-            pass
-
-
 def insert_page_break_after_toc_break(docx_path):
     """
     找到内容为__TOC_BREAK__的段落，在其后插入分页符，并删除该段落。
@@ -1441,16 +1680,12 @@ if __name__ == "__main__":
         "跨越高速公路侧面示意图": "<img src=\"/data/draw/out9_358f70ac-6f5c-4616-bfc4-7505b293939c.png\" />"
     }
     docx_name_prefix = '1.跨越运行输电线路施工方案模板（标注版）-20250901'
-    # html_path = Path('static/test1/', f'{docx_name_prefix}.html').resolve()
-    # images_dir = Path(f"app/static/images/",docx_name_prefix).resolve()
-    # img_dir = "http://120.26.193.92:90/data/draw/"
-    # img_dict = {"static":images_dir,"draw":img_dir}
-    # docx_path = Path(f'static/test1/', f'{docx_name_prefix}_{str(uuid.uuid4())}.docx').resolve()
     html_path = Path(f'{docx_name_prefix}.html').resolve()
     images_dir = Path('images').resolve()
     img_dir = "http://120.26.193.92:90/data/draw/"
     img_dict = {"static": images_dir, "draw": img_dir}
     docx_path = Path(f'{docx_name_prefix}_{str(uuid.uuid4())}.docx').resolve()
+
     # 打开并读取HTML文件
     with open(html_path, 'r', encoding='utf-8') as file:
         content = file.read()
@@ -1459,5 +1694,5 @@ if __name__ == "__main__":
     print(images_dir, img_dir)
     html_to_word(docx_path, content, img_dict)
 
-    # 在Linux系统下使用LibreOffice添加带超链接的目录
+    # 确保目录已更新
     # add_toc_with_libreoffice_final(docx_path)

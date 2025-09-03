@@ -90,30 +90,49 @@ def _expand_range_by_J_edges_ordered(
     start: str,
     end: str,
 ) -> Tuple[str, str]:
-    """在【文档顺序】上扩展到两侧最近的 J+有角 塔位。"""
+    """
+    在【文档顺序】上扩展到两侧最近的 J+有角 塔位（向内贴边版）：
+      - 起点：从 start 所在位置（含）开始，向“下/后”扫描，命中第一个 J+角；
+      - 终点：从 end   所在位置（含）开始，向“上/前”扫描，命中第一个 J+角；
+    若某侧未命中 J+角，则保持原 start/end 对应的位置不变。
+    """
+
     if not order:
         return start, end
 
-    s_idx = _idx_ge(order, start)
-    e_idx = _idx_le(order, end)
-    if s_idx > e_idx:
+    # —— 优先用“文档顺序的精确索引”；找不到再用旧的数值兜底 ——
+    if start in order:
+        s_idx = order.index(start)
+    else:
+        s_idx = _idx_ge(order, start)
+
+    if end in order:
+        e_idx = order.index(end)
+    else:
+        e_idx = _idx_le(order, end)
+
+    if s_idx > e_idx:  # 防御：颠倒则交换
         s_idx, e_idx = e_idx, s_idx
 
-    # 起点向上找 J+角
-    s_edge_idx = s_idx
-    for i in range(s_idx, -1, -1):
+    # === 起点向“下”（含自身）找第一个 J+角 ===
+    s_edge_idx = None
+    for i in range(s_idx, len(order)):
         if _is_J_with_angle(towers.get(order[i])):
             s_edge_idx = i
             break
+    if s_edge_idx is None:
+        s_edge_idx = s_idx  # 没找到就不扩展
 
-    # 终点向下找 J+角
-    e_edge_idx = e_idx
-    for i in range(e_idx, len(order)):
+    # === 终点向“上”（含自身）找第一个 J+角 ===
+    e_edge_idx = None
+    for i in range(e_idx, -1, -1):
         if _is_J_with_angle(towers.get(order[i])):
             e_edge_idx = i
             break
+    if e_edge_idx is None:
+        e_edge_idx = e_idx  # 没找到就不扩展
 
-    # 顺序防御
+    # 防御：保证有序
     if s_edge_idx > e_edge_idx:
         s_edge_idx, e_edge_idx = e_edge_idx, s_edge_idx
 

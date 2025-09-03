@@ -204,7 +204,9 @@ def layerouted_fwbgs_v8(_process_pool, _files, expression_map):
 
         for idx, f in enumerate(_files):
             # 优先用原始文件名
-            fn = (f.get("__display_filename") or f.get("originalName") or f.get("filename") or "").strip()
+            fn = (f.get("__display_filename")
+                  or f.get("originalName")
+                  or f.get("filename") or f.get("name") or "").strip()
             rx = rule.get("filename_regex")
             if rx and not rx.search(fn):
                 # 文件名不匹配，跳过

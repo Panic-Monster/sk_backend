@@ -8,8 +8,8 @@ from configs import app_config
 
 # 获取logger，可以选择使用蓝图的名字作为logger的名字
 logger = logging.getLogger(__name__)
-
-draw_prefix = app_config.DRAW_IMAGE_PREFIX
+# 这里改成绝对路径
+draw_prefix = app_config.DRAW_IMAGE_SERVICE
 
 # ===================== 通用工具 =====================
 
@@ -101,7 +101,7 @@ def _post_draw(url: str, tag: str, payload_obj: dict):
                 code = str(body.get("code", "")).strip()
                 fname = str(body.get("data", "")).strip()
                 if code == "200" and fname:
-                    image_url = f'<img src="{draw_prefix}/{fname}" />'
+                    image_url = f'<img src="{draw_prefix}{fname}" />'
                     logger.info(f"{tag}图片地址：{image_url}")
                     return image_url
                 logger.info(f"{tag}绘图失败：业务码={code}，data={body!r}")
@@ -110,7 +110,7 @@ def _post_draw(url: str, tag: str, payload_obj: dict):
                 # 兜底：有些实现可能直接返回文件名字符串
                 text = (resp.text or "").strip().strip('"')
                 if text.lower().endswith(_ALLOWED_IMG_EXT):
-                    image_url = f'<img src="{draw_prefix}/{text}" />'
+                    image_url = f'<img src="{draw_prefix}{text}" />'
                     return image_url
                 logger.error(f"{tag}返回非JSON或无效内容：{status}，body={resp.text[:200]}")
                 return None

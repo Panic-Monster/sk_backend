@@ -31,6 +31,8 @@ PARAMS = [
     "跨越地点海拔高度",
     "起始桩海拔高度",
     "终止桩海拔高度",
+    # 2025-09-03 新增
+    "跨越线路电压等级"
 ]
 
 def norm(s: str) -> str:
@@ -132,6 +134,39 @@ def clean_crossed_name(s: str | None) -> str | None:
     s = s.strip()
     return s or None
 
+# 强化版“被跨越线路名称”清洗：去掉电压、带#的塔号/区间（含括号内）
+_VOLT_TOKEN = re.compile(r"(?:±?\s*\d+\s*(?:kV|千伏))", re.I)
+_HASH_RANGE = re.compile(r"[A-Za-z]*\s*\d+\s*#\s*[至到\-－~—]\s*[A-Za-z]*\s*\d+\s*#")
+_SINGLE_HASH = re.compile(r"[A-Za-z]*\s*\d+\s*#")
+_HASH_IN_PAREN_CJK = re.compile(r"（[^）#]*#[^）]*）")
+_HASH_IN_PAREN_ASC = re.compile(r"\([^)#]*#[^)]*\)")
+
+def clean_crossed_name_v2(raw: str | None) -> str | None:
+    if not raw:
+        return None
+    s = clean_crossed_name(raw) or ""     # 先用你旧的去“被跨越物名称：”前缀
+    s = _VOLT_TOKEN.sub("", s)            # 去 110kV / 千伏
+    s = _HASH_IN_PAREN_CJK.sub("", s)     # 去（…#…）
+    s = _HASH_IN_PAREN_ASC.sub("", s)     # 去(...#...)
+    s = _HASH_RANGE.sub("", s)            # 去 N029#-N030# / 13#-14#
+    s = _SINGLE_HASH.sub("", s)           # 去单个塔号 13# / N029#
+    s = norm(s)
+    s = re.sub(r"\s+", "", s)
+    return s or None
+
+# 从“工程名称”里提取电压等级（数字）；若命中 800 → 输出“±800”
+_VOLT_RE = re.compile(r"(?:±\s*)?(\d{2,4})\s*(?:kV|千伏)", re.I)
+
+def extract_voltage_from_project(project_name: str | None) -> str | None:
+    if not project_name:
+        return None
+    s = norm(project_name)
+    m = _VOLT_RE.search(s)
+    if not m:
+        return None
+    num = re.sub(r"\s+", "", m.group(1))
+    return "±800" if num == "800" else num
+
 def extract(doc_path: str | Path) -> dict:
     doc_path = Path(doc_path)
     lines, tables = read_doc(doc_path)
@@ -143,6 +178,10 @@ def extract(doc_path: str | Path) -> dict:
 
     # 工程名称
     res["工程名称"] = cell_right_value_merge_aware(tables, "工程名称")
+    # res["跨越线路电压等级"] =
+
+    # 跨越线路电压等级：从工程名称里提；800 → ±800，其余只返回数字
+    res["跨越线路电压等级"] = extract_voltage_from_project(res.get("工程名称"))
 
     # 跨越线路 起/止（字母+数字）
     loc_val = cell_right_value_merge_aware(tables, "作业地点") or next((ln for ln in lines if "作业地点" in ln), None)
@@ -153,7 +192,9 @@ def extract(doc_path: str | Path) -> dict:
             res["跨越线路终止桩号"] = re.sub(r"\s+", "", m.group(2))
 
     # 被跨越线路名称 = 被跨越物名称右侧
-    res["被跨越线路名称"] = clean_crossed_name(cell_right_value_merge_aware(tables, "被跨越物名称"))
+    res["被跨越线路名称_完整"] = clean_crossed_name(cell_right_value_merge_aware(tables, "被跨越物名称"))
+    res["被跨越线路名称"] = clean_crossed_name_v2(
+        cell_right_value_merge_aware(tables, "被跨越物名称"))
 
     # 被跨越线路 起/止（17#-89#）
     for ln in lines:

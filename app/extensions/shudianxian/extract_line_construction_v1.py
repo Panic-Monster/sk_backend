@@ -168,13 +168,82 @@ def extract_line_sections(docx_path: str) -> List[Dict]:
 
     return rows_out
 
+# 4.1/4.2 这种二级标题
+_RE_L2 = re.compile(r'^\s*\d+\s*[\.．]\s*\d+\s*')
+# 一级标题（“五、”“第5章”“5.” 但不是 5.1）
+_RE_L1 = re.compile(
+    r'^\s*(?:[一二三四五六七八九十百千]+[、\.．]\s*|第[一二三四五六七八九十百千]+章\s*|\d+\s*[、\.．](?!\s*\d)\s*)\S'
+)
+# “工程概况/工程概述/工程简介/标段工程概况/标段概况”
+_RE_OV_KEYS = re.compile(r'(?:标段)?工程(?:概况|概述|简介)|标段工程概况|标段概况')
+# 专指 “4.1 标段概况 / 4.1 工程概况 …” 这类二级标题
+_RE_L2_OV = re.compile(r'^\s*\d+\s*[\.．]\s*1\s*.*?(?:概况|概述|简介)\s*$')
+
+def extract_line_overview_v2(docx_path: str, include_heading: bool = False) -> Optional[str]:
+    """
+    只提“工程概况”正文（本例即 4.1 的两段）：
+    - 优先从匹配“4.1 …(概况|概述|简介)”开始；
+    - 若没有4.1，但有“工程概况/标段工程概况”等上级标题，则从该标题后的第一段开始；
+    - 截止到下一条二级标题(4.2 …)；若没有，则到下一章的一级标题；再没有则到文末；
+    - 默认不包含标题行（include_heading=False）。
+    """
+    paras = [ (p.text or '').strip() for p in Document(docx_path).paragraphs ]
+    # 去空
+    idx_map = [i for i,t in enumerate(paras) if t]
+    paras = [paras[i] for i in idx_map]
+    if not paras:
+        return None
+
+    n = len(paras)
+    start = -1
+
+    # A) 直接找“4.1 … 概况”
+    for i, t in enumerate(paras):
+        if _RE_L2_OV.match(t):
+            start = i
+            break
+
+    # B) 没有 4.1：找“工程概况/标段工程概况”等上级标题，起点设为其后一行
+    if start < 0:
+        for i, t in enumerate(paras[: max(1, int(n*0.5)) ]):  # 偏向前半部分
+            if _RE_OV_KEYS.search(t):
+                start = min(i+1, n-1)  # 从标题后的首段开始
+                break
+
+    if start < 0:
+        return None
+
+    # 终点：下一条二级标题（比如 4.2 …）
+    end = n
+    for j in range(start + 1, n):
+        if _RE_L2.match(paras[j]):
+            end = j
+            break
+    # 若未命中二级标题，兜底到下一章一级标题
+    if end == n:
+        for j in range(start + 1, n):
+            if _RE_L1.match(paras[j]):
+                end = j
+                break
+
+    # 根据是否包含标题行进行裁切
+    slice_start = start if include_heading else min(start + 1, end)
+    if slice_start >= end:
+        return None
+
+    text = "\n".join(paras[slice_start:end]).strip()
+    return text or None
+
+
+
 if __name__ == "__main__":
-    # path = r"E:\company\code\sk_backend\app\static\新版跨输电线路\6、张力架线施工方案.docx"
-    # path1 = r"E:\company\code\sk_backend\app\static\新版跨输电线路\6、一般段架线施工方案.docx"
-    path2 = r"E:\company\code\sk_backend\app\static\新版跨输电线路\架线施工方案\宁湘甘2标张力架线施工方案V10.docx"
+    # path2 = r"E:\company\code\sk_backend\app\static\新版跨输电线路\架线施工方案\6、一般段架线施工方案.docx"
+    path2 = r"E:\company\code\sk_backend\app\static\新版跨输电线路\架线施工方案\6、张力架线施工方案.docx"
+    # path2 = r"E:\company\code\sk_backend\app\static\青豫线\架线施工方案\3.青豫甘1标架线施工方案9月15日.docx"
     data = extract_line_sections(path2)
+    overview = extract_line_overview_v2(path2)
     import json
-    print(json.dumps(data, ensure_ascii=False, indent=2))
+    print(json.dumps(overview, ensure_ascii=False, indent=2))
 
 
 

@@ -1380,31 +1380,85 @@ def start_document_review_task_v7_sync(task_id: str, files: list[bytes], intenti
 @JsonSerializer()
 def preview_table():
     payload = request.get_json(force=True) or {}
-    scheme_type = payload.get('schemeType')  # 业务类型 跨高速、跨铁路、跨输电线
-    type_name  = payload['typeName']  # 表格名称
-    version     = payload['version']  # 版本号
-    ctx         = payload.get('context', {})  # 上下文数据
-    need_html = payload.get('needHtml', {})  # 是否需要渲染 HTML
+    scheme_type = payload.get('schemeType')      # 业务类型 跨高速、跨铁路、跨输电线
+    type_name   = payload['typeName']            # 表格名称
+    version     = payload['version']             # 版本号
+    ctx         = payload.get('context', {})     # 上下文数据
+    need_html   = bool(payload.get('needHtml'))  # 是否需要渲染 HTML（默认 False）
 
     # 渲染表格，填充 ctx['_table_vals']
     _html = render_table(type_name, version, ctx, scheme_type)
-    raw_vals = ctx.get('_table_vals', {}).get(type_name, {}) or {}
+    raw_vals = (ctx.get('_table_vals', {}) or {}).get(type_name, {}) or {}
+
     # 从配置读取规则
     rules = FIELD_RULES.get((type_name, version), [])
 
-    # 格式化处理
     vals = {}
     for rule in rules:
-        raw_key = rule['raw_key']
-        display_key = rule['display_key']
-        formula = rule['formula']
+        raw_key     = rule['raw_key']
+        display_key = rule.get('display_key')
+        formula     = (rule.get('formula') or "").strip()
 
+        # 1) 显式常量优先：rule['const']
+        if 'const' in rule:
+            vals[raw_key] = rule['const']
+            continue
+
+        # 2) display_key 使用常量写法
+        if _is_literal_display_key(display_key):
+            vals[raw_key] = _unwrap_literal(display_key)
+            continue
+
+        # 3) 常规：从表格抽取值
         raw_value = raw_vals.get(display_key)
-        formatted_value = apply_formula(formula, raw_value)
-        vals[raw_key] = formatted_value
+
+        # 3.1 无公式：原样返回
+        if not formula:
+            vals[raw_key] = raw_value
+            continue
+
+        # 3.2 有公式：安全执行
+        try:
+            vals[raw_key] = apply_formula(formula, raw_value)
+        except Exception as e:
+            # 失败兜底为原值，并记录日志
+            try:
+                current_app.logger.exception(
+                    "apply_formula failed | table=%s, version=%s, raw_key=%s, display_key=%s, formula=%s, err=%s",
+                    type_name, version, raw_key, display_key, formula, e
+                )
+            except Exception:
+                pass
+            vals[raw_key] = raw_value
+
     if need_html:
         vals.update({type_name: _html})
-    return AjaxResponse.from_success(data={"version": version,"vals": vals})
+
+    return AjaxResponse.from_success(data={
+        "version": version,
+        "vals": vals
+    })
+
+
+_LITERAL_PREFIXES = ("const:", "literal:")
+
+def _is_literal_display_key(s: object) -> bool:
+    """判断 display_key 是否表示字面常量"""
+    if not isinstance(s, str):
+        return False
+    if s.startswith(_LITERAL_PREFIXES):
+        return True
+    if len(s) >= 2 and s[0] == s[-1] and s[0] in ("'", '"', "`"):
+        return True
+    return False
+
+def _unwrap_literal(s: str) -> str:
+    """把字面常量写法还原成值"""
+    if s.startswith(_LITERAL_PREFIXES):
+        return s.split(":", 1)[1]
+    if len(s) >= 2 and s[0] == s[-1] and s[0] in ("'", '"', "`"):
+        return s[1:-1]
+    return s
 
 
 def set_task_status(task_id: str, data: dict):
