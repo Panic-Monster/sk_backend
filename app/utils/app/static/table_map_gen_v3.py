@@ -230,9 +230,9 @@ if __name__ == '__main__':
     # print("写入：", out)
 
     out = generate_map_for_html(
-        Path(r"施工工器具配置计划表_档距在200米～300米.html"),
+        Path(r"施工工器具配置计划表_档距在200米及以下.html"),
         include_cols=("规格", "数量"),
-        disamb_cols=("备注", "规格"),  # 先备注再规格
+        disamb_cols=("备注", "备注"),
         # header_aliases 可以不传（默认别名已覆盖：名称/规格/单位/数量/备注）
         force=True
     )

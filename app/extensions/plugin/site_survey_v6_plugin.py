@@ -56,6 +56,6 @@ def run_site_survey(file_info: dict, _ctx: dict) -> Dict[str, Any]:
     html = re.sub(r'(?is)<title\b[^>]*>.*?</title>', '', html)
     # 3) 合并输出
     # 单位归一
-    print(f"现场勘察记录:{html}")
+    # print(f"现场勘察记录:{html}")
     data["现场勘察记录"] = html
     return data

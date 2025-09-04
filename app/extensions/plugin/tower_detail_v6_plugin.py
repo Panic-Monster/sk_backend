@@ -14,6 +14,8 @@ tower_detail_v6 插件
   - 跨越档档距                 : 本次范围内的塔位数量（行数）
 """
 from __future__ import annotations
+
+import logging
 import re
 from typing import Dict, Any, Optional, Tuple, List
 from app.extensions.registry_plugin import (register_plugin, MatchResult, resolve_local_docx_path)
@@ -28,6 +30,9 @@ from app.extensions.shudianxian.extract_tower_detail_v6 import (
 # HTML 生成器（错位表）
 from app.extensions.shudianxian.extract_tower_detail_html_v1 import build_stagger_table_html
 from app.utils.content_matcher import match_score_v2
+from app.utils.unit_normalization import merge_context
+
+logger=logging.getLogger(__name__)
 
 # 定义接口和处理的基础字段
 PROVIDES = {
@@ -256,10 +261,15 @@ def run_tower_detail(file_info: dict, ctx: dict) -> Dict[str, Any]:
 
     total_len_out = round(total_len, 3) if has_any else ""
 
-    return {
+    res = {
         "放线段内杆塔信息一览表": html,
         "耐张段起始桩号": s_edge,
         "耐张段终止桩号": e_edge,
         "耐张段总长度":total_len_out,
-        "跨越档档距": (round(cross_span_val, 3) if isinstance(cross_span_val, (int, float)) else ""),
+        "跨越档档距": (round(cross_span_val, 3) if isinstance(cross_span_val, (int, float)) else ctx.get("跨越档档距")),
     }
+    # 上下文参数合并,合并只能使用这个方法
+    merge_context(res, ctx, logger, prefix="杆塔明细")
+
+    return res
+

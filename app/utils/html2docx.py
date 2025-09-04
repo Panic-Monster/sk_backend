@@ -739,7 +739,7 @@ def html_to_word(out_path, file_content, img_dict):
 
     set_page_header_from_page5(out_path, soup)
     add_toc_with_libreoffice_final(out_path)
-    update_toc_with_libreoffice_final(docx_path)
+    update_toc_with_libreoffice_final(out_path)
 
 
 def set_page_header_from_page5(out_path, soup):
@@ -878,7 +878,7 @@ def text_alignment_normal(style_list, paragraph):
     if "text-align: center" in style_list:
         paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.CENTER
     elif "text-align: right" in style_list:
-        paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.RIGHT
+        paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.JUSTIFY
     elif "text-align: left" in style_list:
         paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.JUSTIFY
 
@@ -1044,7 +1044,7 @@ def add_toc_with_libreoffice_final(docx_path):
                     doc = word.Documents.Open(str(docx_path))
 
                     # 先删除已有的纯文本书目录
-                    remove_existing_text_toc(docx_path)
+                    # remove_existing_text_toc(docx_path)
 
                     # 查找目录位置
                     toc_range = None
@@ -1680,11 +1680,16 @@ if __name__ == "__main__":
         "跨越高速公路侧面示意图": "<img src=\"/data/draw/out9_358f70ac-6f5c-4616-bfc4-7505b293939c.png\" />"
     }
     docx_name_prefix = '1.跨越运行输电线路施工方案模板（标注版）-20250901'
-    html_path = Path(f'{docx_name_prefix}.html').resolve()
-    images_dir = Path('images').resolve()
+    html_path = Path('static/test1/', f'{docx_name_prefix}.html').resolve()
+    images_dir = Path(f"app/static/images/", docx_name_prefix).resolve()
     img_dir = "http://120.26.193.92:90/data/draw/"
     img_dict = {"static": images_dir, "draw": img_dir}
-    docx_path = Path(f'{docx_name_prefix}_{str(uuid.uuid4())}.docx').resolve()
+    docx_path = Path(f'static/test1/', f'{docx_name_prefix}_{str(uuid.uuid4())}.docx').resolve()
+    # html_path = Path(f'{docx_name_prefix}.html').resolve()
+    # images_dir = Path('images').resolve()
+    # img_dir = "http://120.26.193.92:90/data/draw/"
+    # img_dict = {"static":images_dir,"draw":img_dir}
+    # docx_path = Path(f'{docx_name_prefix}_{str(uuid.uuid4())}.docx').resolve()
 
     # 打开并读取HTML文件
     with open(html_path, 'r', encoding='utf-8') as file:

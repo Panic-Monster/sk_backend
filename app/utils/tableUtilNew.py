@@ -1,6 +1,5 @@
 import ast
 
-
 def get_missing_vars(expr_str, context={}):
     # 构建 AST
     try:
@@ -156,22 +155,24 @@ def render_table(name: str, version, ctx: dict, scheme_type: str | None = None) 
 
     # 写回
     ctx.setdefault("_table_vals", {}).setdefault(name, {}).update(table_vals)
-    _value_t1 =  from_table('施工工器具表', '临时横梁__根据临时横梁长度确定数量（4m）__规格', ctx)
-    print(_value_t1)
-
-    print(pick(from_table('施工工器具表', '迪尼玛绳__牵网绳__规格', ctx), 'left'))
-
-    print(num(pick(from_table('施工工器具表', '迪尼玛绳__牵网绳__规格', ctx), 'len_num')))
-
-    print(from_table('施工工器具表', '眼镜滑车__10T__规格', ctx))
-
-    print(from_table('施工工器具表', '迪尼玛绳__牵网绳__数量', ctx))
-
-    print(from_table('施工人员配置计划表', '合计__合计__数量', ctx))
-
-    _value_t2 = from_table('施工工器具配置计划表', '迪尼玛绳__承载索__规格', ctx)
+    # _value_t1 =  from_table('施工工器具配置计划表', '临时横梁__根据临时横梁长度确定数量（4m）__规格', ctx)
+    # print(_value_t1)
+    #
+    # print(pick(from_table('施工工器具配置计划表', '迪尼玛绳__牵网绳__规格', ctx), 'left'))
+    #
+    # print(num(pick(from_table('施工工器具配置计划表', '迪尼玛绳__牵网绳__规格', ctx), 'len_num')))
+    #
+    # print(from_table('施工工器具配置计划表', '眼镜滑车__10T__规格', ctx))
+    #
+    # print(from_table('施工工器具配置计划表', '迪尼玛绳__牵网绳__数量', ctx))
+    #
+    # print(from_table('施工工器具配置计划表', '合计__合计__数量', ctx))
+    #
+    # _value_t2 = from_table('施工工器具配置计划表', '迪尼玛绳__承载索__规格', ctx)
     # print(fmt_pick(_value_t2, 'phi'))
 
+    _value_t3 = from_table('施工工器具配置计划表', '地锚__承载索锚固及机动绞磨锚固__规格', ctx)
+    print(num(_value_t3))
     # 渲染
     return safe_replace_eval(html, ctx)
 
@@ -305,6 +306,35 @@ def _html_table2grid2(html: str) -> list[list[str]]:
 
     return grid
 
+
+
+def fmt_pick(spec: str, mode="right"):
+    """
+    统一入口：
+      pick('Φ14×600米', 'left')     -> 'Φ14'
+      pick('Φ14×600米', 'right')    -> '600米'
+      pick('Φ14×600米', 'phi')      -> '14'
+      pick('Φ14×600米', 'len_num')  -> '600'
+      pick('Φ14×600米', 'len_unit') -> '米'
+    """
+    L, R = split_by_x(spec)
+    if mode == "left":
+        return L
+    if mode == "right":
+        return R
+    if mode == "phi":
+        m = re.search(r"[Φφ□]\s*(\d+(?:\.\d+)?)", L)
+        return m.group(1) if m else ""
+    if mode == "len":
+        return R
+    if mode == "len_num":
+        m = re.search(r"(\d+(?:\.\d+)?)", R)
+        return m.group(1) if m else ""
+    if mode == "len_unit":
+        # 右侧去掉数字后的非空部分即单位
+        m = re.search(r"\d+(?:\.\d+)?\s*(.*)", R)
+        return (m.group(1) or "").strip() if m else ""
+    return ""
 
 
 

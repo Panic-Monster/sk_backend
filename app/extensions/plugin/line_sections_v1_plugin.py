@@ -82,31 +82,98 @@ def _num(n: str) -> Optional[int]:
     m = re.search(r"(-?\d+)", str(n))
     return int(m.group(1)) if m else None
 
-def _find_exact(secs: List[Dict], start: str, end: str) -> Optional[Dict]:
+# def _find_exact(secs: List[Dict], start: str, end: str) -> Optional[Dict]:
+#     """
+#     返回“覆盖了[start, end] 区间”的那一行：
+#       rs <= s0  且  e0 <= re
+#     其中 rs/re 是该行的开始/结束桩号（取数字部分），s0/e0 是目标区间（取数字部分）。
+#     """
+#     s0 = _num(start)
+#     e0 = _num(end)
+#     if s0 is None or e0 is None:
+#         return None
+#     if s0 > e0:
+#         s0, e0 = e0, s0
+#
+#     for row in secs:
+#         rs = _num(row.get("开始"))
+#         re_ = _num(row.get("结束"))
+#         if rs is None or re_ is None:
+#             continue
+#         if rs > re_:
+#             rs, re_ = re_, rs
+#
+#         # 只要这行能覆盖 [s0, e0]，就认为命中
+#         if rs <= s0 and e0 <= re_:
+#             return row
+#     return None
+
+# 放在文件顶部已有 import re 的前提下
+
+_RANGE_SPLIT = re.compile(r'([A-Za-z]*\d+)[\s]*(?:-|—|–|－|~|～|至|到)[\s]*([A-Za-z]*\d+)', re.IGNORECASE)
+
+def _split_target_range(start: str | None, end: str | None) -> tuple[Optional[int], Optional[int]]:
     """
-    返回“覆盖了[start, end] 区间”的那一行：
-      rs <= s0  且  e0 <= re
-    其中 rs/re 是该行的开始/结束桩号（取数字部分），s0/e0 是目标区间（取数字部分）。
+    解析目标区间：
+    - 常规：start='N1669', end='N1670'
+    - 特殊：start='N1669-N1670', end 为空/无效
+    统一返回数字 (s0, e0)
     """
-    s0 = _num(start)
+    s0 = _num(start)  # 仅取数字部分
     e0 = _num(end)
+
+    # 若 end 缺失/无效，尝试从 start 的“范围串”里拆
+    if e0 is None and isinstance(start, str):
+        m = _RANGE_SPLIT.search(start)
+        if m:
+            s0 = _num(m.group(1))
+            e0 = _num(m.group(2))
+
+    # 仍无效则放弃
     if s0 is None or e0 is None:
-        return None
+        return None, None
+
+    # 规范化顺序
     if s0 > e0:
         s0, e0 = e0, s0
+    return s0, e0
+
+
+def _find_exact(secs: List[Dict], start: str, end: str) -> Optional[Dict]:
+    """
+    返回“覆盖了 [start, end] 区间”的那一行：
+      rs <= s0 且 e0 <= re_
+    说明：
+    - 支持 start 写成 'N1669-N1670' 的合并格式；
+    - 无论行或目标是否带字母，均按数字比较；
+    - 行若缺少“开始/结束”字段且仅有“放线区段”，也会尝试从区段里解析。
+    """
+    s0, e0 = _split_target_range(start, end)
+    if s0 is None or e0 is None:
+        return None
 
     for row in secs:
         rs = _num(row.get("开始"))
         re_ = _num(row.get("结束"))
+
+        # 行里没有“开始/结束”时，尝试从“放线区段”解析
+        if (rs is None or re_ is None) and row.get("放线区段"):
+            m = _RANGE_SPLIT.search(str(row.get("放线区段")))
+            if m:
+                rs = _num(m.group(1))
+                re_ = _num(m.group(2))
+
         if rs is None or re_ is None:
             continue
         if rs > re_:
             rs, re_ = re_, rs
 
-        # 只要这行能覆盖 [s0, e0]，就认为命中
+        # 覆盖判断
         if rs <= s0 and e0 <= re_:
             return row
+
     return None
+
 
 def _find_chain(secs: List[Dict], start: str, end: str) -> Optional[Dict]:
     """

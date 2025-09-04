@@ -20,7 +20,7 @@ PARAMS = [
     "被跨越线路导线线高",
     "被跨越线路导线线宽",
     "现场勘察记录",
-    "跨越线路与被跨越线路交叉点垂直距离",
+    # "跨越线路与被跨越线路交叉点垂直距离",
     "被跨越物至邻近杆塔距离",
     "跨越档小号侧塔位中心桩至跨越点的水平距离",
     "工程名称",
@@ -31,8 +31,8 @@ PARAMS = [
     "跨越地点海拔高度",
     "起始桩海拔高度",
     "终止桩海拔高度",
-    # 2025-09-03 新增
-    "跨越线路电压等级"
+    "跨越线路电压等级", # 2025-09-03 新增
+    "跨越档档距"  # 2025-09-04 新增
 ]
 
 def norm(s: str) -> str:
@@ -141,6 +141,39 @@ _SINGLE_HASH = re.compile(r"[A-Za-z]*\s*\d+\s*#")
 _HASH_IN_PAREN_CJK = re.compile(r"（[^）#]*#[^）]*）")
 _HASH_IN_PAREN_ASC = re.compile(r"\([^)#]*#[^)]*\)")
 
+
+def _tok_num(tok: str | None) -> int | None:
+    """提取桩号中的数字部分用于比较（如 N1669 -> 1669；T005 -> 5）。"""
+    if not tok:
+        return None
+    m = re.search(r"(\d+)", tok)
+    return int(m.group(1)) if m else None
+
+def _to_float(s: str | None) -> float | None:
+    if not s:
+        return None
+    m = re.search(r"\d+(?:\.\d+)?", s)
+    return float(m.group(0)) if m else None
+
+def _find_dist_pairs(text: str) -> list[tuple[str, float]]:
+    """
+    抓取文中所有“<塔号>中心桩距…<数值>(m|米)”的对儿，返回[(token, value_float)]。
+    """
+    pairs = re.findall(
+        r"([A-Za-z]+[\s\-]?\d+)\s*(?:中心桩)?距[^\n，。；;]*?(\d+(?:\.\d+)?)\s*(?:m|米)",
+        text, flags=re.I
+    )
+    out = []
+    for t, v in pairs:
+        tok = re.sub(r"\s+", "", t)
+        try:
+            out.append((tok, float(v)))
+        except Exception:
+            pass
+    return out
+
+
+
 def clean_crossed_name_v2(raw: str | None) -> str | None:
     if not raw:
         return None
@@ -232,27 +265,86 @@ def extract(doc_path: str | Path) -> dict:
         if m2: land = m2.group(1)
     res["跨越地点地貌类型"] = land
 
-    # 起/终塔位中心点距离（增强）
-    def find_dist(token: str | None) -> str | None:
-        if not token: return None
-        for pat in _dist_patterns_for(token):
-            m = pat.search(text)
-            if m: return f"{m.group(1)}米"
-        return None
 
-    s_tok, e_tok = res["跨越线路起始桩号"], res["跨越线路终止桩号"]
-    d_s, d_e = find_dist(s_tok), find_dist(e_tok)
-    # 兜底：按出现顺序抓两个
-    if not (d_s and d_e):
-        pairs = re.findall(r"距\s*([A-Za-z]+\d+)\s*(?:塔位中心|中心桩)?\s*" + NUM_M, text)
-        if pairs:
-            mp = {re.sub(r"\s+", "", k): f"{v}米" for k, v in pairs}
-            if not d_s and s_tok and s_tok in mp: d_s = mp[s_tok]
-            if not d_e and e_tok and e_tok in mp: d_e = mp[e_tok]
-            if not d_s and len(pairs) >= 1: d_s = f"{pairs[0][1]}米"
-            if not d_e and len(pairs) >= 2: d_e = f"{pairs[1][1]}米"
-    res["被跨越线路距跨越线路起始桩塔位中心点距离"] = d_s
-    res["被跨越线路距跨越线路终止桩塔位中心点距离"] = d_e
+    # ===== 起/终塔位中心点距离（增强版） =====
+    # 语义：小号=起始，大号=终止；但文中可能出现“非本跨越档塔号”的距离（如 N1670 与 N1699）
+    start_tok_raw = res.get("跨越线路起始桩号")
+    end_tok_raw   = res.get("跨越线路终止桩号")
+
+    # 规范起止，让数字小的一定作为起始
+    s_num = _tok_num(start_tok_raw)
+    e_num = _tok_num(end_tok_raw)
+    if s_num is not None and e_num is not None and s_num > e_num:
+        start_tok_raw, end_tok_raw = end_tok_raw, start_tok_raw
+        s_num, e_num = e_num, s_num
+
+    # 收集全文中所有 "<塔号> … 距 … <数值>(m|米)" 的对儿
+    pairs = _find_dist_pairs(text)
+
+    # 1) 按 token 去重（保留首次出现的值）
+    uniq_map: dict[str, float] = {}
+    for t, v in pairs:
+        if t not in uniq_map:
+            uniq_map[t] = v
+
+    d_start_v = uniq_map.get(start_tok_raw)
+    d_end_v = uniq_map.get(end_tok_raw)
+
+    # 2) 若缺一侧，且句中正好只有两处距离：用“另一处距离”补全缺失侧
+    if (d_start_v is None or d_end_v is None) and len(pairs) == 2:
+        # 两个数值一对一配：若命中了 end，就把另一数给 start；反之亦然
+        toks = [pairs[0][0], pairs[1][0]]
+        vals = [pairs[0][1], pairs[1][1]]
+        if d_start_v is None and d_end_v is not None:
+            # 找到“不是 end”的那一个值当 start
+            idx = 0 if toks[1] == end_tok_raw else 1 if toks[0] == end_tok_raw else None
+            if idx is not None:
+                d_start_v = vals[1 - idx]
+            else:
+                d_start_v = min(vals)  # 保底：小值给起始
+        elif d_end_v is None and d_start_v is not None:
+            idx = 0 if toks[1] == start_tok_raw else 1 if toks[0] == start_tok_raw else None
+            if idx is not None:
+                d_end_v = vals[1 - idx]
+            else:
+                d_end_v = max(vals)  # 保底：大值给终止
+
+    # 3) 若两侧仍缺，按“和起/终桩号数字最近”的两处塔号来配对
+    if (d_start_v is None or d_end_v is None) and len(pairs) >= 2 and (s_num is not None and e_num is not None):
+        def _num_of_tok(tok: str) -> int:
+            n = _tok_num(tok)
+            return n if n is not None else 10**12
+
+        # 距起始桩号数字最近的那条给 start；距终止桩号最近的那条给 end（避免同一条被复用）
+        pairs_sorted_by_s = sorted(pairs, key=lambda p: abs(_num_of_tok(p[0]) - s_num))
+        pairs_sorted_by_e = sorted(pairs, key=lambda p: abs(_num_of_tok(p[0]) - e_num))
+
+        chosen_s = pairs_sorted_by_s[0]
+        chosen_e = pairs_sorted_by_e[0]
+        if chosen_s[0] == chosen_e[0] and len(pairs) > 1:
+            # 若撞车，就给 end 选次近的
+            chosen_e = pairs_sorted_by_e[1]
+
+        d_start_v = chosen_s[1] if d_start_v is None else d_start_v
+        d_end_v   = chosen_e[1] if d_end_v   is None else d_end_v
+
+    # 4) 最后兜底：若仍然缺，并且只有两个数值，就按“小值→起始，大值→终止”
+    if (d_start_v is None or d_end_v is None) and len(pairs) == 2:
+        a, b = pairs[0][1], pairs[1][1]
+        d_start_v = min(a, b)
+        d_end_v   = max(a, b)
+
+    # 写回（保持和你们格式化一致：先写带单位，后续 fmt 会统一）
+    res["被跨越线路距跨越线路起始桩塔位中心点距离"] = (f"{d_start_v:g}" if d_start_v is not None else None)
+    res["被跨越线路距跨越线路终止桩塔位中心点距离"] = (f"{d_end_v:g}"   if d_end_v   is not None else None)
+
+    # ===== 跨越档档距 = 两距离之和 =====
+    if d_start_v is not None and d_end_v is not None:
+        total_v = d_start_v + d_end_v
+        res["跨越档档距"] = f"{total_v:g}"
+    else:
+        res["跨越档档距"] = None
+
 
     # 线高 / 线宽
     def _find_first(pats: List[re.Pattern]) -> str | None:
@@ -274,16 +366,17 @@ def extract(doc_path: str | Path) -> dict:
     res["起始桩海拔高度"]   = _grab(ALT_START_PAT)
     res["终止桩海拔高度"]   = _grab(ALT_END_PAT)
     res["被跨越线路海拔高度"] = _grab(ALT_CROSSED_PAT)
-    # 如果没有描述跨越地点海拔高度，直接取 起始桩海拔高度
+    # 跨越地点海拔高度 如果没有描述跨越地点海拔高度，直接取 起始桩海拔高度
     res["跨越地点海拔高度"] = _grab(ALT_SITE_PAT) or res.get("起始桩海拔高度")
 
     mw = WIND_DESIGN_PAT.search(text)
     res["跨越地点设计风速"] = (mw.group(1) + "m/s") if mw else None
 
     # 未明确给规则的字段保持 None
-    res["跨越线路与被跨越线路交叉点垂直距离"] = None
-    res["被跨越物至邻近杆塔距离"] = None
-    res["跨越档小号侧塔位中心桩至跨越点的水平距离"] = None
+    # res["跨越线路与被跨越线路交叉点垂直距离"] = None
+    # res["被跨越物至邻近杆塔距离"] = None
+    # 补充逻辑：跨越档小号侧塔位中心桩至跨越点的水平距离 == 被跨越线路距跨越线路起始桩塔位中心点距离 2025-09-04
+    res["跨越档小号侧塔位中心桩至跨越点的水平距离"] = res["被跨越线路距跨越线路起始桩塔位中心点距离"]
     # 单位归一
     return remove_units_except_special_shapes(res)
 

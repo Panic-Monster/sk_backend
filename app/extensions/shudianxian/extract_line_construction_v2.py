@@ -365,6 +365,5 @@ if __name__ == '__main__':
     path2 = r"E:\company\code\sk_backend\app\static\青豫线\架线施工方案\3.青豫甘1标架线施工方案9月15日.docx"
     data = extract_line_sections_and_meta(path2)
     import json
-
     print(json.dumps(data, ensure_ascii=False, indent=2))
 

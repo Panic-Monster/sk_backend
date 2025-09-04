@@ -623,6 +623,7 @@ def tpl_tiqu_v8(tpl_content: str, file_infos: list, tiankong_data: dict, config_
                 # 这里配置相关字段优先在某个插件执行，强制
                 auto_binding.update({
                     "跨越地点设计风速": {"plugin": "site_survey_v6"},
+                    "跨越档档距": {"plugin": "site_survey_v6"},
                 })
                 survey_data = detect_and_run_plugins_v2(
                     file_infos, survey_keys, binding=auto_binding, ctx=ctx, threshold=0.7

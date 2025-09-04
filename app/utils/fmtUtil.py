@@ -1026,12 +1026,19 @@ def fmt_pick(spec: str, mode="right"):
         return (m.group(1) or "").strip() if m else ""
     return ""
 
-def fmt_num(s, default=None):
+def fmt_float(s, default=None):
     """提取第一个数字（含小数）"""
     if s is None:
         return default
     m = re.search(r"-?\d+(?:\.\d+)?", str(s))
     return float(m.group(0)) if m else default
+
+def fmt_num(s, default=None):
+    """提取第一个数字（含小数）"""
+    if s is None:
+        return default
+    m = re.search(r"-?\d+(?:\.\d+)?", str(s))
+    return int(m.group(0)) if m else default
 
 def extract_re(text: str, pattern: str, group: int = 1, default: str = ""):
     """自定义正则提取（兜底）"""

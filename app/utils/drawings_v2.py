@@ -127,9 +127,9 @@ def _post_draw(url: str, tag: str, payload_obj: dict):
 
 # draw2 平面示意图
 _DRAW2_FIELDS = [
-    {"payload": "angle_road", "keys": ["跨越交叉角", "angle_road"], "type": "num"},
-    {"payload": "distance1",  "keys": ["被跨越线路距跨越线路起始桩塔位中心点距离", "distance1"], "type": "num"},
-    {"payload": "distance2",  "keys": ["被跨越线路距跨越线路终止桩塔位中心点距离", "distance2"], "type": "num"},
+    {"payload": "angle_road", "keys": ["跨越交叉角", "angle_road"], "type": "str"},
+    {"payload": "distance1",  "keys": ["被跨越线路距跨越线路起始桩塔位中心点距离", "distance1"], "type": "str"},
+    {"payload": "distance2",  "keys": ["被跨越线路距跨越线路终止桩塔位中心点距离", "distance2"], "type": "str"},
     {"payload": "title1",     "keys": ["跨越线路起始桩号", "title1"], "type": "str"},
     {"payload": "title2",     "keys": ["跨越线路终止桩号", "title2"], "type": "str"},
     {"payload": "roadName",   "keys": ["被跨越线路名称", "roadName"], "type": "str"},
@@ -138,57 +138,84 @@ _DRAW2_FIELDS = [
 # draw4 跨越装置布置示例图（俯视图）
 _DRAW4_FIELDS = [
     {"payload": "name",       "keys": ["被跨越线路名称", "name"], "type": "str"},
-    {"payload": "dimao",      "keys": ["地锚规格", "dimao"], "type": "num"},
-    {"payload": "width",      "keys": ["被跨越线路导线线宽", "width"], "type": "num"},
-    {"payload": "width1",     "keys": ["每相封网长度", "width1"], "type": "num"},
+    {"payload": "dimao",      "keys": ["地锚规格", "dimao"], "type": "str"},
+    {"payload": "width",      "keys": ["被跨越线路导线线宽", "width"], "type": "str"},
+    {"payload": "width1",     "keys": ["每相封网长度", "width1"], "type": "str"},
     {"payload": "chenglisuo", "keys": ["承载索规格", "chenglisuo"], "type": "str"},
-    {"payload": "width2",     "keys": ["封网绳长度", "width2"], "type": "num"},
-    {"payload": "angle",      "keys": ["跨越交叉角", "angle"], "type": "num"},
+    {"payload": "width2",     "keys": ["封网绳长度", "width2"], "type": "str"},
+    {"payload": "angle",      "keys": ["跨越交叉角", "angle"], "type": "str"},
     {"payload": "name1",      "keys": ["跨越线路起始桩号", "name1"], "type": "str"},
     {"payload": "name2",      "keys": ["跨越线路终止桩号", "name2"], "type": "str"},
-    {"payload": "length",     "keys": ["临时横梁钢抱杆总长度", "length"], "type": "num"}
+    {"payload": "length",     "keys": ["临时横梁钢抱杆总长度", "length"], "type": "str"}
 ]
 
 # draw5 起始塔临时横梁悬挂示意图
 _DRAW5_FIELDS = [
-    {"payload": "name", "keys": ["跨越线路起始桩号", "name"], "type": "str"},
-    {"payload": "beamLength", "keys": ["临时横梁钢抱杆总长度", "beamLength"], "type": "num"},
-    {"payload": "beamSpecifications", "keys": ["临时横梁钢抱杆直径", "beamSpecifications"], "type": "num"},
-    {"payload": "pulley", "keys": ["眼镜滑车规格", "pulley"], "type": "num"},
+    {"payload": "name", "keys": ["杆塔图纸号", "name"], "type": "str"},
+    {"payload": "beamLength", "keys": ["临时横梁钢抱杆总长度", "beamLength"], "type": "str"},
+    {"payload": "beamSpecifications", "keys": ["临时横梁钢抱杆直径", "beamSpecifications"], "type": "str"},
+    {"payload": "pulley", "keys": ["眼镜滑车规格", "pulley"], "type": "str"},
     {"payload": "wirerope", "keys": ["悬吊钢丝绳规格", "wirerope"], "type": "str"},
-    {"payload": "HeightOfBeam", "keys": ["跨越线路起始桩号临时横梁与横担距离", "HeightOfBeam"], "type": "num"}
+    {"payload": "HeightOfBeam", "keys": ["跨越线路起始桩号临时横梁与横担距离", "HeightOfBeam"], "type": "str"}
 ]
 
 # draw7 封网示例图
 _DRAW7_FIELDS = [
-    {"payload": "length", "keys": ["每相封网长度", "name"], "type": "str"},
-    {"payload": "text1", "keys": ["封网绳直径", "dimao"], "type": "num"},
-    {"payload": "text2", "keys": ["封网绳长度", "width"], "type": "num"},
-    {"payload": "text3", "keys": ["绝缘杆直径", "width1"], "type": "num"},
-    {"payload": "text4", "keys": ["绝缘杆长度", "chenglisuo"], "type": "str"},
-    {"payload": "text5", "keys": ["限位绳规格", "width2"], "type": "num"},
-    {"payload": "length2", "keys": ["相邻绝缘杆的间距", "length"], "type": "num"},
+    {"payload": "length", "keys": ["每相封网长度", "length"], "type": "str"},
+    {"payload": "text1", "keys": ["封网绳直径", "text1"], "type": "str"},
+    {"payload": "text2", "keys": ["封网绳长度", "text2"], "type": "str"},
+    {"payload": "text3", "keys": ["绝缘杆直径", "text3"], "type": "str"},
+    {"payload": "text4", "keys": ["绝缘杆长度", "text4"], "type": "str"},
+    {"payload": "text5", "keys": ["限位绳规格", "text5"], "type": "str"},
+    {"payload": "length2", "keys": ["相邻绝缘杆的间距", "length2"], "type": "str"},
 ]
 
 # draw8 敷设示意图
 _DRAW8_FIELDS = [
-    {"payload": "dyneema", "keys": ["承载索规格", "name"], "type": "str"},
-    {"payload": "stayCord", "keys": ["封网拉绳规格", "dimao"], "type": "str"},
-    {"payload": "width", "keys": ["相邻绝缘杆的间距", "width"], "type": "num"}
+    {"payload": "dyneema", "keys": ["承载索规格", "dyneema"], "type": "str"},
+    {"payload": "stayCord", "keys": ["封网拉绳规格", "stayCord"], "type": "str"},
+    {"payload": "width", "keys": ["相邻绝缘杆的间距", "width"], "type": "str"}
+]
+
+# draw9_1 承载索锚固示意图
+_DRAW9_1_FIELDS = [
+    {"payload": "text1", "keys": ["承载索规格", "text1"], "type": "str"},
+    {"payload": "text2", "keys": ["地锚埋深", "text2"], "type": "str"},
+    {"payload": "text3", "keys": ["手扳葫芦规格", "text3"], "type": "str"},
+    {"payload": "text4", "keys": ["八角环", "text4"], "type": "str"},
+    {"payload": "text5", "keys": ["地锚套规格", "text5"], "type": "str"},
+    {"payload": "text6", "keys": ["地锚规格", "text6"], "type": "str"}
+]
+
+# draw9_2 承载索锚固示意图
+_DRAW9_2_FIELDS = [
+    {"payload": "text1", "keys": ["承载索规格", "text1"], "type": "str"},
+    {"payload": "text2", "keys": ["地锚埋深", "text2"], "type": "str"},
+    {"payload": "text3", "keys": ["非绝缘段钢丝绳规格", "text3"], "type": "str"},
+    {"payload": "text4", "keys": ["卸扣规格", "text4"], "type": "str"},
+    {"payload": "text5", "keys": ["地锚套规格", "text5"], "type": "str"},
+    {"payload": "text6", "keys": ["地锚规格", "text6"], "type": "str"}
+]
+
+# draw10 draw11 起始临时横梁吊装示意图/终止临时横梁吊装示意图
+_DRAW10_11_FIELDS = [
+    {"payload": "towerName", "keys": ["杆塔图纸号", "towerName"], "type": "str"},
+    {"payload": "beamLength", "keys": ["临时横梁钢抱杆总长度", "beamLength"], "type": "str"},
+    {"payload": "beamDiameter", "keys": ["临时横梁钢抱杆直径", "beamDiameter"], "type": "str"},
+    {"payload": "pulley", "keys": ["吊装钢丝绳规格", "pulley"], "type": "str"},
+    {"payload": "wirerope", "keys": ["吊装滑车规格", "wirerope"], "type": "str"},
+    {"payload": "jiaomo", "keys": ["绞磨规格", "jiaomo"], "type": "str"},
+    {"payload": "steelwire", "keys": ["钢丝绳套规格", "steelwire"], "type": "str"}
 ]
 
 # ===================== 主方法 =====================
 # 单线图
 def v2_etl_draw1(ctx: dict):
-    type_str = ctx.get("杆塔图纸号")
-    full_type = type_str if isinstance(type_str, str) else ""
-    voltage = ""
-    if full_type:
-        voltage = full_type.strip().split("-", 1)[0].strip()
-    voltage_with_kv = voltage + "kV" if voltage else ""
+    # 获取电压等级和杆塔图纸号
+    voltage_with_kv,type_with_png = type_full(ctx)
     payload_obj = {
         "voltage": voltage_with_kv,
-        "type": full_type
+        "type": type_with_png
     }
     url = f"{app_config.DRAW_SERVICE}/v2/etl/draw1"
     return _post_draw(url, "v2_etl_draw1", payload_obj)
@@ -267,7 +294,7 @@ def _build_payload_draw3(ctx: dict) -> dict:
 
     crossed_item = {
         "code": _s(_pick_ctx(ctx, ["被跨越线路名称"])),
-        "height": _num_str(_pick_ctx(ctx, ["被跨越电力线高度"])),
+        "height": _num_str(_pick_ctx(ctx, ["被跨越杆塔高度"])),
         "hugao": "300kV", # 接口文档固定
         "altitude": _num_str(_pick_ctx(ctx, ["被跨越线路海拔高度"])),
         "distance": _num_str(_pick_ctx(ctx, ["被跨越线路距跨越线路起始桩塔位中心点距离"])),
@@ -303,15 +330,27 @@ def v2_etl_draw3(ctx: dict):
 # 跨越装置布置示意图(俯视图)
 def v2_etl_draw4(ctx: dict):
     payload_obj = _build_payload(ctx, _DRAW4_FIELDS)
-    url = f"{app_config.DRAW_SERVICE}/v2/etl/draw4/1"
+    url = f"{app_config.DRAW_SERVICE}/v2/etl/draw4"
     return _post_draw(url, "v2_etl_draw4", payload_obj)
 
 
 # 起始塔临时横梁悬挂示意图
 def v2_etl_draw5(ctx: dict):
     payload_obj = _build_payload(ctx, _DRAW5_FIELDS)
-    url = f"{app_config.DRAW_SERVICE}/v2/etl/draw5/1"
+    _, type_with_png = type_full(ctx)
+    # 更新杆塔图纸号
+    payload_obj.update({"name": type_with_png})
+    url = f"{app_config.DRAW_SERVICE}/v2/etl/draw5"
     return _post_draw(url, "v2_etl_draw5", payload_obj)
+
+# 终止杆塔临时横梁悬挂示意图
+def v2_etl_draw6(ctx: dict):
+    payload_obj = _build_payload(ctx, _DRAW5_FIELDS)
+    _, type_with_png = type_full(ctx)
+    # 更新杆塔图纸号
+    payload_obj.update({"name": type_with_png})
+    url = f"{app_config.DRAW_SERVICE}/v2/etl/draw6"
+    return _post_draw(url, "v2_etl_draw6", payload_obj)
 
 # 封网示意图
 def v2_etl_draw7(ctx: dict):
@@ -325,25 +364,66 @@ def v2_etl_draw8(ctx: dict):
     url = f"{app_config.DRAW_SERVICE}/v2/etl/draw8/1"
     return _post_draw(url, "v2_etl_draw8", payload_obj)
 
+# 承载索锚固示意图1
+def v2_etl_draw9_1(ctx: dict):
+    payload_obj = _build_payload(ctx, _DRAW9_1_FIELDS)
+    url = f"{app_config.DRAW_SERVICE}/v2/etl/draw9/1"
+    return _post_draw(url, "v2_etl_draw9/1", payload_obj)
 
-# 流程图
+# 承载索锚固示意图2
+def v2_etl_draw9_2(ctx: dict):
+    payload_obj = _build_payload(ctx, _DRAW9_2_FIELDS)
+    url = f"{app_config.DRAW_SERVICE}/v2/etl/draw9/2"
+    return _post_draw(url, "v2_etl_draw9/2", payload_obj)
+
+
+# 起始临时横梁吊装示意图
+def v2_etl_draw10(ctx: dict):
+    payload_obj = _build_payload(ctx, _DRAW10_11_FIELDS)
+    _, type_with_png = type_full(ctx)
+    # 更新杆塔图纸号
+    payload_obj.update({"towerName":type_with_png})
+    url = f"{app_config.DRAW_SERVICE}/v2/etl/draw10"
+    return _post_draw(url, "v2_etl_draw10", payload_obj)
+
+# 终止临时横梁吊装示意图
 def v2_etl_draw11(ctx: dict):
-    payload_obj = {
-        "text1": "国网内蒙古东部电力有限公司建设分公司",
-        "text2": "大保建设管理有限公司",
-        "text3": "山东送变电工程有限公司",
-        "text4": "宋锋",
-        "text5": "姚桂志",
-        "text6": "王海滨",
-        "text7": "韩涛",
-        "text8": "吴海平",
-        "text9": "赵瑞",
-        "text10": "张扬",
-        "text11": "荣振成",
-        "text12": "王毅",
-        "text13": "曾贵林、胡恩亮",
-        "text14": "江从何"
-    }
-    url = f"{app_config.DRAW_SERVICE}/v2/etl/draw11/1"
+    payload_obj = _build_payload(ctx, _DRAW10_11_FIELDS)
+    _, type_with_png = type_full(ctx)
+    # 更新杆塔图纸号
+    payload_obj.update({"towerName":type_with_png})
+    url = f"{app_config.DRAW_SERVICE}/v2/etl/draw11"
     return _post_draw(url, "v2_etl_draw11", payload_obj)
 
+
+# 流程图
+def v2_etl_draw12(ctx: dict):
+    payload_obj = {
+        "text1": ctx.get("建设管理单位名称",""),
+        "text2": ctx.get("监理单位名称",""),
+        "text3": ctx.get("施工单位名称",""),
+        "text4": ctx.get("施工项目经理姓名",""),
+        "text5": ctx.get("施工项目总工姓名",""),
+        "text6": ctx.get("施工项目技术员姓名",""),
+        "text7": ctx.get("施工项目造价员姓名",""),
+        "text8": ctx.get("施工项目材料员姓名",""),
+        "text9": ctx.get("施工项目安全员姓名",""),
+        "text10": ctx.get("施工项目质检员姓名",""),
+        "text11": ctx.get("施工项目协调员姓名",""),
+        "text12": ctx.get("班组负责人姓名",""),
+        "text13": ctx.get("班组安全员姓名",""),
+        "text14": ctx.get("班组技术员姓名","")
+    }
+    url = f"{app_config.DRAW_SERVICE}/v2/etl/draw12"
+    return _post_draw(url, "v2_etl_draw12", payload_obj)
+
+
+def type_full(ctx):
+    type_str = ctx.get("杆塔图纸型号")
+    full_type = type_str if isinstance(type_str, str) else ""
+    voltage = ""
+    if full_type:
+        voltage = full_type.strip().split("-", 1)[0].strip()
+    voltage_with_kv = voltage + "kV" if voltage else ""
+    type_with_png = full_type + ".png" if full_type else ""
+    return voltage_with_kv,type_with_png
