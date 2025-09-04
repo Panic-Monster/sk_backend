@@ -10,10 +10,10 @@ from __future__ import annotations
 import logging
 import re
 from typing import Dict, Any, List, Optional
-from app.utils.content_matcher import match_score_v2
+
 from app.extensions.registry_plugin import (register_plugin, MatchResult, resolve_local_docx_path)
-from app.extensions.shudianxian.extract_line_construction_v1 import extract_line_sections, \
-    extract_line_overview_v2
+from app.extensions.shudianxian.extract_line_construction_v2 import extract_line_sections_and_meta, _pick_overview
+from app.utils.content_matcher import match_score_v2
 
 logger = logging.getLogger(__name__)
 
@@ -23,7 +23,8 @@ PROVIDES = {
     "放线段终止桩号",
     "放线段总长度",
     "放线段含铁塔数量",
-    "工程概述"
+    "工程概述",
+    "落网分裂导线数量"
 }
 
 # 1、默认包含的内容
@@ -133,28 +134,6 @@ def _find_chain(secs: List[Dict], start: str, end: str) -> Optional[Dict]:
         guard += 1
     return None
 
-# —— 新增：从 sections 或 hit 中提取“工程概述”的统一入口 ——
-def _pick_overview(hit: dict | None, sections: List[Dict] | None, fallback: Optional[str]) -> Optional[str]:
-    """概况优先级：hit > sections任一条目 > fallback(docx解析兜底)；兼容键名“工程概述/工程概述”"""
-    def _get(o: dict | None) -> Optional[str]:
-        if not o:
-            return None
-        for k in ("工程概述", "工程概述"):
-            v = o.get(k)
-            if isinstance(v, str) and v.strip():
-                return v.strip()
-        return None
-
-    v = _get(hit)
-    if v:
-        return v
-    if sections:
-        for item in sections:
-            v = _get(item)
-            if v:
-                return v
-    return (fallback or None) and fallback.strip()
-
 # 注册架线施工方案插件
 @register_plugin("line_sections_v1", provides=list(PROVIDES), match=_match)
 def run_line_sections(file_info: dict, ctx: dict) -> Dict[str, Any]:
@@ -162,11 +141,11 @@ def run_line_sections(file_info: dict, ctx: dict) -> Dict[str, Any]:
     依赖 ctx 中的：
       - '跨越线路起始桩号'
       - '跨越线路终止桩号'
+    可选 ctx['_line_sections_api']：外部接口已提供分段表
     """
     start = (ctx or {}).get("跨越线路起始桩号")
     end   = (ctx or {}).get("跨越线路终止桩号")
     if not start or not end:
-        # 没有现场勘察的起止桩，先不回填（保证“现场勘察”优先）
         logger.info("未提取到跨越线路起始/终止桩号，跳过 line_sections_v1 插件")
         return {}
 
@@ -174,38 +153,48 @@ def run_line_sections(file_info: dict, ctx: dict) -> Dict[str, Any]:
 
     # 先看 ctx 是否已有外部接口的 sections（可选）
     sections: List[Dict] = (ctx or {}).get("_line_sections_api") or []
+    extras: Dict[str, Any] = {}
 
-    overview_fallback = None
+    # 若没有接口数据，则本地解析（一次读取，拿 rows+extras）
     if not sections:
         path = resolve_local_docx_path(file_info)
         if not path:
             return {}
         try:
-            sections = extract_line_sections(path) or []
-            overview_fallback = extract_line_overview_v2(path, include_heading=False)  # 兜底
-        except Exception:
+            sections, extras = extract_line_sections_and_meta(path)
+        except Exception as e:
+            logger.exception("[line_sections_v1] 解析 docx 失败: %s", e)
             return {}
+    else:
+        # 有接口分段时：如需补“工程概况/分裂数”，尽量解析一次本地文档
+        path = resolve_local_docx_path(file_info)
+        if path:
+            try:
+                _rows, extras = extract_line_sections_and_meta(path)
+            except Exception:
+                extras = {}
 
-    if not sections:
-        # 没有分段也尝试只返回概况（来自 fallback）
-        only_overview = _pick_overview(None, None, overview_fallback)
-        return {"工程概述": only_overview} if only_overview else {}
-
-    # 命中当前放线段
-    hit = _find_exact(sections, start, end) or _find_chain(sections, start, end)
-
-    # —— 返回概况 —— #
-    overview = _pick_overview(hit, sections, overview_fallback)
-
-    if not hit:
-        # 命不中本段，但若有概况就只回填概况，不再空返回
-        if overview:
-            short = overview[:80] + ("..." if len(overview) > 80 else "")
-            print(f"工程概述：{short}")
-            return {"工程概述": overview}
+    if not sections and not extras:
         return {}
 
-    # 命中后再回填四个字段
+    # 命中当前放线段（先精确，后链式累计）
+    hit = _find_exact(sections, start, end) or _find_chain(sections, start, end)
+
+    # 概况优先级：hit > sections任意一条 > extras
+    overview = _pick_overview(hit, sections, extras)
+
+    # 命不中也允许只回填概况/分裂数
+    if not hit:
+        out: Dict[str, Any] = {}
+        if overview:
+            out["工程概述"] = overview
+            short = overview[:80] + ("..." if len(overview) > 80 else "")
+            print(f"工程概述：{short}")
+        if "落网分裂导线数量" in extras and extras["落网分裂导线数量"] is not None:
+            out["落网分裂导线数量"] = extras["落网分裂导线数量"]
+        return out or {}
+
+    # 命中后回填四个字段
     line_start = hit.get("开始")
     line_end   = hit.get("结束")
 
@@ -216,12 +205,15 @@ def run_line_sections(file_info: dict, ctx: dict) -> Dict[str, Any]:
     out = {
         "放线段起始桩号": line_start,
         "放线段终止桩号": line_end,
-        "放线段总长度": _as_km(hit.get("长度")),     # 返回 km 数值，保留 3 位
-        "放线段含铁塔数量": tower_cnt,               # 1211-1201+1
+        "放线段总长度": _as_km(hit.get("长度")),   # km，保留 3 位
+        "放线段含铁塔数量": tower_cnt,
     }
     if overview:
         out["工程概述"] = overview
         short = overview[:80] + ("..." if len(overview) > 80 else "")
         print(f"工程概述：{short}")
+    if "落网分裂导线数量" in extras and extras["落网分裂导线数量"] is not None:
+        out["落网分裂导线数量"] = extras["落网分裂导线数量"]
 
+    # 清理空值
     return {k: v for k, v in out.items() if v not in (None, "", [], {})}

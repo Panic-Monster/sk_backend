@@ -34,6 +34,7 @@ PROVIDES = {
     "放线段内杆塔信息一览表",
     "耐张段起始桩号",
     "耐张段终止桩号",
+    "耐张段总长度",
     "跨越档档距",
 }
 
@@ -235,9 +236,30 @@ def run_tower_detail(file_info: dict, ctx: dict) -> Dict[str, Any]:
             if isinstance(tmp, (int, float)):
                 cross_span_val = float(tmp)
 
+        # ====== D. 新增：耐张段总长度（对 rows 中“档距(m)”逐行求和） ======
+    total_len = 0.0
+    has_any = False
+    for r in rows:
+        if not isinstance(r, (list, tuple)) or len(r) <= col_span:
+            continue
+        v = r[col_span]
+        val = None
+        if isinstance(v, (int, float)):
+            val = float(v)
+        else:
+            m = re.search(r'(\d+(?:\.\d+)?)', str(v))
+            if m:
+                val = float(m.group(1))
+        if val is not None:
+            total_len += val
+            has_any = True
+
+    total_len_out = round(total_len, 3) if has_any else ""
+
     return {
         "放线段内杆塔信息一览表": html,
         "耐张段起始桩号": s_edge,
         "耐张段终止桩号": e_edge,
+        "耐张段总长度":total_len_out,
         "跨越档档距": (round(cross_span_val, 3) if isinstance(cross_span_val, (int, float)) else ""),
     }

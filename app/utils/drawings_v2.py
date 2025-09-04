@@ -146,7 +146,17 @@ _DRAW4_FIELDS = [
     {"payload": "angle",      "keys": ["跨越交叉角", "angle"], "type": "num"},
     {"payload": "name1",      "keys": ["跨越线路起始桩号", "name1"], "type": "str"},
     {"payload": "name2",      "keys": ["跨越线路终止桩号", "name2"], "type": "str"},
-    {"payload": "length",     "keys": ["临时横梁钢抱杆总长度", "length"], "type": "num"},
+    {"payload": "length",     "keys": ["临时横梁钢抱杆总长度", "length"], "type": "num"}
+]
+
+# draw5 起始塔临时横梁悬挂示意图
+_DRAW5_FIELDS = [
+    {"payload": "name", "keys": ["跨越线路起始桩号", "name"], "type": "str"},
+    {"payload": "beamLength", "keys": ["临时横梁钢抱杆总长度", "beamLength"], "type": "num"},
+    {"payload": "beamSpecifications", "keys": ["临时横梁钢抱杆直径", "beamSpecifications"], "type": "num"},
+    {"payload": "pulley", "keys": ["眼镜滑车规格", "pulley"], "type": "num"},
+    {"payload": "wirerope", "keys": ["悬吊钢丝绳规格", "wirerope"], "type": "str"},
+    {"payload": "HeightOfBeam", "keys": ["跨越线路起始桩号临时横梁与横担距离", "HeightOfBeam"], "type": "num"}
 ]
 
 # draw7 封网示例图
@@ -168,6 +178,22 @@ _DRAW8_FIELDS = [
 ]
 
 # ===================== 主方法 =====================
+# 单线图
+def v2_etl_draw1(ctx: dict):
+    type_str = ctx.get("杆塔图纸号")
+    full_type = type_str if isinstance(type_str, str) else ""
+    voltage = ""
+    if full_type:
+        voltage = full_type.strip().split("-", 1)[0].strip()
+    voltage_with_kv = voltage + "kV" if voltage else ""
+    payload_obj = {
+        "voltage": voltage_with_kv,
+        "type": full_type
+    }
+    url = f"{app_config.DRAW_SERVICE}/v2/etl/draw1"
+    return _post_draw(url, "v2_etl_draw1", payload_obj)
+
+# 平面示意图
 def v2_etl_draw2(ctx: dict):
     payload_obj = _build_payload(ctx, _DRAW2_FIELDS)
     url = f"{app_config.DRAW_SERVICE}/v2/etl/draw2"
@@ -233,13 +259,16 @@ def _build_payload_draw3(ctx: dict) -> dict:
         "code": _s(_pick_ctx(ctx, ["跨越线路起始桩号"])),
         "height": _num_str(_pick_ctx(ctx, ["跨越线路起始桩全高"])),
         "hugao": _num_str(_pick_ctx(ctx, ["跨越线路起始桩呼高"])),
-        "altitude": _num_str(_pick_ctx(ctx, ["起始桩海拔高度"]))
+        "altitude": _num_str(_pick_ctx(ctx, ["起始桩海拔高度"])),
+        "distance":"0",
+        "distance1":"0"
     }
     payload["start"] = [_normalize_draw3_item(start_item)]
 
     crossed_item = {
         "code": _s(_pick_ctx(ctx, ["被跨越线路名称"])),
-        "height": _num_str(_pick_ctx(ctx, ["被跨越杆塔高度"])),
+        "height": _num_str(_pick_ctx(ctx, ["被跨越电力线高度"])),
+        "hugao": "300kV", # 接口文档固定
         "altitude": _num_str(_pick_ctx(ctx, ["被跨越线路海拔高度"])),
         "distance": _num_str(_pick_ctx(ctx, ["被跨越线路距跨越线路起始桩塔位中心点距离"])),
         "distance1": _num_str(_pick_ctx(ctx, ["跨越线路与被跨越线路交叉点垂直距离"]))
@@ -251,7 +280,8 @@ def _build_payload_draw3(ctx: dict) -> dict:
         "height": _num_str(_pick_ctx(ctx, ["跨越线路终止桩全高"])),
         "hugao": _num_str(_pick_ctx(ctx, ["跨越线路终止桩呼高"])),
         "altitude": _num_str(_pick_ctx(ctx, ["终止桩海拔高度"])),
-        "distance": _num_str(_pick_ctx(ctx, ["跨越档档距"]))
+        "distance": _num_str(_pick_ctx(ctx, ["跨越档档距"])),
+        "distance1": "0",
     }
     payload["end"] = [_normalize_draw3_item(end_item)]
     return payload
@@ -276,6 +306,13 @@ def v2_etl_draw4(ctx: dict):
     url = f"{app_config.DRAW_SERVICE}/v2/etl/draw4/1"
     return _post_draw(url, "v2_etl_draw4", payload_obj)
 
+
+# 起始塔临时横梁悬挂示意图
+def v2_etl_draw5(ctx: dict):
+    payload_obj = _build_payload(ctx, _DRAW5_FIELDS)
+    url = f"{app_config.DRAW_SERVICE}/v2/etl/draw5/1"
+    return _post_draw(url, "v2_etl_draw5", payload_obj)
+
 # 封网示意图
 def v2_etl_draw7(ctx: dict):
     payload_obj = _build_payload(ctx, _DRAW7_FIELDS)
@@ -289,9 +326,24 @@ def v2_etl_draw8(ctx: dict):
     return _post_draw(url, "v2_etl_draw8", payload_obj)
 
 
-if __name__ == '__main__':
-    pass
+# 流程图
+def v2_etl_draw11(ctx: dict):
+    payload_obj = {
+        "text1": "国网内蒙古东部电力有限公司建设分公司",
+        "text2": "大保建设管理有限公司",
+        "text3": "山东送变电工程有限公司",
+        "text4": "宋锋",
+        "text5": "姚桂志",
+        "text6": "王海滨",
+        "text7": "韩涛",
+        "text8": "吴海平",
+        "text9": "赵瑞",
+        "text10": "张扬",
+        "text11": "荣振成",
+        "text12": "王毅",
+        "text13": "曾贵林、胡恩亮",
+        "text14": "江从何"
+    }
+    url = f"{app_config.DRAW_SERVICE}/v2/etl/draw11/1"
+    return _post_draw(url, "v2_etl_draw11", payload_obj)
 
-    # 调用 draw_out1 函数并打印结果
-
-    # print(draw_out2(**drw2))

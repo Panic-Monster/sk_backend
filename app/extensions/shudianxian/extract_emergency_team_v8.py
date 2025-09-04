@@ -1,15 +1,27 @@
 # -*- coding: utf-8 -*-
-import os, re, json, zipfile
+"""
+提取“现场应急处置方案”中的人员信息（组长/副组长/组员）和应急号码。
+优先：表格 → 若表格提不到任何人员，再走段落兜底。
+只使用标准库，直接解析 docx 的 word/document.xml。
+
+运行示例：
+python extract_emergency_team_v8.py --dir "D:/docs" --max_members 10 --vice_mode drop_rest
+
+vice_mode：
+- drop_rest（默认）：只保留首位副组长，其余忽略；
+- demote_rest：首位为副组长，其余并入组员前部；
+- keep_all：保留所有副组长（mapping_ext 未在此版输出，如需可加）。
+"""
+import os, re, json, sys, zipfile
 from xml.etree import ElementTree as ET
 
-NS = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
+NS = {"w":"http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
 
-# ====== 基础模式 ======
+# ========== 基础正则/常量 ==========
 NAME_TOKEN = re.compile(r"[一-龥·]{2,8}")
-PHONE_RE   = re.compile(r"(?:\+?86[- ]?)?(?:1[3-9]\d{9}|0\d{2,3}-?\d{7,8})")
-ROLE_WORDS = ("组长", "副组长", "总指挥", "副总指挥", "成员", "成 员")
+PHONE_STRICT = re.compile(r"(?:\+?86[- ]?)?(?:1[3-9]\d{9}|0\d{2,3}-?\d{7,8})")
+PHONE_FLEX   = re.compile(r"(?:\+?86[- ]?)?(?:1[3-9]\d{9}|0\d{2,3}-?\d{7,8}|(?<!\d)\d{7,12}(?!\d))")
 
-# 常见姓氏（含复姓的首字），用作快速过滤“像名字的词”
 SURNAMES = set(list(
     "赵钱孙李周吴郑王冯陈褚卫蒋沈韩杨朱秦尤许何吕施张孔曹严华金魏陶姜戚谢邹喻"
     "柏水窦章云苏潘葛奚范彭郎鲁韦昌马苗凤花方俞任袁柳酆鲍史唐费廉岑薛雷贺倪汤"
@@ -21,17 +33,17 @@ SURNAMES = set(list(
     "鱼向古易慎廖庾居步耿匡文寇广阙欧曾关查后荆游竺权逯盖桓万俟司马上官欧阳夏"
     "侯诸葛闻人东方赫连皇甫尉迟公羊澹台公冶宗政濮阳淳于单于太叔申屠公孙仲孙轩"
     "辕令狐钟离宇文长孙慕容鲜于闾丘司徒司空丌官司寇仉督子车端木巫马公西漆雕乐"
-    "正壤驷公良拓跋夹谷宰父谷梁段干百里东郭南宫户"
+    "正壤驷公良拓跋夹谷宰父谷梁段干百里东郭南宫"
 ))
+SURNAMES.update(list("卢"))  # 保底确保包含“卢”
 
-NOT_NAME_HINTS = ("协助", "负责", "开展", "组织", "通知", "报告", "启动", "应急", "工作", "相关", "系统", "日常")
-ROLE_STOP = set(ROLE_WORDS) | {"成员"}  # 杜绝把“成员/组长/副组长”当人名
+NOT_NAME_HINTS = ("协助","负责","开展","组织","通知","报告","启动","应急","工作","相关","系统","日常")
+ROLE_STOP = {"组长","副组长","成员","组员"}
 
-def norm(s):  # 去除空白
+def _norm(s):
     return re.sub(r"\s+", "", s or "")
 
 def is_name(tok: str) -> bool:
-    """更严格的人名判断：长度、姓氏、避开术语、避开岗位/标签等。"""
     if not tok: return False
     if tok in ROLE_STOP: return False
     if not NAME_TOKEN.fullmatch(tok): return False
@@ -42,13 +54,14 @@ def is_name(tok: str) -> bool:
         if h in tok: return False
     if tok.endswith(("部","队","科","室","组","站","局","院","所","处","班","厂","司")):
         return False
-    STOP = {"项目","项目部","施工","施工队","公司","单位","工程","电话","联系方式","医院",
-            "急救电话","火警","交通事故","报警","报警电话","项目经理","副经理","项目总工",
-            "管理员","专责","质量","信息","综合","供应","技术","人员","施工单位"}
+    STOP = {"项目","项目部","施工","施工队","公司","单位","工程","电话","联系方式",
+            "应急","医院","急救电话","火警","交通事故","报警","报警电话",
+            "项目经理","副经理","项目总工","管理员","专责","质量","信息",
+            "综合","供应","技术","施工单位"}
     if tok in STOP: return False
     return True
 
-# ====== DOCX 解析 ======
+# ========== 读取 DOCX：段落/表格块 ==========
 def _text_from_run(el):
     return "".join((t.text or "") for t in el.findall(".//w:t", NS))
 
@@ -74,83 +87,98 @@ def iter_docx_blocks(docx_path):
             if rows:
                 yield {"type":"tbl","rows":rows}
 
+# ========== 表格启发：是否人员表 ==========
+ROLE_WORDS = ("组长","副组长","总指挥","副总指挥","指挥长","副指挥长","成员","成 员")
+
 def looks_people_table_fuzzy(rows):
-    """表格级快速判断：出现角色词 + 像人名 + 电话"""
     for r in rows:
         row_text="".join(r)
         if (any(w in row_text for w in ROLE_WORDS) and
-            any(NAME_TOKEN.search(norm(c or "")) for c in r) and
-            any(PHONE_RE.search(c or "") for c in r)):
+            any(NAME_TOKEN.search(_norm(c or "")) for c in r) and
+            any(PHONE_STRICT.search(c or "") or PHONE_FLEX.search(c or "") for c in r)):
             return True
     return False
 
-# ====== 主提取逻辑（表格优先 + 列检测 + 纵向继承）======
-
+# ========== 段落兜底 ==========
 def parse_paragraph_fallback(blocks, prefer_last_leader=False):
     """
-    段落兜底：
-      - 匹配更多“组长/副组长/成员”别名（可按需增删）
-      - 支持“角色在前：组长：张三 138…”，也支持“姓名在前：张三（组长）138…”
-      - prefer_last_leader=True 时，若后文又出现新的组长，则以最后出现者为准
+    段落兜底（表格抓不到时才启用）：
+      - 识别更多别名：组长/总指挥/指挥长/现场总指挥/项目负责人/项目经理；副组长/副总指挥/副指挥长/项目副经理/副项目经理等
+      - 支持“角色在前”或“姓名(角色)”两种写法；允许“角色在一段、姓名在下一段”的情况（pending 继承）
+      - 默认“第一个项目经理”为组长（若 prefer_last_leader=True 则取最后一个）
+      - 其他岗位（安全专责/总监/监理工程师/安全员/技术/质检/材料等）一律当组员
     """
-    import re
     leader = ""; vice = ""; members = []; phones = {}; emergency = {}
 
-    # ① 在这里按需扩展“组长/副组长/成员”的别名
-    LEADER_KEYS = ("组长","总指挥","指挥长","应急领导小组组长","项目负责人","项目经理")
-    VICE_KEYS   = ("副组长","副总指挥","副指挥长","项目副经理","副项目经理","副负责人")
-    MEMBER_KEYS = ("成员","组员")
-    ALL_KEYS    = LEADER_KEYS + VICE_KEYS + MEMBER_KEYS
+    LEADER_KEYS = ("组长","总指挥","指挥长","现场总指挥","应急领导小组组长","项目负责人","项目经理")
+    VICE_KEYS   = ("副组长","副总指挥","副指挥长","副现场总指挥","项目副经理","副项目经理","副负责人")
+    MEMBER_KEYS = ("成员","组员","安全专责","安全员","安全监理工程师","监理工程师","总监",
+                   "安全总监","技术员","技术负责人","质检员","材料员","采购员","仓库管理员","驾驶员")
+    ALL_KEYS = LEADER_KEYS + VICE_KEYS + MEMBER_KEYS
 
-    # ② 两类通用行匹配
-    rx_role_first = re.compile(rf'(?P<role>{"|".join(map(re.escape, ALL_KEYS))})[：:]\s*(?P<tail>.+)')
+    rx_role_first = re.compile(rf'(?P<role>{"|".join(map(re.escape, ALL_KEYS))})[：:\-]\s*(?P<tail>.+)')
     rx_name_first = re.compile(rf'(?P<name>[一-龥·]{{2,8}}).*?(?:（(?P<role>{"|".join(map(re.escape, ALL_KEYS))})）|\((?P=role)\))')
 
-    PHONE_RE = re.compile(r'(?:\+?86[- ]?)?(?:1[3-9]\d{9}|0\d{2,3}-?\d{7,8})')
     def _c(s): return re.sub(r'\s+','', s or '')
 
-    em_labels = ["火警","匪警","急救","交通急救","气象","森林消防"]
-
+    # 应急号码先扫一遍
     for blk in blocks:
-        if blk["type"] != "p":
-            continue
+        if blk["type"] != "p": continue
         raw = blk["text"]
-        s = _c(raw)
-
-        # 应急号码（原逻辑保留）
-        for lab in em_labels:
+        for lab in ("火警","匪警","急救","交通急救","气象","森林消防"):
             m = re.search(lab + r"[：:\s]\s*(\d{3,6})", raw)
             if m: emergency[lab] = m.group(1)
 
-        # —— 先尝试：角色在前
-        m = rx_role_first.search(raw) or rx_role_first.search(s)
+    pending_role = None
+    for blk in blocks:
+        if blk["type"] != "p": continue
+        raw = blk["text"]
+        s = _c(raw)
+
         role = None; names = []; phone = None
+        # 1) 角色在前
+        m = rx_role_first.search(raw) or rx_role_first.search(s)
         if m:
             role = m.group("role")
             tail = m.group("tail")
             names = [n for n in re.findall(r"[一-龥·]{2,8}", tail) if is_name(n)]
-            phm = PHONE_RE.search(raw)
-            if phm: phone = phm.group(0)
+            pm = PHONE_FLEX.search(tail) or PHONE_FLEX.search(raw)
+            if pm: phone = pm.group(0)
+            pending_role = role if not names else None
         else:
-            # —— 其次：姓名在前，括号里标注角色
+            # 2) 姓名在前（括号标注角色）
             m2 = rx_name_first.search(raw) or rx_name_first.search(s)
             if m2:
                 role = m2.group("role")
                 names = [n for n in re.findall(r"[一-龥·]{2,8}", m2.group(0)) if is_name(n)]
-                phm = PHONE_RE.search(raw)
-                if phm: phone = phm.group(0)
+                pm = PHONE_FLEX.search(raw)
+                if pm: phone = pm.group(0)
+                pending_role = None
+            elif pending_role:
+                # 3) 上一段有角色，本段“姓名 手机”
+                names = [n for n in re.findall(r"[一-龥·]{2,8}", raw) if is_name(n)]
+                pm = PHONE_FLEX.search(raw)
+                if pm: phone = pm.group(0)
+                role = pending_role
+                pending_role = None
 
         if not role or not names:
             continue
-        # 分类：组长/副组长/成员
+
+        # 分类
         def put_leader(n):
             nonlocal leader
             if not leader or prefer_last_leader:
                 leader = n
+
         def put_vice(n):
             nonlocal vice
             if not vice:
                 vice = n
+
+        def put_member(n):
+            if n not in (leader, vice) and n not in members:
+                members.append(n)
 
         if role in LEADER_KEYS:
             put_leader(names[0])
@@ -158,114 +186,103 @@ def parse_paragraph_fallback(blocks, prefer_last_leader=False):
         elif role in VICE_KEYS:
             put_vice(names[0])
             if phone: phones.setdefault(vice, phone)
-        else:  # 成员/组员/其它岗位
+        else:
             for n in names:
-                if n not in (leader, vice) and n not in members:
-                    members.append(n)
-                    if phone: phones.setdefault(n, phone)
+                put_member(n)
+                if phone: phones.setdefault(n, phone)
 
     return {"leader": leader, "vice": vice, "members": members, "phones": phones, "emergency": emergency}
 
+# ========== 主提取（表格优先） ==========
+def extract_from_docx(docx_path, vice_mode="drop_rest", max_members=10, prefer_last_leader=False):
+    blocks = list(iter_docx_blocks(docx_path))
 
-def extract_from_docx(docx_path, vice_mode="drop_rest", max_members=10):
     cand = {"leader":{}, "vice":{}, "members_core":{}, "members_other":{}, "phones":{}}
-    extras_emergency = {}
-
     def bump(bucket, name, score):
         if is_name(name):
             bucket[name] = bucket.get(name, 0) + score
 
-    blocks = list(iter_docx_blocks(docx_path))
+    # 先表格
     for blk in blocks:
         if blk["type"] != "tbl":
             continue
         rows = blk["rows"]
 
-        # 不是“人名+电话+角色”的表格就跳过，但也给一条兜底：若首列经常出现“组长/副组长/成员”，也当人表
         if not looks_people_table_fuzzy(rows):
+            # 粗略兜底：首列多为“组长/副组长/成员”，且出现姓名+电话也当作人员表
             role_col_like = any(len(r)>0 and any(w in r[0] for w in ROLE_WORDS) for r in rows[:6])
-            has_name      = any(NAME_TOKEN.search(norm(c or "")) for r in rows for c in r)
-            has_phone     = any(PHONE_RE.search(c or "") for r in rows for c in r)
+            has_name      = any(NAME_TOKEN.search(_norm(c or "")) for r in rows for c in r)
+            has_phone     = any(PHONE_STRICT.search(c or "") or PHONE_FLEX.search(c or "") for r in rows for c in r)
             if not (role_col_like and has_name and has_phone):
                 continue
 
-        # 列打分：哪个列最像“角色列/姓名列/电话列”
+        # 列打分：哪个列最像 角色/姓名/电话
         ncols = max(len(r) for r in rows)
-        col_name = [0]*ncols
-        col_phone= [0]*ncols
-        col_role = [0]*ncols
+        col_role = [0]*ncols; col_name=[0]*ncols; col_phone=[0]*ncols
         for r in rows:
             for j,c in enumerate(r):
-                if NAME_TOKEN.search(norm(c or "")): col_name[j]+=1
-                if PHONE_RE.search(c or ""):       col_phone[j]+=1
-                if any(w in c for w in ROLE_WORDS):col_role[j]+=1
-
-        role_col  = col_role.index(max(col_role)) if max(col_role)>0 else 0  # 没探测到就按第一列
+                if any(w in c for w in ROLE_WORDS): col_role[j]+=1
+                if NAME_TOKEN.search(_norm(c or "")): col_name[j]+=1
+                if PHONE_STRICT.search(c or "") or PHONE_FLEX.search(c or ""): col_phone[j]+=1
+        role_col  = col_role.index(max(col_role)) if max(col_role)>0 else 0
         name_col  = col_name.index(max(col_name)) if max(col_name)>0 else None
         phone_col = col_phone.index(max(col_phone)) if max(col_phone)>0 else None
 
-        role_fill = ""  # 纵向合并继承
-
+        role_fill = ""
         for r in rows:
-            # —— 角色：优先“本行任意单元格出现角色词”，否则用 role_col，仍空则沿用上一行（纵向继承）
+            # 角色
             role_text = ""
             for c in r:
                 if any(w in c for w in ROLE_WORDS):
                     role_text = c; break
-            if not norm(role_text) and role_col < len(r) and norm(r[role_col]):
+            if not _norm(role_text) and role_col < len(r) and _norm(r[role_col]):
                 role_text = r[role_col]
-            role_text = role_text if norm(role_text) else role_fill
-            if norm(role_text): role_fill = role_text
-            nrole = norm(role_text)
+            role_text = role_text if _norm(role_text) else role_fill
+            if _norm(role_text): role_fill = role_text
+            nrole = _norm(role_text)
 
-            # —— 姓名：先看“姓名列”，找不到再在其它列里找（但**不扫描角色列**，避免把“成员/组长”当姓名）
+            # 姓名（跳过角色列）
             name = None
-            def find_name_in_cell(c):
-                m=NAME_TOKEN.search(norm(c))
-                if m:
-                    n = m.group(0)
-                    if is_name(n): return n
-                return None
-
             if name_col is not None and name_col < len(r):
-                name = find_name_in_cell(r[name_col])
+                m = NAME_TOKEN.search(_norm(r[name_col] or ""))
+                if m and is_name(m.group(0)): name = m.group(0)
             if not name:
                 for j,c in enumerate(r):
-                    if j == role_col:  # 跳过角色列，避免“成员”等被认作姓名
-                        continue
-                    name = find_name_in_cell(c)
-                    if name: break
+                    if j == role_col: continue
+                    m = NAME_TOKEN.search(_norm(c or ""))
+                    if m and is_name(m.group(0)): name = m.group(0); break
 
-            # —— 电话：先电话列，再全行（同样跳过角色列）
+            # 电话
             phone = None
             if phone_col is not None and phone_col < len(r):
-                m = PHONE_RE.search(r[phone_col])
+                m = PHONE_STRICT.search(r[phone_col] or "") or PHONE_FLEX.search(r[phone_col] or "")
                 if m: phone = m.group(0)
             if not phone:
                 for j,c in enumerate(r):
                     if j == role_col: continue
-                    m = PHONE_RE.search(c)
+                    m = PHONE_STRICT.search(c or "") or PHONE_FLEX.search(c or "")
                     if m: phone = m.group(0); break
 
             if not name:
                 continue
 
-            # —— 归类（严格只在“副组长块”里加副组长分；否则都进成员）
+            # 分类：成员块优先
             if "组长" in nrole and "副组长" not in nrole:
                 bump(cand["leader"], name, 5)
+                if phone: cand["phones"].setdefault(name, phone)
             elif "副组长" in nrole or ("副" in nrole and "总指挥" in nrole):
                 bump(cand["vice"], name, 5)
+                if phone: cand["phones"].setdefault(name, phone)
             elif ("成员" in nrole) or ("组员" in nrole):
                 bump(cand["members_core"], name, 4)
+                if phone: cand["phones"].setdefault(name, phone)
             else:
                 bump(cand["members_other"], name, 4)
+                if phone: cand["phones"].setdefault(name, phone)
 
-            if phone:
-                cand["phones"].setdefault(name, phone)
-
-    # —— 若表格未提取到任何人员，则启用“段落兜底”
+    # 若表格完全没抓到人员，再走段落兜底
     if not (cand["leader"] or cand["vice"] or cand["members_core"] or cand["members_other"]):
-        fb = parse_paragraph_fallback(blocks)
+        fb = parse_paragraph_fallback(blocks, prefer_last_leader=prefer_last_leader)
         if fb["leader"]:
             cand["leader"][fb["leader"]] = 3
         if fb["vice"]:
@@ -274,9 +291,11 @@ def extract_from_docx(docx_path, vice_mode="drop_rest", max_members=10):
             cand["members_core"][n] = cand["members_core"].get(n, 0) + 2
         for n, ph in fb["phones"].items():
             cand["phones"].setdefault(n, ph)
-        extras_emergency.update(fb["emergency"])
+        extras_emergency = fb["emergency"]
+    else:
+        extras_emergency = {}
 
-    # —— 汇总：选 leader + 选第一位副组长；处理多副组长策略
+    # 汇总
     def _sort_bucket(d):
         return [k for k,_ in sorted(d.items(), key=lambda kv: -kv[1])]
 
@@ -292,11 +311,10 @@ def extract_from_docx(docx_path, vice_mode="drop_rest", max_members=10):
         other = extra_vice + other
     elif vice_mode == "drop_rest":
         extra_vice = []
-    # keep_all: 不处理
+    # keep_all：不动
 
     memb_sorted = core + other
-    seen = set()
-    members = []
+    seen=set(); members=[]
     for n in memb_sorted:
         if n and n not in seen and n not in (leader, vice_first):
             seen.add(n); members.append(n)
@@ -306,7 +324,6 @@ def extract_from_docx(docx_path, vice_mode="drop_rest", max_members=10):
         mapping[f"组员{i}"] = members[i-1] if i-1 < len(members) else ""
 
     phones = {}
-
     if mapping["组长"]:
         phones["组长联系电话"] = cand["phones"].get(mapping["组长"], "")
     if mapping["副组长"]:
@@ -315,13 +332,29 @@ def extract_from_docx(docx_path, vice_mode="drop_rest", max_members=10):
         nm = mapping[f"组员{i}"]
         phones[f"组员{i}联系电话"] = cand["phones"].get(nm, "") if nm else ""
 
-    return {"mapping": mapping, "phones": phones, "raw": cand, "extras": {"emergency_numbers": extras_emergency}}
+    return {"file": os.path.basename(docx_path),
+            "mapping": mapping,
+            "phones": phones,
+            "raw": cand,
+            "extras": {"emergency_numbers": extras_emergency}}
 
-# ====== main ======
-def main():
+# ========== 目录批量与 CLI ==========
+def run(input_dir, max_members=10, vice_mode="drop_rest", prefer_last_leader=False):
+    files = [fn for fn in os.listdir(input_dir) if fn.lower().endswith(".docx")]
+    files.sort()
+    results = []
+    for fn in files:
+        fp = os.path.join(input_dir, fn)
+        try:
+            results.append(extract_from_docx(fp, vice_mode=vice_mode, max_members=max_members, prefer_last_leader=prefer_last_leader))
+        except Exception as e:
+            results.append({"file": fn, "error": str(e)})
+    return results
+
+if __name__ == "__main__":
     # folder = sys.argv[1] if len(sys.argv) > 1 else "."
-    # folder = r"E:\company\code\sk_backend\app\static\青豫线\现场应急处置"
-    folder = r"E:\company\code\sk_backend\app\static\新版跨输电线路\现场应急管理方案"
+    folder = r"E:\company\code\sk_backend\app\static\青豫线\现场应急处置"
+    # folder = r"E:\company\code\sk_backend\app\static\新版跨输电线路\现场应急管理方案"
     vice_mode = "drop_rest"  # 只取第一个副组长，其它自动并入组员
     results = []
     # 业务规则：如同名传了多份，以第一份为准 —— 直接按文件名排序保证稳定性
@@ -336,6 +369,3 @@ def main():
         except Exception as e:
             results.append({"file": fn, "error": str(e)})
     print(json.dumps(results, ensure_ascii=False, indent=2))
-
-if __name__ == "__main__":
-    main()
