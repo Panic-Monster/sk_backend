@@ -11,8 +11,8 @@ import json
 import re
 from typing import List, Dict, Tuple
 from docx import Document
-
-from app.utils.unit_normalization import remove_units_except_special_shapes
+#
+# from app.utils.unit_normalization import remove_units_except_special_shapes
 
 
 # ================= 基础 =================
@@ -21,10 +21,10 @@ def norm(s: str) -> str:
         return ""
     s = (s.replace("：", "：")
            .replace(":", "：")
-           .replace("—", "-").replace("－", "-").replace("–", "-")
+           .replace("—", "-").replace("－", "-").replace("–", "-").replace("−", "-")  # 新增
            .replace("～", "~")
-           .replace("／", "/")     # m／s -> m/s
-           .replace("×", "x"))     # 6×JL -> 6xJL
+           .replace("／", "/")
+           .replace("×", "x"))
     s = re.sub(r"[\u00A0\t ]+", " ", s)
     return s.strip()
 
@@ -96,15 +96,83 @@ RE_ICE_SINGLE = re.compile(
     re.I,
 )
 
-# 导线型号：6xJL1/G3A-1250/70 或 JL1/G2A-1000/80
-PAT_CONDUCTOR_BASE = r"JL[0-9]/G[0-9]A-\d+/\d+"
-RE_CONDUCTOR = re.compile(r"(?:\b(?:\d+x)?\s*)(" + PAT_CONDUCTOR_BASE + r")\b", re.I)
+# 更宽松的型号主体（允许空格）
+PAT_CONDUCTOR_BASE_FLEX = r"JL\s*\d?\s*/\s*G\s*\d\s*A\s*-\s*\d+\s*/\s*\d+"
 
-# 光缆/地线型号（只文本）
-# 允许括号、点号、小数、斜杠
-RE_OPGW = re.compile(r"\b(OPGW[\-\s]?[0-9A-Za-z\.\(\)\/\-_]+)\b", re.I)
-RE_ADSS = re.compile(r"\b(ADSS[\-\s]?[0-9A-Za-z\.\(\)\/\-_]+)\b", re.I)
-RE_GW_METAL = re.compile(r"\b(JLB[0-9A-Z]*-\d+)\b", re.I)
+# 语义锚点：导线 + 采用/选用/为/型号为 …… + 型号  （跨行也行，用 [\s\S]）
+RE_CONDUCTOR_CTX = [
+    re.compile(r"导线[\s\S]{0,20}?(?:均?采用|采用|选用|为|型号为)[\s\S]{0,30}?"
+               r"(?:\d+\s*[x×]\s*)?(" + PAT_CONDUCTOR_BASE_FLEX + r")", re.I),
+    re.compile(r"(?:采用|选用)[\s\S]{0,15}?(?:\d+\s*[x×]\s*)?("
+               + PAT_CONDUCTOR_BASE_FLEX + r")[\s\S]{0,15}?型?钢芯铝绞线", re.I),
+    re.compile(r"导线[\s\S]{0,20}?型号[\s：:]*(" + PAT_CONDUCTOR_BASE_FLEX + r")", re.I),
+]
+
+# 裸型号（文中随处出现也能抓）——兼容 6× 前缀
+RE_CONDUCTOR_ANY = re.compile(r"(?:\b(?:\d+\s*[x×]\s*)?)(" + PAT_CONDUCTOR_BASE_FLEX + r")\b", re.I)
+
+def extract_conductor_models(text: str) -> list[str]:
+    """先语义锚点，后裸型号；去重保序"""
+    cands: list[str] = []
+    for pat in RE_CONDUCTOR_CTX:
+        cands += [m.group(1) for m in pat.finditer(text)]
+    if not cands:
+        cands += [m.group(1) for m in RE_CONDUCTOR_ANY.finditer(text)]
+    # 规格化：去多余空格（保留分隔符）
+    cands = [re.sub(r"\s+", "", x) for x in cands]
+    return uniq_keep_order(cands)
+
+# —— 基础模式（主体，不含前后断言）——
+BASE_OPGW = r"OPGW[\-\s]*\d[0-9A-Za-z\.\(\)\/\-]*"
+BASE_ADSS = r"ADSS[\-\s]*\d[0-9A-Za-z\.\(\)\/\-]*"
+BASE_JLB  = r"JLB[0-9A-Z]*-?\d+(?:\.\d+)?"
+
+# —— 带前后断言（避免把相邻英文拼进去）——
+RE_OPGW = re.compile(rf"(?<![A-Za-z0-9])({BASE_OPGW})(?![A-Za-z0-9])", re.I)
+RE_ADSS = re.compile(rf"(?<![A-Za-z0-9])({BASE_ADSS})(?![A-Za-z0-9])", re.I)
+RE_GW_METAL = re.compile(rf"(?<![A-Za-z0-9])({BASE_JLB})(?![A-Za-z0-9])", re.I)
+
+# —— 语义锚点（跨行容忍）——
+RE_GW_CTX = [
+    re.compile(rf"地线[\s\S]{{0,20}}?(?:均?采用|采用|选用|为|型号为)[\s\S]{{0,30}}?({BASE_JLB})", re.I),
+    re.compile(rf"(?:采用|选用)[\s\S]{{0,15}}?({BASE_JLB})[\s\S]{{0,20}}?(?:铝包钢绞线|地线)", re.I),
+]
+RE_OPGW_CTX = [
+    re.compile(rf"(?:光缆|地线)[\s\S]{{0,20}}?(?:均?采用|采用|选用|为|型号为)[\s\S]{{0,30}}?({BASE_OPGW})", re.I),
+]
+RE_ADSS_CTX = [
+    re.compile(rf"(?:光缆|地线)[\s\S]{{0,20}}?(?:均?采用|采用|选用|为|型号为)[\s\S]{{0,30}}?({BASE_ADSS})", re.I),
+]
+
+def _uniq(seq):  # 简版去重保序
+    seen = set(); out=[]
+    for x in seq:
+        k = (x or "").strip().lower()
+        if k and k not in seen:
+            seen.add(k); out.append(x.strip())
+    return out
+
+def extract_jlb_models(text: str) -> list[str]:
+    cands = []
+    for pat in RE_GW_CTX: cands += [m.group(1) for m in pat.finditer(text)]
+    if not cands: cands += [m.group(1) for m in RE_GW_METAL.finditer(text)]
+    return uniq_keep_order(cands)
+
+def extract_cable_models_in_order(text: str) -> list[str]:
+    # 按出现顺序抓 OPGW/ADSS
+    union = re.compile(rf"({BASE_OPGW})|({BASE_ADSS})", re.I)
+    items = []
+    for m in union.finditer(text):
+        items.append(m.group(1) or m.group(2))
+    # 语义锚点补漏
+    if not items:
+        for pat in RE_OPGW_CTX: items += [m.group(1) for m in pat.finditer(text)]
+        for pat in RE_ADSS_CTX: items += [m.group(1) for m in pat.finditer(text)]
+    # 裸型号兜底
+    if not items:
+        items += [m.group(1) for m in RE_OPGW.finditer(text)]
+        items += [m.group(1) for m in RE_ADSS.finditer(text)]
+    return uniq_keep_order(items)
 
 # ================= 表格口径 =================
 # 列头关键词
@@ -392,6 +460,62 @@ def _pick_ice(text: str) -> str:
         return f"{m.group(1)}mm"
     return ""
 
+def remove_units_except_special_shapes(data: dict) -> dict:
+    """
+    去除字典中所有字符串值的单位（如 米、m/s、kV、° 等），但保留含 Φ/□ 等规格描述的完整字符串。
+    结果仍为字符串，不转数值类型。
+    """
+    # 直径/方形等标记
+    SHAPE_PATTERN = r'[ΦφØø∅⌀□]'
+
+    # 常见单位列表（可扩展）
+    UNITS = [
+        r'米',  # 中文
+        r'm(?:\s*/\s*s)?',  # m, m/s
+        r'kV',  # 千伏
+        r'°',  # 度
+        r'度',  # “角度”
+        r's',  # 秒（配合 m/s）
+        r'千伏',  # 全称
+        r'秒',
+        r'高程',  # 有时出现
+        r'海拔',
+    ]
+
+    # 编译单位正则：匹配这些单位（独立出现或连写），但不破坏数字
+    unit_regex = re.compile(r'|'.join(UNITS), re.I)
+
+    def clean_value(s: str) -> str:
+        s_trim = s.strip()
+
+        # 规格描述：含 Φ/□ 等标记 → 不处理，原样返回
+        if re.search(SHAPE_PATTERN, s_trim):
+            return s_trim
+
+        # 去除单位：在去除单位时，保留数字、点、×、-、# 等有效字符
+        # 先替换掉所有匹配的单位为空
+        cleaned = unit_regex.sub('', s_trim)
+
+        # 可选：去除单位后可能留下多余空格或符号，可进一步清理
+        # 例如： " 30 ° " → "30"，但保留 "N1669" 这类编号
+        # 我们不去动结构，只删单位，所以直接返回
+        return cleaned.strip()
+
+    # 遍历字典
+    result = {}
+    for key, value in data.items():
+        if value is None:
+            result[key] = None
+        elif isinstance(value, str):
+            result[key] = clean_value(value)
+        else:
+            # 非字符串、非 None，转成字符串再处理（可选）
+            # 如果你希望跳过非字符串，可以直接赋原值
+            result[key] = str(value)  # 或保留原值：value
+
+    return result
+
+
 def extract(doc_path: str) -> Dict[str, str]:
     lines, tables = read_docx_to_lines_and_tables(doc_path)
     text = "\n".join(lines)
@@ -402,22 +526,20 @@ def extract(doc_path: str) -> Dict[str, str]:
     out["跨越地点覆冰厚度"] = _pick_ice(text)
 
     # 2) 文本-only：导线/地线/光缆型号
-    conductors = uniq_keep_order([m.group(1) for m in RE_CONDUCTOR.finditer(text)])
+    conductors = extract_conductor_models(text)
     if conductors:
         out["导线型号"] = conductors[0]                    # 任取 1 个（取第一个）
         out["导线型号_全部"] = "、".join(conductors)
 
-    opgws  = uniq_keep_order([m.group(1) for m in RE_OPGW.finditer(text)])
-    adsss  = uniq_keep_order([m.group(1) for m in RE_ADSS.finditer(text)])
-    jlbs   = uniq_keep_order([m.group(1) for m in RE_GW_METAL.finditer(text)])
+    # 地线：优先 JLB…，否则退 OPGW/ADSS
+    jlbs = extract_jlb_models(text)
+    cables = extract_cable_models_in_order(text)
 
-    # 地线：优先非光缆（JLB…），否则退到 OPGW/ADSS
-    picked_gw = jlbs[0] if jlbs else (opgws[0] if opgws else (adsss[0] if adsss else ""))
+    picked_gw = jlbs[0] if jlbs else (cables[0] if cables else "")
     if picked_gw:
         out["地线型号"] = picked_gw
 
-    # 光缆：第1 -> 光缆1，第2 -> 光缆2
-    cables = uniq_keep_order(opgws + adsss)
+    # 光缆：按出现顺序分配
     if cables:
         out["光缆1型号"] = cables[0]
         if len(cables) >= 2:
@@ -476,5 +598,26 @@ def extract(doc_path: str) -> Dict[str, str]:
 
 if __name__ == "__main__":
     # 自测：替换本地路径
-    sample = r"E:\company\code\sk_backend\app\static\新版跨输电线路\施工图设计说明书\D0100 第9施工标段施工图设计总说明书.docx"
+    sample = r"E:\company\code\sk_backend\app\static\新版跨输电线路\施工图设计说明书\5.施工图设计说明书.docx"
     print(json.dumps(extract(sample), ensure_ascii=False, indent=2))
+    # sample1 = r"E:\company\code\sk_backend\app\static\青豫线\架线施工方案\3.青豫甘1标架线施工方案9月15日.docx"
+    # print(json.dumps(extract(sample1), ensure_ascii=False, indent=2))
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
