@@ -15,7 +15,7 @@ from docx.shared import Pt, Inches, Cm, RGBColor
 from docx.enum.text import WD_PARAGRAPH_ALIGNMENT, WD_LINE_SPACING, WD_BREAK, WD_ALIGN_PARAGRAPH
 from docx.enum.table import WD_TABLE_ALIGNMENT, WD_CELL_VERTICAL_ALIGNMENT
 from docx.oxml.shared import OxmlElement
-from docx.enum.section import WD_SECTION_START
+from docx.enum.section import WD_SECTION_START, WD_ORIENT
 from docx.oxml.ns import qn
 import requests
 from io import BytesIO
@@ -65,6 +65,12 @@ def html_to_word(out_path, file_content, img_dict):
     processed_captions = set()  # 用于记录已处理的图片说明段落
     last_text = None  # 新增：记录上一个非空文本段落内容
     table_counter = 0  # 添加表格计数器，用于识别第一个表格
+    processed_tables = set()  # 用于记录已处理的表格说明段落
+    # 保存原始页面设置，用于恢复
+    original_orientation = None
+    original_page_width = None
+    original_page_height = None
+
     for tag in soup.find_all():
         if tag.name == 'title':
             doc_title_name = tag.text.strip()
@@ -74,6 +80,9 @@ def html_to_word(out_path, file_content, img_dict):
         if tag.name in ['p', 'div'] and not tag.find('img'):
             # 检查是否已被作为图片说明处理过
             if tag in processed_captions:
+                continue
+            # 检查是否已被作为图片说明处理过
+            if tag in processed_tables:
                 continue
             text = tag.get_text().strip()
             if text:
@@ -355,6 +364,66 @@ def html_to_word(out_path, file_content, img_dict):
                 col_counts.append(col_count)
             num_cols = max(col_counts) if col_counts else 0
 
+            # 检查是否是风险识别表
+            is_risk_table = False
+            risk_caption_paragraph = None
+            risk_caption_text = ""
+
+            # 查找表格前面的标题
+            prev_tag = tag.find_previous_sibling()
+            if prev_tag and prev_tag.name in ['p', 'div']:
+                prev_text = prev_tag.get_text().strip()
+                if "风险识别" in prev_text and prev_text.startswith('表'):
+                    is_risk_table = True
+                    risk_caption_text = prev_text
+                    risk_caption_paragraph = prev_tag
+                    processed_tables.add(prev_tag)
+
+            # 如果前面没有找到，检查后面的标题
+            if not is_risk_table:
+                next_tag = tag.find_next_sibling()
+                if next_tag and next_tag.name in ['p', 'div']:
+                    next_text = next_tag.get_text().strip()
+                    if "风险识别" in next_text and next_text.startswith('表'):
+                        is_risk_table = True
+                        risk_caption_text = next_text
+
+            # 处理风险识别表的页面设置
+            original_section = None
+            if is_risk_table:
+                print("检测到风险识别表，设置为单独横向页面")
+
+                # 保存原始页面设置
+                original_section = doc.sections[-1]
+                original_orientation = original_section.orientation
+                original_page_width = original_section.page_width
+                original_page_height = original_section.page_height
+
+                # 添加分节符，开始新的一节
+                risk_section = doc.add_section(WD_SECTION_START.NEW_PAGE)
+
+                # 设置页面为横向
+                risk_section.orientation = WD_ORIENT.LANDSCAPE
+
+                # 交换页面宽度和高度以适应横向
+                risk_section.page_width, risk_section.page_height = original_section.page_height, original_section.page_width
+
+                # 调整边距
+                risk_section.left_margin = Cm(2)
+                risk_section.right_margin = Cm(2)
+                risk_section.top_margin = Cm(2)
+                risk_section.bottom_margin = Cm(2)
+
+                # 如果有标题段落，重新添加到新节
+                if risk_caption_paragraph:
+                    # 创建标题段落
+                    caption_para = doc.add_paragraph()
+                    caption_para.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                    # run = caption_para.add_run(risk_caption_text)
+                    run.font.name = 'SimSun'
+                    run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
+                    run.font.size = Pt(10.5)
+
             # 创建Word表格
             table = doc.add_table(rows=num_rows, cols=num_cols)
             table.style = 'Table Grid'
@@ -377,7 +446,7 @@ def html_to_word(out_path, file_content, img_dict):
                     tcPr.append(shd)
 
             # 获取页面可用宽度（转换为Twips）
-            section = doc.sections[0]
+            section = doc.sections[-1]
             PAGE_WIDTH = int(section.page_width - section.left_margin - section.right_margin)
             MAX_COLUMN_WIDTH = int(PAGE_WIDTH * 0.3)
             MIN_COLUMN_WIDTH = int(Pt(36))
@@ -719,14 +788,52 @@ def html_to_word(out_path, file_content, img_dict):
                 cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
 
             # 修改：查找表格下方的段落并设置样式
-            # 检查表格后是否有新增段落
-            if len(doc.paragraphs) > current_para_count:
-                # 获取表格后的第一个段落
-                next_paragraph = doc.paragraphs[current_para_count]
-                for run in next_paragraph.runs:
-                    run.font.name = "SimSun"
-                    run._element.rPr.rFonts.set(qn("w:eastAsia"), "宋体")
-                    run.font.size = Pt(10.5)  # 5号字
+            table_counter += 1
+            next_tag = tag.find_next_sibling()
+            if (
+                    next_tag is not None and
+                    next_tag.name in ['p', 'div'] and
+                    next_tag.get_text().strip().startswith('表') and
+                    img_counter > 1 and
+                    not (is_risk_table and "风险识别" in next_tag.get_text().strip())
+            ):
+                caption_text = next_tag.get_text().strip()
+                caption_paragraph = doc.add_paragraph()
+                caption_paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                run = caption_paragraph.add_run(caption_text)
+                run.font.name = 'SimSun'
+                run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
+                run.font.size = Pt(10.5)
+                processed_tables.add(next_tag)
+
+            # 如果是风险识别表，添加表格标题并恢复页面设置
+            if is_risk_table:
+                # 如果标题在表格后面，添加它
+                if risk_caption_paragraph is None and risk_caption_text:
+                    caption_para = doc.add_paragraph()
+                    caption_para.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                    # run = caption_para.add_run(risk_caption_text)
+                    run.font.name = 'SimSun'
+                    run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
+                    run.font.size = Pt(10.5)
+                    processed_tables.add(next_tag)
+
+                # 添加分页符确保风险识别表单独占一页
+                para = doc.add_paragraph()
+                para.add_run().add_break(WD_BREAK.PAGE)
+
+                # 恢复页面设置为纵向
+                new_section = doc.add_section(WD_SECTION_START.NEW_PAGE)
+                if original_section:
+                    new_section.orientation = original_orientation
+                    new_section.page_width = original_page_width
+                    new_section.page_height = original_page_height
+                    new_section.left_margin = original_section.left_margin
+                    new_section.right_margin = original_section.right_margin
+                    new_section.top_margin = original_section.top_margin
+                    new_section.bottom_margin = original_section.bottom_margin
+                else:
+                    new_section.orientation = WD_ORIENT.PORTRAIT
 
         # 处理标题（h1-h3）
         elif tag.name in ['h1', 'h2', 'h3']:
@@ -747,125 +854,136 @@ def set_page_header_from_page5(out_path, soup):
 
     # 获取所有节
     sections = doc.sections
+
+    # 设置所有节的页边距（上、下、左、右）
     for section in sections:
-        # 设置页边距（上、下、左、右）
         section.top_margin = Cm(2)  # 上边距 2cm
         section.bottom_margin = Cm(3)  # 下边距 3cm
         section.left_margin = Cm(2.8)  # 左边距 2.8cm
         section.right_margin = Cm(2.6)  # 右边距 2.6cm
-    first_section = sections[0]
-    second_section = sections[-1]
 
-    # 断开第一节的页眉页脚链接（前4页无页眉页脚）
-    first_header = first_section.header
-    first_header.is_linked_to_previous = False
-    for paragraph in first_header.paragraphs:
-        paragraph.clear()
+    # 处理第一节：无页眉页脚
+    if sections:
+        first_section = sections[0]
 
-    first_footer = first_section.footer
-    first_footer.is_linked_to_previous = False
-    for paragraph in first_footer.paragraphs:
-        paragraph.clear()
+        # 断开第一节的页眉页脚链接
+        first_header = first_section.header
+        first_header.is_linked_to_previous = False
+        for paragraph in first_header.paragraphs:
+            paragraph.clear()
 
-    # 在第二节设置自定义页眉页脚
-    header = second_section.header
-    header.is_linked_to_previous = False  # 确保第二节的页眉不链接到第一节
+        first_footer = first_section.footer
+        first_footer.is_linked_to_previous = False
+        for paragraph in first_footer.paragraphs:
+            paragraph.clear()
 
-    # 清除现有的页眉内容并添加新内容
-    header.paragraphs[0].clear() if header.paragraphs else None
-    header_paragraph = header.paragraphs[0] if header.paragraphs else header.add_paragraph()
+    # 处理从第二节开始的所有节：设置相同的页眉页脚
+    for i in range(1, len(sections)):
+        section = sections[i]
 
-    p_tags = soup.select('p:nth-of-type(2), p:nth-of-type(3)')
-    if "方案" in p_tags[0].text:
-        text1 = p_tags[0].text[:p_tags[0].text.find("专项施工方案")] + "专项施工方案"
-    else:
-        text1 = p_tags[0].text
+        # 断开与前一节的链接，确保页眉页脚独立
+        header = section.header
+        header.is_linked_to_previous = False
 
-    header_text = text1 if p_tags else "默认页眉"
-    print(header_text)
-    header_paragraph.text = header_text
-    header_paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.CENTER
+        footer = section.footer
+        footer.is_linked_to_previous = False
 
-    # 设置页眉字体
-    for run in header_paragraph.runs:
-        run.font.name = 'SimSun'
-        run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
-        run.font.size = Pt(10.5)
+        # 设置页眉内容
+        header.paragraphs[0].clear() if header.paragraphs else None
+        header_paragraph = header.paragraphs[0] if header.paragraphs else header.add_paragraph()
 
-    # 添加页眉下方分割线
-    pPr = header_paragraph._element.get_or_add_pPr()
-    pBdr = OxmlElement('w:pBdr')
-    pPr.append(pBdr)
-    bottom = OxmlElement('w:bottom')
-    bottom.set(qn('w:val'), 'single')
-    bottom.set(qn('w:sz'), '4')
-    bottom.set(qn('w:space'), '1')
-    bottom.set(qn('w:color'), '000000')
-    pBdr.append(bottom)
+        # 获取页眉文本
+        p_tags = soup.select('p:nth-of-type(1), p:nth-of-type(3)')
+        if p_tags and "方案" in p_tags[-1].text:
+            text1 = p_tags[-1].text
+        elif p_tags:
+            text1 = p_tags[-1].text
+        else:
+            text1 = "默认页眉"
+        text2 = p_tags[0].text
 
-    # 设置页码从1开始（剔除前4页）
-    sectPr = second_section._sectPr
-    pgNumType = OxmlElement('w:pgNumType')
-    pgNumType.set(qn('w:start'), '1')  # 页码从1开始
-    sectPr.append(pgNumType)
+        header_paragraph.text = text2 + " " * 20 + text1
+        header_paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.CENTER
 
-    # 设置页脚（格式：第X页 / 共Y页，Y仅计算第二节的页数）
-    footer = second_section.footer
-    footer.is_linked_to_previous = False  # 确保第二节的页脚不链接到第一节
+        # 设置页眉字体
+        for run in header_paragraph.runs:
+            run.font.name = 'SimSun'
+            run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
+            run.font.size = Pt(10.5)
 
-    # 清除现有的页脚内容
-    footer.paragraphs[0].clear() if footer.paragraphs else None
-    footer_paragraph = footer.paragraphs[0] if footer.paragraphs else footer.add_paragraph()
-    footer_paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.CENTER
+        # 添加页眉下方分割线
+        pPr = header_paragraph._element.get_or_add_pPr()
+        pBdr = OxmlElement('w:pBdr')
+        pPr.append(pBdr)
+        bottom = OxmlElement('w:bottom')
+        bottom.set(qn('w:val'), 'single')
+        bottom.set(qn('w:sz'), '4')
+        bottom.set(qn('w:space'), '1')
+        bottom.set(qn('w:color'), '000000')
+        pBdr.append(bottom)
 
-    # 添加页脚上方分割线
-    pPr = footer_paragraph._element.get_or_add_pPr()
-    pBdr = OxmlElement('w:pBdr')
-    pPr.append(pBdr)
-    top = OxmlElement('w:top')
-    top.set(qn('w:val'), 'single')
-    top.set(qn('w:sz'), '4')
-    top.set(qn('w:space'), '1')
-    top.set(qn('w:color'), '000000')
-    pBdr.append(top)
+        # 设置页脚（格式：第X页 / 共Y页）
+        footer.paragraphs[0].clear() if footer.paragraphs else None
+        footer_paragraph = footer.paragraphs[0] if footer.paragraphs else footer.add_paragraph()
+        footer_paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.CENTER
 
-    # 添加页码字段（当前页）
-    run = footer_paragraph.add_run("第")
-    run = footer_paragraph.add_run()
-    fldChar = OxmlElement('w:fldChar')
-    fldChar.set(qn('w:fldCharType'), 'begin')
-    run._element.append(fldChar)
-    instrText = OxmlElement('w:instrText')
-    instrText.set(qn('xml:space'), 'preserve')
-    instrText.text = 'PAGE'
-    run._element.append(instrText)
-    fldChar = OxmlElement('w:fldChar')
-    fldChar.set(qn('w:fldCharType'), 'end')
-    run._element.append(fldChar)
+        # 添加页脚上方分割线
+        pPr_footer = footer_paragraph._element.get_or_add_pPr()
+        pBdr_footer = OxmlElement('w:pBdr')
+        pPr_footer.append(pBdr_footer)
+        top = OxmlElement('w:top')
+        top.set(qn('w:val'), 'single')
+        top.set(qn('w:sz'), '4')
+        top.set(qn('w:space'), '1')
+        top.set(qn('w:color'), '000000')
+        pBdr_footer.append(top)
 
-    run = footer_paragraph.add_run("页 / 共")
+        # 添加页码字段（当前页）
+        run = footer_paragraph.add_run("第")
+        run = footer_paragraph.add_run()
+        fldChar = OxmlElement('w:fldChar')
+        fldChar.set(qn('w:fldCharType'), 'begin')
+        run._element.append(fldChar)
+        instrText = OxmlElement('w:instrText')
+        instrText.set(qn('xml:space'), 'preserve')
+        instrText.text = 'PAGE'
+        run._element.append(instrText)
+        fldChar = OxmlElement('w:fldChar')
+        fldChar.set(qn('w:fldCharType'), 'end')
+        run._element.append(fldChar)
 
-    # 添加总页数字段（仅计算当前节的页数）
-    run = footer_paragraph.add_run()
-    fldChar = OxmlElement('w:fldChar')
-    fldChar.set(qn('w:fldCharType'), 'begin')
-    run._element.append(fldChar)
-    instrText = OxmlElement('w:instrText')
-    instrText.set(qn('xml:space'), 'preserve')
-    instrText.text = 'NUMPAGES'  # 使用SECTIONPAGES计算当前节的页数
-    run._element.append(instrText)
-    fldChar = OxmlElement('w:fldChar')
-    fldChar.set(qn('w:fldCharType'), 'end')
-    run._element.append(fldChar)
-    run = footer_paragraph.add_run("页")
+        run = footer_paragraph.add_run("页 / 共")
 
-    # 设置页脚字体
-    for run in footer_paragraph.runs:
-        run.font.name = 'SimSun'
-        run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
-        run.font.size = Pt(10.5)
-    # 设置页脚向上移动3厘米
-    section.footer_distance = Inches(0.9)
+        # 添加总页数字段
+        run = footer_paragraph.add_run()
+        fldChar = OxmlElement('w:fldChar')
+        fldChar.set(qn('w:fldCharType'), 'begin')
+        run._element.append(fldChar)
+        instrText = OxmlElement('w:instrText')
+        instrText.set(qn('xml:space'), 'preserve')
+        instrText.text = 'NUMPAGES'
+        run._element.append(instrText)
+        fldChar = OxmlElement('w:fldChar')
+        fldChar.set(qn('w:fldCharType'), 'end')
+        run._element.append(fldChar)
+        run = footer_paragraph.add_run("页")
+
+        # 设置页脚字体
+        for run in footer_paragraph.runs:
+            run.font.name = 'SimSun'
+            run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
+            run.font.size = Pt(10.5)
+
+        # 设置页脚距离
+        section.footer_distance = Inches(0.9)
+
+        # 设置页码从1开始（第二节）
+        if i == 1:
+            sectPr = section._sectPr
+            pgNumType = OxmlElement('w:pgNumType')
+            pgNumType.set(qn('w:start'), '1')  # 页码从1开始
+            sectPr.append(pgNumType)
+
     # 检查并删除最后一个空白段落（如果有）
     if doc.paragraphs and not doc.paragraphs[-1].text.strip():
         doc.paragraphs[-1]._element.getparent().remove(doc.paragraphs[-1]._element)
@@ -997,12 +1115,6 @@ def update_toc_with_libreoffice_final(docx_path):
         if "Linux" in pf:
             print("正在使用LibreOffice处理目录...")
 
-            # # 先删除已有的纯文本书目录
-            # remove_existing_text_toc(docx_path)
-
-            # # 添加新目录
-            # add_table_of_contents(docx_path)
-
             # 确保目录正确更新
             if ensure_toc_updated(docx_path):
                 print("目录添加并更新成功")
@@ -1042,9 +1154,6 @@ def add_toc_with_libreoffice_final(docx_path):
                 try:
                     # 打开文档
                     doc = word.Documents.Open(str(docx_path))
-
-                    # 先删除已有的纯文本书目录
-                    # remove_existing_text_toc(docx_path)
 
                     # 查找目录位置
                     toc_range = None

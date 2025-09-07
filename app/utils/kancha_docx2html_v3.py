@@ -186,7 +186,7 @@ def docx2html(docx: str | IO[bytes], images_dir: str = '', images_proxy: str='',
     if isinstance(docx, str):
         filename = os.path.basename(docx)
     doc = Document(docx)
-    content = ['<meta charset="UTF-8">', f'<title>{filename}</title>']
+    content = ['<meta charset="UTF-8">']
 
     para_map = {p._element: p for p in doc.paragraphs}
     table_map = {t._element: t for t in doc.tables}
