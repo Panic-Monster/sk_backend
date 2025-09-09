@@ -5,3 +5,5 @@ __pycache__/
 !/app/static/
 /app/utils/app/
 /app/utils/templates/
+/templates
+/app/utils/shudianxian
