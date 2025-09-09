@@ -56,6 +56,7 @@ def apply_bindings(ns: str, schema_key: str, llm_json_obj: dict) -> dict:
             out[field_name] = str(v)
     return out
 
+
 # ================== 对比：表证优先 + 规则候选 + LLM 结果 ================== #
 # 归一化处理
 # ===== 在 prompt_engine.py 里替换/补充 =====
@@ -96,6 +97,153 @@ def _uniq_keep_order(items: List[str]) -> List[str]:
         if k and k not in seen:
             seen.add(k); out.append(x.strip())
     return out
+
+
+# ==== 通用：按 schema.coerce 纠偏 + 合并 + 绑定（无全局默认） ====
+import json, re
+from typing import Any, Dict, List
+
+# 机构名清洗用的小工具（orgs_v1 用得到）
+_ORG_LIKE = re.compile(r"(公司|集团|设计院|研究院|监理|咨询|送变电|供电|电力|工程|局|院|所|中心)")
+_TBD = re.compile(r"(招标|另行|统筹|暂|待).{0,4}确定")
+_SPLIT = re.compile(r"[、，,；;／/和与及]+")
+
+def _ensure_list(v: Any) -> List[str]:
+    if v is None: return []
+    if isinstance(v, str):
+        parts = [x.strip() for x in _SPLIT.split(v) if x.strip()]
+        return parts or ([v.strip()] if v.strip() else [])
+    if isinstance(v, list):
+        out=[]
+        for it in v:
+            if isinstance(it, str):
+                out.extend(_ensure_list(it))
+            elif isinstance(it, dict):
+                out.extend(_ensure_list(it.get("name") or it.get("value") or ""))
+        return out
+    return []
+
+def _norm_org_names(items: List[str], prefer_real=True) -> List[str]:
+    out, seen = [], set()
+    for p in items:
+        p = (p or "").strip()
+        if not p:
+            continue
+        if _TBD.search(p):
+            val = "待定"
+        else:
+            if not _ORG_LIKE.search(p):  # 丢掉叙述性短语
+                continue
+            val = re.sub(r"\s+", "", p)
+        k = val.lower()
+        if k not in seen:
+            seen.add(k); out.append(val)
+    if not out:
+        return []
+    if prefer_real:
+        real = [x for x in out if x not in ("待定","暂定")]
+        return real or out
+    return out
+
+# 策略注册表（以后要扩展数值/日期等，新增函数与映射即可）
+NORMALIZERS = {
+    "org_name": _norm_org_names,
+}
+
+def _canonical_keys_from_bindings(bindings: Dict[str, str]) -> List[str]:
+    keys=[]
+    for jpath in (bindings or {}).values():
+        if isinstance(jpath, str) and jpath.startswith("$.") and "[" not in jpath:
+            k = jpath[2:].split(".",1)[0].strip()
+            if k and k not in keys:
+                keys.append(k)
+    return keys
+
+def _try_parse_json_like(s: str) -> Any:
+    s = s.strip()
+    try:
+        return json.loads(s)
+    except Exception:
+        m = re.search(r"\{.*\}", s, flags=re.S)
+        if m:
+            try: return json.loads(m.group(0))
+            except Exception: return {}
+        return {}
+
+def coerce_json_to_canonical(ns: str, schema_key: str, llm_json_obj: Any) -> Dict[str, List[str]]:
+    """
+    仅按 schema.coerce 的配置做纠偏：
+      - 没有 coerce.aliases 就只用 canonical key（不会猜测别名）
+      - normalize 指定字段清洗策略名（未指定则不清洗）
+    返回：{canonical_key: list[str]}
+    """
+    sc = PROMPTS[ns]["schemas"][schema_key]
+    bindings = sc.get("bindings", {})
+    canonical = _canonical_keys_from_bindings(bindings)
+
+    cfg = sc.get("coerce") or {}
+    aliases: Dict[str, List[str]] = cfg.get("aliases") or {k:[k] for k in canonical}
+    normalize: Dict[str, str] = cfg.get("normalize") or {}
+    prefer_real = bool(cfg.get("prefer_real", True))
+
+    data = llm_json_obj
+    if isinstance(data, str):
+        data = _try_parse_json_like(data)
+    if not isinstance(data, dict):
+        data = {}
+
+    # 一层常见包装拉平
+    flat = dict(data)
+    for wk in ("data","result","output","response"):
+        if isinstance(data.get(wk), dict):
+            flat.update(data[wk])
+
+    # 抽取 -> 规整 list[str] -> 清洗
+    out: Dict[str, List[str]] = {k: [] for k in canonical}
+    for k in canonical:
+        vals=[]
+        for name in aliases.get(k, [k]):
+            if name in flat:
+                vals.extend(_ensure_list(flat[name]))
+        strat = normalize.get(k)
+        if strat:
+            fn = NORMALIZERS.get(strat)
+            out[k] = fn(vals, prefer_real=prefer_real) if fn else vals
+        else:
+            out[k] = vals
+
+        # 去重保序
+        seen=set(); uniq=[]
+        for x in out[k]:
+            kk=(x or "").lower()
+            if kk in seen or not kk: continue
+            seen.add(kk); uniq.append(x)
+        out[k]=uniq
+    return out
+
+def bind_canonical_after_merge(ns: str, schema_key: str, *llm_json_objs: Any) -> Dict[str, str]:
+    """
+    多模型结果合并（并集去重） -> 交给既有 apply_bindings（数组会被“、”拼接）
+    """
+    sc = PROMPTS[ns]["schemas"][schema_key]
+    canonical = _canonical_keys_from_bindings(sc.get("bindings", {}))
+    merged = {k: [] for k in canonical}
+
+    for obj in llm_json_objs:
+        co = coerce_json_to_canonical(ns, schema_key, obj)
+        for k,v in co.items():
+            merged[k].extend(v)
+
+    for k,v in merged.items():
+        seen=set(); uniq=[]
+        for x in v:
+            kk=(x or "").lower()
+            if kk in seen or not kk: continue
+            seen.add(kk); uniq.append(x)
+        merged[k]=uniq
+
+    return apply_bindings(ns, schema_key, merged)
+
 
 def reconcile_models(
     *,
@@ -190,3 +338,5 @@ def reconcile_models(
         if len(picked) >= 2: out["光缆2型号"] = picked[1]
 
     return out
+
+

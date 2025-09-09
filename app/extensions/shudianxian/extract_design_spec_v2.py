@@ -9,8 +9,14 @@ from __future__ import annotations
 
 import json
 import re
-from typing import List, Dict, Tuple
+from typing import List, Dict, Tuple, Any
 from docx import Document
+from flask import current_app
+
+from app.config.prompt_engine import render_prompt, apply_bindings, bind_canonical_after_merge
+from app.utils.llm_client import LLMClient
+
+
 #
 # from app.utils.unit_normalization import remove_units_except_special_shapes
 
@@ -516,6 +522,204 @@ def remove_units_except_special_shapes(data: dict) -> dict:
     return result
 
 
+# —— 轻量清洗 —— #
+_ORG_LIKE = re.compile(r"(公司|集团|设计院|研究院|监理|咨询|送变电|供电|电力|工程|局|院|所|中心)")
+_TBD = re.compile(r"(招标|另行|统筹|暂|待).{0,4}确定")
+_SPLIT = re.compile(r"[、，,；;／/和与及]+")
+
+# 各字段的“别名键” (大小写/中英文都兜住)
+_FIELD_ALIASES = {
+    "build":     ["build","建设单位","建设单位名称","建设管理单位","建设管理单位名称","业主单位","业主单位名称"],
+    "design":    ["design","设计单位","设计单位名称","勘测设计单位","勘测设计研究院"],
+    "supervise": ["supervise","监理单位","监理单位名称","工程监理单位","监理方"],
+    "construct": ["construct","施工单位","施工单位名称","承建单位","承包单位","安装单位","送变电工程公司"],
+    "operate":   ["operate","运行单位","运行单位名称","运维单位","运检单位","运行维护单位"]
+}
+
+
+def _clean_orgs(line: str) -> List[str]:
+    """把一行里的机构名拆分、过滤叙述性短语，归一出多家机构；含“确定/待定”→ 待定"""
+    line = (line or "").strip()
+    if not line:
+        return []
+    # 截到句末，避免吃进后续说明
+    line = re.split(r"[。；;]", line, maxsplit=1)[0].strip()
+    parts = [p.strip() for p in _SPLIT.split(line) if p.strip()]
+    out = []
+    for p in parts:
+        if _TBD.search(p):
+            out.append("待定")
+            continue
+        # 只保留含机构特征的片段，去掉“严格遵照执行/运行阶段应…”等叙述
+        if _ORG_LIKE.search(p):
+            out.append(p)
+    # 去重保序
+    seen = set(); uniq = []
+    for x in out:
+        k = re.sub(r"\s+", "", x).lower()
+        if not k or k in seen: continue
+        seen.add(k); uniq.append(re.sub(r"\s+", "", x))
+    return uniq
+
+def collect_org_candidates(text: str) -> Tuple[str, Dict[str, List[str]]]:
+    """
+    返回：window_text（喂给 LLM 的片段） + candidates（给 prompt 的候选）
+    规则：优先抓“参建单位/参建单位及建设期限”等标题下 20 行；否则全局扫行。
+    """
+    lines = [ln.strip() for ln in (text or "").splitlines() if ln.strip()]
+    window_lines: List[str] = []
+    cands: Dict[str, List[str]] = {
+        "建设单位_candidates": [], "设计单位_candidates": [],
+        "监理单位_candidates": [], "施工单位_candidates": [], "运行单位_candidates": []
+    }
+
+    # ① 锚点块（优先）
+    anchor = re.compile(r"(参建单位|参建单位及建设期限|建设单位、施工单位及建设年限|建设单位、施工单位及建设期限)")
+    roles = {"建设单位":"建设单位", "设计单位":"设计单位", "监理单位":"监理单位", "施工单位":"施工单位", "运行单位":"运行单位"}
+    block_found = False
+    for i, ln in enumerate(lines):
+        if anchor.search(ln):
+            block_found = True
+            window_lines.append(ln)
+            for j in range(i+1, min(i+20, len(lines))):
+                row = lines[j]
+                window_lines.append(row)
+                m = re.match(r"^(建设单位|设计单位|监理单位|施工单位|运行单位)\s*[:：]\s*(.+)$", row)
+                if m:
+                    role, val = m.group(1), m.group(2)
+                    cs = _clean_orgs(val)
+                    if cs:
+                        cands[f"{roles[role]}_candidates"].extend(cs)
+            break
+
+    # ② 全局兜底：任意位置出现“X单位：……”
+    if not block_found:
+        for ln in lines:
+            window_lines.append(ln)
+            m = re.match(r"^(建设单位|设计单位|监理单位|施工单位|运行单位)\s*[:：]\s*(.+)$", ln)
+            if m:
+                role, val = m.group(1), m.group(2)
+                cs = _clean_orgs(val)
+                if cs:
+                    cands[f"{roles[role]}_candidates"].extend(cs)
+
+    # 候选去重
+    for k, v in cands.items():
+        seen=set(); tmp=[]
+        for x in v:
+            kk=x.lower()
+            if kk in seen: continue
+            seen.add(kk); tmp.append(x)
+        cands[k]=tmp
+
+    window_text = "\n".join(window_lines[:80])  # 控制窗口大小
+    return window_text, cands
+
+def extract_orgs_via_llm(text: str, app_config: dict) -> dict:
+    """
+    只抽取五个字段：建设/设计/监理/施工/运行单位（字符串，若多家以“、”连接）
+    """
+    window, candidates = collect_org_candidates(text)
+    # 生成 system + prompt（见 render_prompt 定义）:contentReference[oaicite:2]{index=2}
+    system, prompt = render_prompt(
+        "design_spec", "orgs_v1",
+        window=window, candidates=candidates
+    )
+    client = LLMClient.from_app_config(app_config)
+    # 这里使用异步处理,避免等待
+    f1 = client.ask_json_async(prompt, text="", system=system)
+    llm_obj = f1.result(timeout=45)
+    # 把 LLM JSON 映射成最终结果（数组→“、”拼接好的字符串）:contentReference[oaicite:4]{index=4}
+    out = bind_canonical_after_merge("design_spec", "orgs_v1", llm_obj)
+    return {
+        "建设单位": out.get("建设单位", ""),
+        "设计单位": out.get("设计单位", ""),
+        "监理单位": out.get("监理单位", ""),
+        "施工单位": out.get("施工单位", ""),
+        "运行单位": out.get("运行单位", "")
+    }
+
+def _ensure_list(v: Any) -> List[str]:
+    """把 v 变成字符串列表（支持 str/ list[ str | dict ]）"""
+    if v is None: return []
+    if isinstance(v, str):
+        parts = [x.strip() for x in _SPLIT.split(v) if x.strip()]
+        return parts or ([v.strip()] if v.strip() else [])
+    if isinstance(v, list):
+        out=[]
+        for it in v:
+            if isinstance(it, str):
+                out.extend(_ensure_list(it))
+            elif isinstance(it, dict):
+                # 偶尔模型会给 {"name":"xxx"} 这种
+                out.extend(_ensure_list(it.get("name") or it.get("value") or ""))
+        return out
+    return []
+
+def _clean_org_names(items: List[str]) -> List[str]:
+    """归一“待定”、滤掉叙述性片段、去重"""
+    out=[]
+    seen=set()
+    for p in items:
+        p=p.strip()
+        if not p:
+            continue
+        if _TBD.search(p):
+            val="待定"
+        else:
+            # 只保留像机构名的内容，丢掉“严格遵照执行/运行阶段应…”这类叙述
+            if not _ORG_LIKE.search(p):
+                continue
+            val=re.sub(r"\s+", "", p)   # 去内部多余空格，便于去重
+        key=val.lower()
+        if key not in seen:
+            seen.add(key); out.append(val)
+    # 如果同时有“待定”和真实机构，只保留真实机构
+    real=[x for x in out if x not in ("待定","暂定")]
+    return real or out
+
+def coerce_orgs_schema(llm_json_obj: Any) -> Dict[str, List[str]]:
+    """
+    把任意形态（英文键/中文键/字符串/数组/嵌套）统一成：
+      {"build":[], "design":[], "supervise":[], "construct":[], "operate":[]}
+    """
+    # 1) 字符串 -> 尝试解析 JSON 或抽取最外层 {...}
+    if isinstance(llm_json_obj, str):
+        s = llm_json_obj.strip()
+        try:
+            llm_json_obj = json.loads(s)
+        except Exception:
+            m = re.search(r"\{.*\}", s, flags=re.S)
+            if m:
+                try: llm_json_obj = json.loads(m.group(0))
+                except Exception: llm_json_obj = {}
+            else:
+                llm_json_obj = {}
+
+    data = llm_json_obj or {}
+    result = {k: [] for k in _FIELD_ALIASES.keys()}
+
+    # 2) 遍历别名，尽量取到值
+    for std_key, aliases in _FIELD_ALIASES.items():
+        vals: List[str] = []
+        for name in aliases:
+            # 支持一级与常见的二级嵌套
+            v = data.get(name)
+            if v is None and isinstance(data, dict):
+                # 有些模型会包在 data / result / output 等字段里
+                for box in ("data","result","output","response"):
+                    if isinstance(data.get(box), dict):
+                        v = data[box].get(name)
+                        if v is not None: break
+            vals.extend(_ensure_list(v))
+        result[std_key] = _clean_org_names(vals)
+
+    return result
+
+def extract_org_fields_for_doc(text: str) -> dict:
+    app_config = current_app.config.copy()
+    return extract_orgs_via_llm(text, app_config)
+
 def extract(doc_path: str) -> Dict[str, str]:
     lines, tables = read_docx_to_lines_and_tables(doc_path)
     text = "\n".join(lines)
@@ -594,6 +798,9 @@ def extract(doc_path: str) -> Dict[str, str]:
             out["光缆2额定拉断力"] = vals.get("额定拉断力", "")
             out["光缆2安全系数"] = vals.get("安全系数", "")
 
+    # 施工单位名称、建设管理单位名称、 设计单位名称、监理单位名称
+    org_str =  extract_org_fields_for_doc(text)
+    out.update(org_str)
     return remove_units_except_special_shapes(out)
 
 if __name__ == "__main__":

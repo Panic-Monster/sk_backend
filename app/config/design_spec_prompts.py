@@ -43,17 +43,17 @@ PROMPTS = {
                 ),
                 "return_schema": {
                     "conductor_main": {"type": "string"},
-                    "conductor_all":  {"type": "array", "items": "string"},
-                    "ground_main":    {"type": "string"},
-                    "ground_all":     {"type": "array", "items": "string"},
-                    "cables":         {"type": "array", "items": "string", "max_items": 2}
+                    "conductor_all": {"type": "array", "items": "string"},
+                    "ground_main": {"type": "string"},
+                    "ground_all": {"type": "array", "items": "string"},
+                    "cables": {"type": "array", "items": "string", "max_items": 2}
                 },
                 "bindings": {
-                    "导线型号":       "$.conductor_main",
-                    "导线型号_全部":   "$.conductor_all",
-                    "地线型号":       "$.ground_main",
-                    "光缆1型号":      "$.cables[0]",
-                    "光缆2型号":      "$.cables[1]"
+                    "导线型号": "$.conductor_main",
+                    "导线型号_全部": "$.conductor_all",
+                    "地线型号": "$.ground_main",
+                    "光缆1型号": "$.cables[0]",
+                    "光缆2型号": "$.cables[1]"
                 },
                 "prompt_template": (
                     "请从以下文本片段中抽取型号信息，仅输出 JSON：\n"
@@ -67,9 +67,86 @@ PROMPTS = {
                     "片段：<<<\n{window}\n>>>"
                 ),
                 "candidate_keys": ["conductor_candidates", "ground_candidates", "cable_candidates"]
+            },
+            "orgs_v1": {
+                "desc": "参建单位抽取：建设/设计/监理/施工/运行（允许多家，数组返回）",
+                "system": (
+                    "你是一个结构化抽取助手，任务是从电力工程文档中抽取参建单位信息。"
+                    "必须严格输出 JSON，字段值只包含“真实机构全称”，如“XX有限(责任)公司/XX集团/XX设计院/XX研究院/XX监理公司/XX送变电工程公司/XX供电公司”。"
+                    "规范："
+                    "1) 若有多家，返回数组；无则空数组。"
+                    "2) 对“招标确定/另行确定/统筹确定/暂定/待定”等模糊表述，统一输出为 ['待定']。"
+                    "3) 严格排除叙述性短语（如“严格遵照执行/运行阶段应及时修补…”等），仅保留机构名。"
+                    "4) 只输出 JSON，不要任何解释。"
+                ),
+                "return_schema": {
+                    "build": {"type": "array", "items": "string"},  # 建设单位
+                    "design": {"type": "array", "items": "string"},  # 设计单位
+                    "supervise": {"type": "array", "items": "string"},  # 监理单位
+                    "construct": {"type": "array", "items": "string"},  # 施工单位
+                    "operate": {"type": "array", "items": "string"}  # 运行单位
+                },
+                # 把 LLM JSON 映射到最终字段；列表会被 join("、")（见 apply_bindings 实现）
+                "bindings": {
+                    "建设单位": "$.build",
+                    "设计单位": "$.design",
+                    "监理单位": "$.supervise",
+                    "施工单位": "$.construct",
+                    "运行单位": "$.operate"
+                },
+                "prompt_template": (
+                    "请从以下片段中抽取参建单位，仅输出 JSON：\n"
+                    "{schema_json}\n"
+                    "要求：\n"
+                    "- 只保留机构全称（公司/集团/设计院/研究院/监理公司/送变电工程公司/供电公司等结尾）；\n"
+                    "- “招标/另行/统筹/暂/待 + 确定”等视为['待定']；\n"
+                    "- 严格排除非机构成分（如“严格遵照执行/运行阶段应...”等）。\n"
+                    "候选（可参考）：\n{cands}\n"
+                    "片段：<<<\n{window}\n>>>"
+                ),
+                # render_prompt 会把这些 key 的候选数组拼进 {cands}，帮助 LLM聚焦（可为空）
+                "candidate_keys": [
+                    "建设单位_candidates", "设计单位_candidates",
+                    "监理单位_candidates", "施工单位_candidates", "运行单位_candidates"
+                ],
+                "coerce": {
+                    # 别名：大模型可能返回的各种叫法（大小写/中英文都可）
+                    "aliases": {
+                        "build": [
+                            "build", "建设单位", "建设单位名称", "建设管理单位", "建设管理单位名称",
+                            "业主单位", "业主单位名称", "ownerUnit", "owner", "builder"
+                        ],
+                        "design": [
+                            "design", "设计单位", "设计单位名称", "勘测设计单位", "勘测设计研究院",
+                            "设计院", "designer", "designUnit"
+                        ],
+                        "supervise": [
+                            "supervise", "监理单位", "监理单位名称", "工程监理单位", "监理方",
+                            "supervisor", "superviseUnit"
+                        ],
+                        "construct": [
+                            "construct", "施工单位", "施工单位名称", "承建单位", "承包单位", "安装单位",
+                            "送变电工程公司", "constructor", "constructUnit"
+                        ],
+                        "operate": [
+                            "operate", "运行单位", "运行单位名称", "运维单位", "运检单位", "运行维护单位",
+                            "operator", "operateUnit"
+                        ]
+                    },
+                    "normalize": {
+                        "build": "org_name",
+                        "design": "org_name",
+                        "supervise": "org_name",
+                        "construct": "org_name",
+                        "operate": "org_name"
+                    },
+                    # 有真实机构时丢弃“待定/暂定”
+                    "prefer_real": True
+                }
             }
         }
     }
+
 }
 
 def schema_context(ns: str, key: str):
