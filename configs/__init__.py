@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 from dotenv import load_dotenv
 
-env = os.getenv('FLASK_DEBUG', 'dev').lower()
+env = os.getenv('APP_ENV', 'dev').lower()
 # print('')
 # print('env = ', env)
 # print('')

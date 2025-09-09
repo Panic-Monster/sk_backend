@@ -5,7 +5,6 @@ emergency_team_v7 插件
 - 运行：调用 extract_emergency_team_v7.extract_from_docx()，并把结果映射成模板字段
 """
 from __future__ import annotations
-import re
 from typing import Dict, Any, Iterable
 
 from app.extensions.registry_plugin import (
@@ -33,7 +32,12 @@ INCLUDE = []
 # 2、默认排除的内容
 EXCLUDE = []
 # 3、文件名称匹配（最关键）
-NAME_PATS = [r"(应急(处置|管理|预案|方案)|应急小组|应急组织|应急通讯录|领导小组|事故应急|抢险救援)"]
+NAME_PATS = [
+    r"(现场)?\s*应急(处置|处理|管理|预案|方案)",
+    r"(事故|抢险|救援).{0,8}(应急|方案|预案)",
+    r"应急(小组|组织|通讯录|联络|领导小组)",
+]
+
 # 3、黑名单    # 反向排
 BL_NAME = [r"(勘察记录|勘察|踏勘|记录模板|现场勘查|现场勘测|现场记录)"]
 # 4、黑名单内容 # 反向排

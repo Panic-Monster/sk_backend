@@ -1,4 +1,9 @@
 from openpyxl import load_workbook
+from zipfile import ZipFile
+from io import BytesIO
+import re
+import tempfile
+import os
 
 # 读取xlsx
 def read_xlsx(file_path, row_keys: list[str] | tuple[str] = [], col_keys: list[str] | tuple[str] = [], sheet_name='Sheet1'):
@@ -48,14 +53,6 @@ def read_xlsx(file_path, row_keys: list[str] | tuple[str] = [], col_keys: list[s
     return data
 
 
-
-
-from openpyxl import load_workbook
-from zipfile import ZipFile
-from io import BytesIO
-import re
-import tempfile
-import os
 
 def _strip_data_validation_id(xlsx_path: str) -> str:
     """

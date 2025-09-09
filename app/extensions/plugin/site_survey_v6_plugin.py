@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 from __future__ import annotations
 
+import logging
 from typing import Dict, Any
 
 from app.extensions.registry_plugin import register_plugin, MatchResult, resolve_local_docx_path
@@ -49,13 +50,16 @@ def run_site_survey(file_info: dict, _ctx: dict) -> Dict[str, Any]:
     # 1) 规则提取
     data = extract_powerline(path)
     # 2) 生成 HTML（图片写入 app/static/images/现场勘察记录）
-    html = docx2html_plugin(path)
-    # ——移除 <title>…</title> 标签
-    if isinstance(html, bytes):
-        html = html.decode('utf-8', errors='ignore')
-    html = re.sub(r'(?is)<title\b[^>]*>.*?</title>', '', html)
-    # 3) 合并输出
-    # 单位归一
-    # print(f"现场勘察记录:{html}")
-    data["现场勘察记录"] = html
+    try:
+        html = docx2html_plugin(path)
+        # ——移除 <title>…</title> 标签
+        if isinstance(html, bytes):
+            html = html.decode('utf-8', errors='ignore')
+        html = re.sub(r'(?is)<title\b[^>]*>.*?</title>', '', html)
+        # 3) 合并输出
+        # 单位归一
+        # print(f"现场勘察记录:{html}")
+        data["现场勘察记录"] = html
+    except Exception as e:
+        logging.error(f"文档转换错误: {str(e)}")
     return data

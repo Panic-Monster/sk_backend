@@ -1,10 +1,16 @@
-from app import create_app
-from app.extensions.process_pool_extension import init_process_pool_extension
+# run.py
+import os
+from app import create_app as _create_app
 
-if __name__ == '__main__':
-    app = create_app()
-    # 初始化资源池
-    init_process_pool_extension(
-        app,
-        lambda: app.run(host='0.0.0.0', port=app.config.get('PORT'), debug=app.config.get('DEBUG'), use_reloader=False)
-    )
+def create_app():
+    return _create_app()
+
+def create_app_for_gunicorn():
+    return _create_app()
+
+if __name__ == "__main__":
+    app = _create_app()
+    host = os.getenv("FLASK_HOST", "0.0.0.0")
+    port = int(os.getenv("FLASK_PORT", "5000"))
+    debug = os.getenv("APP_ENV", "1") not in ("0", "false", "False")
+    app.run(host=host, port=port, debug=debug)

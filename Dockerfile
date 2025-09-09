@@ -65,12 +65,22 @@ RUN pip install --upgrade pip -i https://pypi.tuna.tsinghua.edu.cn/simple \
 
 COPY . ./
 
-# 默认使用prod配置
-ENV FLASK_DEBUG=prod
+# 默认使用test配置
+ENV APP_ENV=test
 # 设置环境变量
 ENV HOME=/tmp
 ENV PATH=$PATH:/usr/lib/libreoffice/program
 
 VOLUME ["/app", "/app/app/static", "/app/configs", "/app/templates"]
 EXPOSE 5000
-CMD ["python", "run.py"]
+# CMD ["python", "run.py"]
+
+# 环境可调：不设置就走默认值
+ENV APP_MODULE="run:create_app()" \
+    WORKERS=4 \
+    THREADS=4 \
+    PORT=5000 \
+    TIMEOUT=300
+
+# 用 gunicorn 的 factory 模式启动 Flask（gthread 适配你现有的线程并发）
+CMD ["sh","-c","python -m gunicorn ${APP_MODULE} -k gthread --workers ${WORKERS} --threads ${THREADS} --bind 0.0.0.0:${PORT} --timeout ${TIMEOUT} --graceful-timeout 30 --keep-alive 75 --access-logfile - --error-logfile -"]

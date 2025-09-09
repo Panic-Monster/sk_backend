@@ -1,94 +1,99 @@
+# app/extensions/process_pool.py
+from __future__ import annotations
 import json
-from multiprocessing import Pool, Value, Lock
-
-from multiprocessing import Manager, Value, Lock
-
+from typing import Optional
+from _thread import LockType
+from threading import Lock
 from flask import Flask
-
 from app.utils.requestUtil import request_model
+from app.extensions.compat_pool import get_pool, CompatPool
 
 class ProcessPool:
-    def __init__(self, app:Flask):
-        self.pool = None
+    """兼容旧接口：不再创建 multiprocessing.Pool，只做轻量初始化 + 提供 submit_task。"""
+    def __init__(self, app: Flask | None):
         self.app = app
+        self.pool: Optional[CompatPool] = None
 
-    def init_app(self, callback):        
-        # 初始化共享变量
-        self.counter = Value('i', -1)
-        self.lock = Lock()
-        _init_worker(self.app, self.counter, self.lock)
-        
-        # 进程池初始化
-        print('启动进程池...')
-        with Pool(
-            # processes=os.cpu_count(),
-            processes=self.app.config.get('PROCESS_POOL_SIZE'),
-            initializer=_init_worker,
-            initargs=(self.app, self.counter, self.lock)
-        ) as process_pool:
-            self.pool = process_pool
-            # self.app.run(host='0.0.0.0', port=args.port, debug=args.debug)
-            callback()
+    def init_app(self, callback=None):
+        self.pool = get_pool()
+        if self.app:
+            _init_worker(self.app, -1, Lock())
+        if callable(callback):
+            try:
+                callback()
+            except TypeError:
+                pass
 
-    # @staticmethod
     def submit_task(self, task_func, *args):
-        """提交任务到进程池"""
-        return self.pool.apply_async(task_func, args)
+        if not self.pool:
+            self.pool = get_pool()
+        return self.pool.apply(task_func, args)
 
-    # def close(self):
-    #     if self.pool:
-    #         self.pool.close()
-    #         self.pool.join()
-    
-def _init_worker(app: Flask, counter, lock):
-    """子进程初始化"""
+# —— 轻量轮询，跟 extension 里一致 —— #
+process_app: Optional[Flask] = None
+process_lock: Optional[LockType] = None
+process_counter: int = -1
+
+def _init_worker(app: Flask, counter, lock: Lock):
     global process_app, process_counter, process_lock
     process_app = app
     process_counter = counter
     process_lock = lock
-    
+
 def counter_increase():
+    global process_counter
+    assert process_lock is not None, "process_lock not initialized"
     with process_lock:
-        process_counter.value += 1
-        # print('counter_increase =', process_counter.value)
-        return process_counter.value
+        process_counter += 1
+        return process_counter
 
 def loop_bigmodel_service(err_services):
-    if len(err_services) >= len(process_app.BIGMODEL_SERVICES):
+    services = getattr(process_app, "BIGMODEL_SERVICES", []) or []
+    n = len(services)
+    if not n or len(err_services) >= n:
         return None, None
-    service = process_app.BIGMODEL_SERVICES[process_counter.value % len(process_app.BIGMODEL_SERVICES)]
-    if any(a.get('url') == service.get('url') for a in err_services):
-        print(f"[loop_bigmodel_service] counter = {process_counter.value}, 跳过 url = {service.get('url')}")
-        print()
-        process_counter.value += 1
-        service, counter = loop_bigmodel_service(err_services)
-        return service, counter
-    else:
-        print(f'''[loop_bigmodel_service] counter = {process_counter.value}, next_bigmodel_service = {json.dumps(service, ensure_ascii=False, indent=4)}''')
-        return service, process_counter.value
+    cur = process_counter
+    for _ in range(n):
+        svc = services[cur % n]
+        if not any(a.get('url') == svc.get('url') for a in err_services):
+            print(f"[loop_bigmodel_service] counter = {cur}, next = {json.dumps(svc, ensure_ascii=False)}")
+            return svc, cur
+        cur += 1
+    return None, None
 
-def next_bigmodel_service(err_services = []):
-    if len(err_services) >= len(process_app.BIGMODEL_SERVICES):
+def next_bigmodel_service(err_services=None):
+    if err_services is None:
+        err_services = []
+    services = getattr(process_app, "BIGMODEL_SERVICES", []) or []
+    n = len(services)
+    if not n or len(err_services) >= n:
         return None, None
+    assert process_lock is not None, "process_lock not initialized"
     with process_lock:
-        process_counter.value += 1 #是否需要负载均衡
-        service, counter = loop_bigmodel_service(err_services)
-        return service, counter
-    
-# 请求大模型 - 多线程不能返回None
+        counter_increase()
+        return loop_bigmodel_service(err_services)
+
 def process_request_model(**kargs):
-    err_services = kargs.get('err_services', [])
-    bigmodel_service, counter = next_bigmodel_service(err_services)
-    if not bigmodel_service:
-        print(f"[process_request_model.response.None] counter = {counter}")
+    services = (getattr(process_app, "BIGMODEL_SERVICES", []) or [])[:]
+    if not services:
         return ''
-        
-    try:
-        res = request_model(request_timeout=process_app.REQUEST_TIMEOUT, **bigmodel_service, **kargs)
-        print(f"[process_request_model.response.success] counter = {counter}, url = {bigmodel_service.get('url')}")
-        return res
-    except Exception as e:
-        print(f"[process_request_model.response.err] counter = {counter}, url = {bigmodel_service.get('url')}, err = {e}")
-        err_services.append(bigmodel_service)
-        kargs.setdefault('err_services', err_services)
-        return process_request_model(**kargs)
+    err_services = list(kargs.get('err_services', []))
+    tried = 0
+    while tried < len(services):
+        bigmodel_service, counter = next_bigmodel_service(err_services)
+        if not bigmodel_service:
+            print(f"[process_request_model.response.None] counter = {counter}")
+            return ''
+        try:
+            res = request_model(
+                request_timeout=getattr(process_app, "REQUEST_TIMEOUT", None),
+                **bigmodel_service,
+                **{k: v for k, v in kargs.items() if k != 'err_services'}
+            )
+            print(f"[process_request_model.response.success] counter = {counter}, url = {bigmodel_service.get('url')}")
+            return res
+        except Exception as e:
+            print(f"[process_request_model.response.err] counter = {counter}, url = {bigmodel_service.get('url')}, err = {e}")
+            err_services.append(bigmodel_service)
+            tried += 1
+    return ''

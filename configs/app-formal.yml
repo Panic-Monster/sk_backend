@@ -10,3 +10,7 @@ flask:
   SQLALCHEMY_POOL_TIMEOUT: 10
   SQLALCHEMY_POOL_RECYCLE: 500
   REDIS_URL: "redis://sk_redis?db=0&password=qwer123"
+
+owl:
+  env: "formal"
+  profile: "/home/nsc/sk_backend/files"

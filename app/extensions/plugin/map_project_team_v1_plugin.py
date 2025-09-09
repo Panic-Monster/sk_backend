@@ -35,8 +35,8 @@ def _match(file_info, _ctx):
         struct_patterns=None,
         struct_cap_total=6,
         max_chars=6000,
-        name_weight=0.2,
-        content_weight=0.8,
+        name_weight=0.8,
+        content_weight=0.2,
         struct_weight=0.0,
         neg_penalty=0
     )

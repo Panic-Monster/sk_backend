@@ -4,6 +4,8 @@
 from io import BufferedReader, BytesIO
 import io
 import os,socket,threading,re,base64,ipaddress,math,psutil
+from pathlib import Path
+from uuid import uuid4
 from zipfile import is_zipfile
 import time
 from typing import Callable, List, Literal, Optional, Type, get_args, \
@@ -624,30 +626,109 @@ class MimeTypeUtil:
         "mp4", "avi", "rmvb",
         # pdf
         "pdf" ]
-    
-    def get_extension(cls, mime_type:str):
-        '''
-        根据mime_type获取文件扩展名
-        
-        Args:
-            mime_type(str): mime_type
-        
-        Returns:
-            str: 文件扩展名
-        '''
-        match mime_type:
-            case cls.IMAGE_PNG:
-                return "png"
-            case cls.IMAGE_JPG:
-                return "jpg"
-            case cls.IMAGE_JPEG:
-                return "jpeg"
-            case cls.IMAGE_BMP:
-                return "bmp"
-            case cls.IMAGE_GIF:
-                return "gif"
-            case _:
-                return ""
+
+    DOC_EXTENSION = ["doc", "docx", "rtf", "odt", "dot", "dotx"]
+    SHEET_EXTENSION = ["xls", "xlsx", "xlsm", "ods", "csv", "tsv"]
+    PPT_EXTENSION = ["ppt", "pptx", "odp"]
+    PDF_EXTENSION = ["pdf"]
+    DOC_LIKE_EXTENSION = DOC_EXTENSION + SHEET_EXTENSION + PPT_EXTENSION + PDF_EXTENSION
+    ARCHIVE_EXTENSION = ["zip", "rar", "7z", "tar", "gz"]
+
+    _MIME_TO_EXT = {
+        # images
+        "image/png": "png",
+        "image/jpeg": "jpeg",
+        "image/jpg": "jpg",
+        "image/bmp": "bmp",
+        "image/gif": "gif",
+        "image/webp": "webp",
+
+        # docs
+        "application/msword": "doc",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.template": "dotx",
+        "application/rtf": "rtf",
+        "application/vnd.oasis.opendocument.text": "odt",
+
+        # sheets
+        "application/vnd.ms-excel": "xls",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
+        "application/vnd.ms-excel.sheet.macroenabled.12": "xlsm",
+        "text/csv": "csv",
+        "text/tab-separated-values": "tsv",
+        "application/vnd.oasis.opendocument.spreadsheet": "ods",
+
+        # ppt
+        "application/vnd.ms-powerpoint": "ppt",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation": "pptx",
+        "application/vnd.oasis.opendocument.presentation": "odp",
+
+        # pdf / text
+        "application/pdf": "pdf",
+        "text/plain": "txt",
+        "application/json": "json",
+
+        # archives
+        "application/zip": "zip",
+        "application/x-zip-compressed": "zip",
+        "application/x-7z-compressed": "7z",
+        "application/x-rar-compressed": "rar",
+        "application/gzip": "gz",
+
+        # 常见兜底
+        "application/octet-stream": "",  # 客户端经常这么传，需靠文件名兜底
+    }
+
+    @classmethod
+    def get_extension(cls, mime_type: str) -> str:
+        """仅根据 MIME 返回扩展名（可能返回空字符串）。"""
+        return cls._MIME_TO_EXT.get((mime_type or "").lower().strip(), "")
+
+    @staticmethod
+    def _ext_from_filename(filename: str) -> str:
+        """从文件名获取扩展名（不带点，小写）。"""
+        if not filename:
+            return ""
+        name = filename.rsplit("/", 1)[-1]  # 去掉路径
+        if "." not in name:
+            return ""
+        return name.rsplit(".", 1)[-1].lower().strip()
+
+    @classmethod
+    def guess_extension(cls, file_storage) -> str:
+        """
+        更稳妥的扩展名识别：先看 MIME，再看文件名。
+        - 某些客户端会把所有类型都传成 application/octet-stream；
+        - 有些网关改写了 MIME；文件名通常更可靠。
+        """
+        # 1) 试图从 MIME 拿
+        ext = cls.get_extension(getattr(file_storage, "content_type", "") or "")
+        if ext:
+            return ext
+        # 2) 回退到文件名
+        filename = getattr(file_storage, "filename", "") or ""
+        return cls._ext_from_filename(filename)
+
+    @staticmethod
+    def stream_size(stream) -> int:
+        """
+        获取流大小；不改变当前读取位置。
+        """
+        import os
+        try:
+            pos = stream.tell()
+        except Exception:
+            pos = None
+        try:
+            stream.seek(0, os.SEEK_END)
+            size = stream.tell()
+        finally:
+            try:
+                # 还原指针（若无法 tell，则忽略）
+                stream.seek(pos if pos is not None else 0, os.SEEK_SET)
+            except Exception:
+                pass
+        return size
         
         
 class DateUtil:
@@ -715,10 +796,10 @@ class DateUtil:
 
 
 class FileUploadUtil:
-    
-    DEFAULT_MAX_SIZE = 50 * 1024 * 1024
+    # 默认设置为000M
+    DEFAULT_MAX_SIZE = 300 * 1024 * 1024
 
-    DEFAULT_FILE_NAME_LENGTH = 100
+    DEFAULT_FILE_NAME_LENGTH = 150
         
     @classmethod
     def upload(cls, file:FileStorage, base_path:str) -> str:
@@ -744,29 +825,109 @@ class FileUploadUtil:
         file.save(filepath)
         resource_path = Constants.RESOURCE_PREFIX + "/" + filepath
         return resource_path
+
+    @staticmethod
+    def _stream_size(stream) -> int:
+        import os as _os
+        try:
+            pos = stream.tell()
+        except Exception:
+            pos = None
+        try:
+            stream.seek(0, _os.SEEK_END)
+            size = stream.tell()
+        finally:
+            try:
+                stream.seek(pos if pos is not None else 0, _os.SEEK_SET)
+            except Exception:
+                pass
+        return size
+
+    @classmethod
+    def upload_v2(cls, file: FileStorage, base_path: str,
+                  allowed_extensions: Optional[List[str]] = None) -> str:
+        if not file or not getattr(file, "filename", ""):
+            raise Exception("文件为空")
+
+        if len(file.filename) > cls.DEFAULT_FILE_NAME_LENGTH:
+            raise Exception("文件名长度超过限制")
+
+        # === 文件大小：content_length 拿不到( None 或 0 ) 就回退到流大小 ===
+        size = getattr(file, "content_length", None)
+        if not size:  # None 或 0 都会走回退
+            size = cls._stream_size(file.stream)
+        if size and size > getattr(cls, "DEFAULT_MAX_SIZE", 300 * 1024 * 1024):
+            raise Exception("文件大小超过限制")
+
+        # === 扩展名：优先 MIME，失败回退文件名，最后 bin ===
+        try:
+            ct = (file.content_type or "").lower().strip()
+        except Exception:
+            ct = ""
+        ext = ""
+        try:
+            ext = MimeTypeUtil.get_extension(ct)
+        except Exception:
+            ext = ""
+        if not ext:
+            name = file.filename or ""
+            ext = Path(name).suffix.lstrip(".").lower() if "." in name else ""
+        if not ext:
+            ext = "bin"
+
+        # 类型白名单
+        allow = allowed_extensions or getattr(MimeTypeUtil, "DEFAULT_ALLOWED_EXTENSION", [])
+        if allow and ext.lower() not in [a.lower() for a in allow]:
+            raise Exception("文件格式不支持")
+
+        # === 生成相对路径：YYYY/MM/DD/uuid.ext ===
+        rel_dir = DateUtil.get_date_path()  # 例如 "2025/09/07"
+        new_name = f"{uuid4().hex}.{ext}"
+        rel_path = os.path.join(rel_dir, new_name)
+
+        # === 保存 ===
+        abs_path = os.path.abspath(os.path.join(base_path, rel_path))
+        os.makedirs(os.path.dirname(abs_path), exist_ok=True)
+        try:
+            file.stream.seek(0)
+        except Exception:
+            pass
+        file.save(abs_path)
+
+        # === 返回资源路径（老风格） ===
+        # prefix = getattr(Constants, "RESOURCE_PREFIX", "").rstrip("/")
+        resource_path = f"/{rel_path}".replace("\\", "/")
+        return resource_path
         
     @classmethod
-    def check_allowed(cls, file:FileStorage, allowed_extensions:List[str]):
-        '''
-        文件大小校验
-        
-        Args:
-            file(FileStorage): 文件对象
-            allowed_extensions(List[str]): 允许的扩展名列表
-        '''
-        file_size = file.stream.tell()
-        if file_size > cls.DEFAULT_MAX_SIZE:
+    def check_allowed(cls, file: FileStorage, allowed_extensions: list[str]):
+        """
+        文件大小 & 类型校验
+        - allowed_extensions: 允许的扩展名列表（不带点，小写）
+        """
+        # === ① 文件大小 ===
+        size = getattr(file, "content_length", None)
+        if size is None:
+            size = MimeTypeUtil.stream_size(file.stream)
+        if size > cls.DEFAULT_MAX_SIZE:
             raise Exception("文件大小超过限制")
-        extension = MimeTypeUtil.get_extension(file.content_type.lower())
-        if extension not in allowed_extensions:
+
+        # === ② 文件类型 ===
+        ext = MimeTypeUtil.guess_extension(file)
+        if not ext:
+            raise Exception("无法识别文件类型")
+
+        if ext not in [a.lower() for a in allowed_extensions]:
             if allowed_extensions == MimeTypeUtil.IMAGE_EXTENSION:
                 raise Exception("图片格式不支持")
             elif allowed_extensions == MimeTypeUtil.VIDEO_EXTENSION:
                 raise Exception("视频格式不支持")
             elif allowed_extensions == MimeTypeUtil.MEDIA_EXTENSION:
                 raise Exception("媒体格式不支持")
-            elif allowed_extensions == MimeTypeUtil.FLASH_EXTENSION:
-                raise Exception("FLASH格式不支持")
+            elif allowed_extensions == MimeTypeUtil.DOC_LIKE_EXTENSION:
+                raise Exception("文档格式不支持")
+            elif allowed_extensions == MimeTypeUtil.PDF_EXTENSION:
+                raise Exception("仅支持 PDF")
             else:
                 raise Exception("文件格式不支持")
             
@@ -781,10 +942,10 @@ class FileUploadUtil:
         Returns:
             str: 文件名
         '''
-        "{}/{}_{}.{}".format(
+        return "{}/{}_{}.{}".format(
             DateUtil.get_date_path(),
             os.path.basename(file.filename),
-            Seq.get_seq_id(cls.upload_seq_type),
+            Seq.get_seq_id(Seq.upload_seq_type),
             cls.get_extension(file)
         )
 
@@ -880,37 +1041,24 @@ class Seq:
     matchine_code = "A"
     
     @classmethod
-    def get_seq_id(cls, seq_name:str = "common") -> int:
-        '''
-        获取序列号
-        
-        Args:
-            seq_name(str): 序列名称，common或upload
-        
-        Returns:
-            int: 序列号
-        '''
+    def get_seq_id(cls, seq_name: str = "common") -> str:
+        """
+        形如: YYYYMMDDHHMMSS + machine_code + 3位序列
+        """
+        now_part = DateUtil.get_datetime_now()  # e.g. "20250906164231"
+        machine = cls.matchine_code  # 你现有的机器码字符串
         ato = cls.upload_seq if seq_name == cls.upload_seq_type else cls.common_seq
-        out = DateUtil.get_datetime_now() + cls.matchine_code + cls.get_seq(ato, 3)
-        return out
-    
+        seq_part = cls.get_seq(ato, 3)  # "007" 这种
+        return f"{now_part}{machine}{seq_part}"
+
     @classmethod
-    def get_seq(cls, ato:AtomicInteger, length:int) -> str:
-        '''
-        获取指定长度的序列号
-        
-        Args:
-            ato(AtomicInteger): 原子整数
-            length(int): 序列号长度
-        
-        Returns:
-            str: 序列号
-        '''
-        seq = str(ato.increment())
-        if ato.get() > math.pow(10, length):
-            ato.set(1)
-        return StringUtil.left_pad(seq, length)
-        
+    def get_seq(cls, ato, width: int) -> str:
+        n = next(ato)
+        # 如果需要循环，可对 10**width 取模
+        if width:
+            n = n % (10 ** width)
+        return str(n).zfill(width)
+
 
 class MessageUtil:
     

@@ -9,6 +9,13 @@ owl:
     version: '/'
   env: 'dev'
   profile: D:/owl/uploadPath
+  prompts:
+    dir: configs/prompts
+    ai_check:
+      default_version: v1
+      params: [ startTime ]
+      versions:
+        v1: ai_check_v1.j2
 
 token:
     header: 'Authorization'

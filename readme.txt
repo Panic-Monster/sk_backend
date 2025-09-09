@@ -14,9 +14,8 @@ docker run -d \
   -p 5000:5000 \
   -v /home/nsc/sk_backend/static:/app/app/static \
   -v /home/nsc/sk_backend/configs:/app/configs \
-  -e FLASK_DEBUG=test \
-  -e PYTHONUNBUFFERED=1 \
   -e APP_ENV=test \
+  -e PYTHONUNBUFFERED=1 \
   --restart=always \
   --dns 25.215.16.9 \
   --dns 25.215.16.10 \

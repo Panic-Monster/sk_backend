@@ -59,7 +59,7 @@ def detect_and_run_plugins(file_infos: List[dict],
 
     for fi in (file_infos or []):
 
-        logger.info(f"[doc_plugin] file={fi.get('displayName')} "
+        logger.info(f"[doc_plugin] file={fi.get('name')} "
                     f"=> {[(p.id, (p.match(fi, ctx) or MatchResult(0, '')).score) for p in REGISTRY.values()]}")
 
         # 只考虑能产出目标 key 的插件
@@ -124,7 +124,7 @@ def detect_and_run_plugins_v2(file_infos, target_keys, binding=None, ctx=None, t
             if mr.score > best_score:
                 best_score, best_p = mr.score, p
 
-        logger.info(f"[doc_plugin] file={fi.get('displayName')} => {cand_scores}")
+        logger.info(f"[doc_plugin] file={fi.get('name')} => {cand_scores}")
 
         if best_p and best_score >= threshold:
             try:
@@ -158,7 +158,7 @@ def detect_and_run_plugins_v2(file_infos, target_keys, binding=None, ctx=None, t
 
 def resolve_local_docx_path(file_info: dict) -> Optional[str]:
     """优先用 file_info['local_path']；否则把 rawBytes 落临时 .docx 并返回路径。"""
-    p = file_info.get("local_path")
+    p = file_info.get("url")
     if isinstance(p, str) and os.path.exists(p):
         return p
     content_bytes = (file_info.get("rawBytes")

@@ -2,6 +2,7 @@
 import ast
 import json
 import logging
+import os
 import re
 import time
 from collections import defaultdict
@@ -559,22 +560,68 @@ def _propagate_binding(auto_binding: dict, auto_keys: set) -> dict:
     return auto_binding
 
 def make_ctx_for_project_team(file_infos: list[dict], scheme_type: str) -> dict:
-    def pick_name(fi: dict) -> str:
-        return fi.get("name") or fi.get("displayName") or fi.get("filename") or "unknown.docx"
+    """
+    入参 file_infos：即 v8 的 metadata.filesInfo 列表，每项形如：
+      {
+        "url": "D:/owl/uploadPath/profile/2025/09/08/xxx.docx",
+        "name": "1、现场勘察记录.docx",
+        "desc": "750471c7...",
+        "id": "...",
+        "ext": "docx",
+        "type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "size": 888885,
+        # （可选）"rawBytes": b"..."
+      }
 
-    batch_files = []
-    for fi in file_infos:
+    返回 ctx：{"scene": scheme_type, "batch_files": [...]}，供主插件使用。
+    - 必要字段：name / ext / url
+    - 保留 rawBytes（若存在）
+    - 透传 id/desc/type/size（可选，不影响解析）
+    """
+
+    def pick_name(fi: Dict) -> str:
+        url = fi.get("url") or ""
+        return (
+            fi.get("name")
+            or fi.get("displayName")
+            or fi.get("filename")
+            or (os.path.basename(url) if url else "unknown.docx")
+        )
+
+    def norm_ext(fi: Dict) -> str:
+        ext = (fi.get("ext") or "").strip().lower()
+        if not ext:
+            # 从 name/url 推断
+            cand = fi.get("name") or fi.get("url") or ""
+            _, ext2 = os.path.splitext(cand)
+            if ext2:
+                return ext2.lower()
+            return ".docx"
+        # v8 的 ext 多为 "docx" 这类无点后缀，这里统一成带点
+        return ext if ext.startswith(".") else f".{ext}"
+
+    batch_files: list[Dict] = []
+    for fi in (file_infos or []):
         if not isinstance(fi, dict):
             continue
+
         item = {
-            # 主插件会用到的最小字段
             "name": pick_name(fi),
-            "ext": fi.get("ext") or ".docx",
-            # 对象里没有 url，只有 rawBytes；把 bytes 传进去
-            "rawBytes": fi.get("rawBytes"),
+            "ext": norm_ext(fi),
+            "url": fi.get("url"),
         }
-        # 允许有 HTML 预览等其他字段，但不会影响解析
+
+        # 可选直读：保留 rawBytes
+        if "rawBytes" in fi:
+            item["rawBytes"] = fi["rawBytes"]
+
+        # 透传一些辅助字段（不影响主解析）
+        for k in ("id", "desc", "type", "size"):
+            if k in fi:
+                item[k] = fi[k]
+
         batch_files.append(item)
+
     return {"scene": scheme_type, "batch_files": batch_files}
 
 
@@ -588,8 +635,8 @@ def tpl_tiqu_v8(tpl_content: str, file_infos: list, tiankong_data: dict, config_
 
     sankua_dict = {item["参数名称"]: item.get("默认值") for item in sankua_config if item.get("参数名称")}
 
-    # 2、处理file_infos，添加映射关系 在“父文本格式处理”前：为文件贴上显示名,这里主要是为了处理固定文件的场景
-    file_infos = attach_display_names(file_infos, metadata)
+    # # 2、处理file_infos，添加映射关系 在“父文本格式处理”前：为文件贴上显示名,这里主要是为了处理固定文件的场景
+    # file_infos = attach_display_names(file_infos, metadata)
 
     # 3、这段逻辑处理自动匹配文件,使用插件的方式，如果有固定文件注册对应的插件即可，无需调整这里代码
     logger.info("独立文件自动识别参数-start")
@@ -649,8 +696,8 @@ def tpl_tiqu_v8(tpl_content: str, file_infos: list, tiankong_data: dict, config_
         sankua_dict.update(auto_calc_data)
 
     # 4、格式和父文本处理
-    fwb_expression_map = {a.get('参数名称'):a.get('父文本格式') for a in sankua_config if a.get('参数名称') and a.get('父文本格式')}
-    new_file_infos = layerouted_fwbgs_v8(process_pool, file_infos, fwb_expression_map)
+    # fwb_expression_map = {a.get('参数名称'):a.get('父文本格式') for a in sankua_config if a.get('参数名称') and a.get('父文本格式')}
+    # new_file_infos = layerouted_fwbgs_v8(process_pool, file_infos, fwb_expression_map)
 
     logger.info('默认数据start')
     default_data = {a.get('参数名称'): a.get('默认值') for a in sankua_config
@@ -681,20 +728,22 @@ def tpl_tiqu_v8(tpl_content: str, file_infos: list, tiankong_data: dict, config_
         dict(tiqu_prompt_items[i:i + app_config.TIQU_SIZE])
         for i in range(0, len(tiqu_prompt_items), app_config.TIQU_SIZE)
     ]
-    # 文本切割
-    file_contents = workflow_clip_contents.main([a.get('content') for a in new_file_infos if a.get('content')]).get('result', [])
+    # # 文本切割
+    # file_contents = workflow_clip_contents.main([a.get('content') for a in new_file_infos if a.get('content')]).get('result', [])
+    #
+    # tiqu_prompt_data = process_pool.apply(tiqu_thread_pool_executor, [(file_contents, tiqu_prompt_chunks, taskId)])
+    # tiqu_prompt_data1 = [fmt_param_data(a, fmt_config) for a in tiqu_prompt_data]
+    # tiqu_prompt_merge1, tiqu_prompt_merge = dict_merge(*tiqu_prompt_data1)
+    # # 先合并 python + prompt
+    # tiqu_data = {**tiqu_prompt_merge1, **tiqu_python_data}
 
-    tiqu_prompt_data = process_pool.apply(tiqu_thread_pool_executor, [(file_contents, tiqu_prompt_chunks, taskId)])
-    tiqu_prompt_data1 = [fmt_param_data(a, fmt_config) for a in tiqu_prompt_data]
-    tiqu_prompt_merge1, tiqu_prompt_merge = dict_merge(*tiqu_prompt_data1)
-    # 先合并 python + prompt
-    tiqu_data = {**tiqu_prompt_merge1, **tiqu_python_data}
+    tiqu_data = {}
 
     # 6、提取类型为 function，并且提取配置的为方法的项，排除python和tiqu_prompt已经计算过的
     loss_keys_before_func = [k for k, _ in tiqu_dict.items() if k not in tiqu_data]
     if loss_keys_before_func:
         full_ctx = {**default_data, **tiqu_data,
-            **tiankong_data,'_files': new_file_infos, **table_util}
+            **tiankong_data,'_files': file_infos, **table_util}
         # 仅计算缺失的 function 项
         tiqu_function_data = eval_functions(
             'func_after_prompt',
@@ -898,37 +947,40 @@ def tpl_tuili_v8(tpl_content: str, tiankong_data: dict, config_filename: str, pr
     if progress_callback:
         progress_callback({'status': 'pending', 'progress': 50, 'message': '推理中...'})
 
-    # 分组推理
-    logger.info('推理开始')
-    tuili_config = [a for a in sankua_config if a.get('参数名称') and a.get('推理')]
-    tuili_dict = {a.get('参数名称'):a.get('推理') for a in tuili_config }
-    tuili_rule_group = tpl_config_group(tuili_config, '推理规则')
-    tuili_dict_rules1 = [({a.get('参数名称'): a.get('推理') for a in v}, k) for k, v in tuili_rule_group.items() if k]
-    # 提取支持的类型：python, tuili_prompt
-    tuili_type_group = tpl_config_group(tuili_config, '类型')
-    # python脚本执行
-    tuili_python_data = {a.get('参数名称'):try_eval(str(a.get('推理')).translate(translation_table), {**default_data, **jisuan_data, **tiankong_data, **base_type_util}) for a in tuili_type_group.get('python', [])}
-    # 推理
-    tuili_dict1 = {a.get('参数名称'):a.get('推理') for a in [*tuili_type_group.get('tuili_prompt', []), *tuili_type_group.get(None, [])]}
-    tuili_prompt_items = list(tuili_dict1.items())
-    tuili_dict_rules2 = [
-        (dict(tuili_prompt_items[i:i + app_config.TUILI_SIZE]), None)
-        for i in range(0, len(tuili_prompt_items), app_config.TUILI_SIZE)
-    ]
-    # 排除推理的默认值
-    tuili_input_data = {k: v for k, v in {**default_data, **jisuan_data, **tuili_python_data, **tiankong_data}.items() if k not in tuili_config}
-    # chunks: tuili_config, data, rules, db_data
-    tuili_chunks = [(a[0] if a else None, tuili_input_data, a[1] if len(a) > 1 else None, get_sankua_tuili_db_data(*a[0].keys()))
-                    for a in [*tuili_dict_rules1, *tuili_dict_rules2]]
-    tuili_res = process_pool.apply(tuili_thread_pool_executor, [tuili_chunks])
-    tuili_res1 = [fmt_param_data(a, fmt_config) for a in tuili_res]
-    tuili_prompt_merge1, tuili_prompt_merge = dict_merge(*tuili_res1)
-    tuili_data = {**tuili_python_data, **tuili_prompt_merge1}
-    tuili_keys_loss = [k for k, v in tuili_dict.items() if k not in tuili_data]
-    logger.info(f'tuili_keys_loss = {tuili_keys_loss}')
-    logger.info('tuili_data =')
-    logger.info(json.dumps(tuili_data, ensure_ascii=False, indent=4))
-    logger.info('推理完成')
+    # # 分组推理
+    # logger.info('推理开始')
+    # tuili_config = [a for a in sankua_config if a.get('参数名称') and a.get('推理')]
+    # tuili_dict = {a.get('参数名称'):a.get('推理') for a in tuili_config }
+    # tuili_rule_group = tpl_config_group(tuili_config, '推理规则')
+    # tuili_dict_rules1 = [({a.get('参数名称'): a.get('推理') for a in v}, k) for k, v in tuili_rule_group.items() if k]
+    # # 提取支持的类型：python, tuili_prompt
+    # tuili_type_group = tpl_config_group(tuili_config, '类型')
+    # # python脚本执行
+    # tuili_python_data = {a.get('参数名称'):try_eval(str(a.get('推理')).translate(translation_table), {**default_data, **jisuan_data, **tiankong_data, **base_type_util}) for a in tuili_type_group.get('python', [])}
+    # # 推理
+    # tuili_dict1 = {a.get('参数名称'):a.get('推理') for a in [*tuili_type_group.get('tuili_prompt', []), *tuili_type_group.get(None, [])]}
+    # tuili_prompt_items = list(tuili_dict1.items())
+    # tuili_dict_rules2 = [
+    #     (dict(tuili_prompt_items[i:i + app_config.TUILI_SIZE]), None)
+    #     for i in range(0, len(tuili_prompt_items), app_config.TUILI_SIZE)
+    # ]
+    # # 排除推理的默认值
+    # tuili_input_data = {k: v for k, v in {**default_data, **jisuan_data, **tuili_python_data, **tiankong_data}.items() if k not in tuili_config}
+    # # chunks: tuili_config, data, rules, db_data
+    # tuili_chunks = [(a[0] if a else None, tuili_input_data, a[1] if len(a) > 1 else None, get_sankua_tuili_db_data(*a[0].keys()))
+    #                 for a in [*tuili_dict_rules1, *tuili_dict_rules2]]
+    # tuili_res = process_pool.apply(tuili_thread_pool_executor, [tuili_chunks])
+    # tuili_res1 = [fmt_param_data(a, fmt_config) for a in tuili_res]
+    # tuili_prompt_merge1, tuili_prompt_merge = dict_merge(*tuili_res1)
+    # tuili_data = {**tuili_python_data, **tuili_prompt_merge1}
+    # tuili_keys_loss = [k for k, v in tuili_dict.items() if k not in tuili_data]
+    # logger.info(f'tuili_keys_loss = {tuili_keys_loss}')
+    # logger.info('tuili_data =')
+    # logger.info(json.dumps(tuili_data, ensure_ascii=False, indent=4))
+    # logger.info('推理完成')
+
+    tuili_data = {}
+
     if progress_callback:
         progress_callback({'status': 'pending', 'progress': 70, 'message': '绘图中...'})
 

@@ -1,4 +1,5 @@
 # 字符串提取json
+import logging
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from io import BytesIO
 import math
@@ -9,17 +10,20 @@ import re
 from collections import Counter
 from datetime import datetime
 import time
+
+from flask import current_app
 from openpyxl import load_workbook
 import requests
 import json
 
-from typing import Any
+from typing import Any, BinaryIO, Union
 
 from app.utils import workflow_clip_contents
 from urllib.parse import unquote, urlparse
 
 from app.utils.docx2htmlUtil import docx2html
 from app.utils.path_util import get_static_dir
+
 
 # FILE_HOST_PORT = '25.215.212.73:9000'
 # FILE_HOST_PORT = 'localhost:5000'
@@ -670,6 +674,86 @@ def get_request_data_v7(request):
     return files, intention_data, scheme_type, metadata
 
 
+def _get_profile_prefix() -> str:
+    """
+    获取用于拼接访问路径的前缀：
+    优先读 Flask 配置的 OWLConfig.profile，其次 owl.profile，最后环境变量。
+    仅去掉末尾多余的 "/"，不做其它处理。
+    """
+    from owl_common.config import OWLConfig
+    prefix = OWLConfig.profile
+    return str(prefix).rstrip('/')
+
+def _join_prefix(prefix: str, url_path: str) -> str:
+    """
+    将相对 url（如 /profile/2025/.../a.docx）与前缀拼接。
+    - 若 url 已是 http/https/file/ftp 开头的绝对路径，则原样返回。
+    - 否则用 prefix + url 拼接（确保只有一个斜杠连接）。
+    """
+    if not url_path:
+        return url_path
+    low = url_path.lower()
+    if low.startswith(('http://', 'https://', 'file://', 'ftp://')):
+        return url_path
+    if not prefix:
+        # 无前缀则保证以 "/" 开头
+        return url_path if url_path.startswith('/') else '/' + url_path
+    return f"{prefix}{url_path if url_path.startswith('/') else '/' + url_path}"
+
+def get_request_data_v8(request):
+    """
+    返回: files, intention_data, scheme_type, metadata
+    规则（v8：
+    1) 只信 metadata.filesInfo 作为文件清单的来源；
+    2) files 与 metadata['filesInfo'] 保持同一对象引用（不做拷贝/转换）；
+    3) 就地将每个文件项的 url 用 OWLConfig.profile 作为前缀拼接为可访问地址；
+    4) intention_data 允许字符串或对象；scheme_type = intention_data['方案类型']，必须存在。
+    """
+    req_json: Dict[str, Any] = request.get_json(force=True, silent=False) or {}
+
+    # 1) 解析 intention_data / scheme_type
+    intention_raw = req_json.get('intention_data')
+    if not isinstance(intention_raw, (str, dict)):
+        raise Exception('intention_data 必须是字符串或对象')
+
+    intention_data = extract_intention_data(intention_raw)
+    scheme_type = intention_data.get('方案类型')
+    if not scheme_type:
+        raise Exception('方案类型不能为空')
+
+    # 2) 读取 metadata.filesInfo（v8 唯一来源）
+    metadata_in = req_json.get('metadata') or {}
+    files_info: List[Dict[str, Any]] = []
+    if isinstance(metadata_in, dict) and isinstance(metadata_in.get('filesInfo'), list):
+        files_info = metadata_in['filesInfo']
+    else:
+        files_info = []  # 保持类型一致
+
+    # 3) 原位拼接 url 前缀（不做结构转换）
+    prefix = _get_profile_prefix()
+    for item in files_info:
+        try:
+            old_url = item.get('url', '')
+            item['url'] = _join_prefix(prefix, old_url)
+        except Exception:
+            # 保底：出错不影响其它项
+            pass
+
+    # 4) files 与 metadata 保持一致（同一引用）
+    files = files_info
+    metadata = {'filesInfo': files_info}
+
+    # 安全打印
+    try:
+        # logging.info('[get_request_data_v8] files =', json.dumps(files, ensure_ascii=False, indent=2))
+        logging.info('[get_request_data_v8] files = %s',
+                     json.dumps(files, ensure_ascii=False, indent=2))
+    except Exception:
+        pass
+
+    return files, intention_data, scheme_type, metadata
+
+
 def read_files_v7(files, progress_callback=None, opts={}):
     data = {}
     file_infos = {}
@@ -732,6 +816,109 @@ def read_files_v7(files, progress_callback=None, opts={}):
         print(f"[read_files_v7] 处理文件时出错： {e}")
 
     return data, file_infos
+
+
+SrcType = Union[str, Path, bytes, BinaryIO, tuple[str, str], dict, list[Any]]
+
+def read_param_kv_xlsx(src: SrcType, sheet_name: str | None = None) -> dict[str, Any]:
+    """
+    读取 xlsx 参数表（首列=key，第二列=value，第一行表头），返回 dict。
+    支持的 src：
+      - 路径: str / Path
+      - 二元组/列表: (name, path) 或 [name, path]
+      - bytes / 文件对象
+      - dict: v8 filesInfo 项（支持 {"url": "...", "rawBytes": b"..."}）
+      - list: 自动从列表里挑选第一个像 xlsx 的项（dict/tuple/list/str）
+    """
+
+    def _looks_xlsx_name(name: str) -> bool:
+        return str(name).lower().endswith((".xlsx", ".xlsm", ".xltx", ".xltm"))
+
+    def _from_mapping(m: dict) -> Tuple[str | None, BinaryIO | None]:
+        if m.get("rawBytes") is not None:
+            return None, BytesIO(m["rawBytes"])
+        if m.get("url"):
+            return str(m["url"]), None
+        if m.get("path"):
+            return str(m["path"]), None
+        return None, None
+
+    def _pick_from_list(lst: List[Any]) -> Any:
+        # 优先找明显是 xlsx 的
+        for it in lst:
+            if isinstance(it, dict):
+                n = it.get("name") or it.get("url") or ""
+                e = it.get("ext") or ""
+                t = it.get("type") or ""
+                if _looks_xlsx_name(n) or str(e).lower() in {"xlsx", "xlsm", "xltx", "xltm"} or "spreadsheet" in str(t).lower():
+                    return it
+            elif isinstance(it, (tuple, list)) and len(it) >= 2 and _looks_xlsx_name(str(it[1])):
+                return it
+            elif isinstance(it, (str, Path)) and _looks_xlsx_name(str(it)):
+                return it
+        # 找不到就返回第一个
+        return lst[0] if lst else None
+
+    path: str | None = None
+    fo: BinaryIO | None = None
+
+    # 统一入口解析
+    if isinstance(src, list):
+        picked = _pick_from_list(src)
+        if picked is None:
+            raise TypeError("列表为空，无法找到可用的 xlsx 来源")
+        src = picked  # 递归走后续分支
+
+    if isinstance(src, (str, Path)):
+        path = str(src)
+    elif isinstance(src, bytes):
+        fo = BytesIO(src)
+    elif isinstance(src, tuple) and len(src) >= 2:
+        path = str(src[1])
+    elif hasattr(src, "read"):  # 文件对象
+        fo = src  # type: ignore
+    elif isinstance(src, dict):
+        p, f = _from_mapping(src)
+        path, fo = p, f
+        if path is None and fo is None:
+            raise TypeError("dict 需要包含 'url'/'path' 或 'rawBytes'")
+    else:
+        raise TypeError(f"不支持的src类型: {type(src)}")
+
+    # file:// 前缀处理
+    if isinstance(path, str) and path.lower().startswith("file://"):
+        path = path[7:]
+
+    wb = load_workbook(filename=(fo or path), read_only=True, data_only=True)
+    try:
+        ws = wb[sheet_name] if sheet_name else wb.active
+
+        rows = ws.iter_rows(values_only=True)
+        try:
+            next(rows)  # 丢弃表头
+        except StopIteration:
+            return {}
+
+        def _norm_key(k: Any) -> str:
+            return str(k).replace("\u3000", " ").strip()
+
+        kv: Dict[str, Any] = {}
+        for row in rows:
+            if not row:
+                continue
+            key = row[0] if len(row) >= 1 else None
+            if key is None:
+                continue
+            k = _norm_key(key)
+            if not k:
+                continue
+            val = row[1] if len(row) >= 2 else None
+            if isinstance(val, str):
+                val = val.strip()
+            kv[k] = val  # 重名 key 以最后一次为准
+        return kv
+    finally:
+        wb.close()
 
 
 # ==== v8 惰性全局池 + 预热 + 仅主进程创建 ====

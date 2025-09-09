@@ -29,6 +29,7 @@ def set_fixed_line_spacing(paragraph, line_spacing_pt=28):
     paragraph.paragraph_format.line_spacing = Pt(line_spacing_pt)
     paragraph.paragraph_format.space_before = Pt(0)
     paragraph.paragraph_format.space_after = Pt(0)
+
     # 添加首行缩进28磅
     paragraph.paragraph_format.first_line_indent = Pt(28)
     # 清除其他缩进
@@ -91,7 +92,9 @@ def html_to_word(out_path, file_content, img_dict):
                 continue  # 跳过空内容
             paragraph = doc.add_paragraph()
             set_fixed_line_spacing(paragraph)
-
+            # 检查是否是标题后的第一个段落
+            if len(doc.paragraphs) > 1 and doc.paragraphs[-2].style.name.startswith("Heading"):
+                paragraph.paragraph_format.space_before = Pt(0)
             if tag.name == 'p':
                 p_counter += 1  # 每次遇到p标签计数器加1
                 # 如果是第一个p标签且尚未处理
@@ -141,7 +144,7 @@ def html_to_word(out_path, file_content, img_dict):
                     run.font.bold = False  # 不加粗
                     # 添加连续分节符
                     section = doc.add_section(WD_SECTION_START.CONTINUOUS)
-                elif "年" in text and "月" in text:
+                elif "日期" in text and "年" in text and "月" in text:
                     run = paragraph.add_run(text.replace("_", "_").strip())
                     # 固定段落格式
                     paragraph.paragraph_format.keep_together = True
@@ -196,6 +199,7 @@ def html_to_word(out_path, file_content, img_dict):
                     [new_paragraph := paragraph.insert_paragraph_before() for _ in range(3)]
                 else:
                     run = paragraph.add_run(text)
+
                     set_font_style(run, level=None)
                     text_alignment_normal(tag.get('style', '').split(";"), paragraph)
 
@@ -992,12 +996,14 @@ def set_page_header_from_page5(out_path, soup):
 
 
 def text_alignment_normal(style_list, paragraph):
-    """设置段落对齐方式"""
+    """设置段落对齐方式，确保正文两端对齐"""
     if "text-align: center" in style_list:
         paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.CENTER
     elif "text-align: right" in style_list:
+        paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.RIGHT
+    elif "text-align: justify" in style_list:
         paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.JUSTIFY
-    elif "text-align: left" in style_list:
+    else:  # 默认设置为两端对齐
         paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.JUSTIFY
 
 
@@ -1006,7 +1012,8 @@ def text_title(doc, tag, level):
     title = doc.add_heading(level=int(level))
     set_fixed_line_spacing(title)
     title.paragraph_format.first_line_indent = Pt(28)
-
+    # 关键修改：确保标题后没有额外间距
+    title.paragraph_format.space_after = Pt(0)
     run = title.add_run(tag.get_text().strip())
 
     set_font_style(run, level=str(level))
@@ -1054,7 +1061,7 @@ def remove_existing_text_toc(docx_path):
             # 查找目录标题
             if toc_start_idx is None and re.match(toc_title_pattern, para_text):
                 toc_start_idx = i
-                print(f"找到目录标题: 第{i + 1}段 - {para_text}")
+                # print(f"找到目录标题: 第{i+1}段 - {para_text}")
                 continue
 
             # 查找第一个一级标题（在目录之后才开始查找）
@@ -1062,7 +1069,7 @@ def remove_existing_text_toc(docx_path):
                 # 优先通过样式识别（最可靠的方式）
                 if para.style.name.startswith("Heading"):
                     first_heading_idx = i
-                    print(f"通过样式找到一级标题: 第{i + 1}段 - {para_text}")
+                    # print(f"通过样式找到一级标题: 第{i+1}段 - {para_text}")
                     break
 
         # 第二步：执行删除操作
@@ -1073,7 +1080,7 @@ def remove_existing_text_toc(docx_path):
                 start = toc_start_idx + 2
                 end = first_heading_idx - 1
 
-                print(f"删除目录范围: 第{start + 1}段到第{end + 1}段")
+                # print(f"删除目录范围: 第{start + 1}段到第{end + 1}段")
 
                 # 从后往前删除，避免索引问题
                 for i in range(end, start - 1, -1):
@@ -1091,7 +1098,7 @@ def remove_existing_text_toc(docx_path):
             start = toc_start_idx
             end = min(toc_start_idx + 20, len(paragraphs) - 1)
 
-            print(f"替代方案 - 删除目录范围: 第{start + 1}段到第{end + 1}段")
+            # print(f"替代方案 - 删除目录范围: 第{start + 1}段到第{end + 1}段")
             for i in range(end, start - 1, -1):
                 if i < len(paragraphs):
                     p = paragraphs[i]
@@ -1371,7 +1378,7 @@ def add_table_of_contents(doc_path):
             para = enum.nextElement()
             if para.supportsService("com.sun.star.text.Paragraph"):
                 para_text = para.getString().replace(" ", "")
-                if "目录" in para_text:
+                if "目录" in para_text or "目  录" in para_text:
                     cursor.gotoRange(para.End, False)
                     text.insertTextContent(cursor, toc, False)
                     found = True
@@ -1616,7 +1623,7 @@ def update_table_of_contents(doc_path):
 
         for attempt in range(retry_count):
             try:
-                print(f"更新目录，尝试 {attempt + 1}/{retry_count}")
+                # print(f"更新目录，尝试 {attempt + 1}/{retry_count}")
 
                 # 方法1：更新所有目录索引
                 indexes = doc.getDocumentIndexes()
@@ -1788,7 +1795,7 @@ if __name__ == "__main__":
         "跨越架正面示意图_小号侧": "<img src=\"/data/draw/out10_f9b0e19d-0b14-4557-b939-9a8d0ef1bc23.png\" />",
         "跨越高速公路侧面示意图": "<img src=\"/data/draw/out9_358f70ac-6f5c-4616-bfc4-7505b293939c.png\" />"
     }
-    docx_name_prefix = '1.跨越运行输电线路施工方案模板（标注版）-20250901'
+    docx_name_prefix = '1.跨越运行输电线路施工方案模板（标注版）-20250904'
     html_path = Path('static/test1/', f'{docx_name_prefix}.html').resolve()
     images_dir = Path(f"app/static/images/", docx_name_prefix).resolve()
     img_dir = "http://120.26.193.92:90/data/draw/"

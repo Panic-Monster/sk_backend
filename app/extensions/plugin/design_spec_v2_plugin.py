@@ -10,7 +10,11 @@ from app.utils.unit_normalization import merge_context
 
 logger=logging.getLogger(__name__)
 
-NAME_PATS = [r"(施工图设计总说明|施工图设计说明|施工图说明)"]
+NAME_PATS = [
+    r"(施工图).{0,10}设计(?:总)?说明(?:书)?",   # 施工图…设计说明(书)
+    r"线路?设计(?:总)?说明(?:书)?",            # 线路设计说明书 / 设计说明书
+]
+
 INCLUDE = []
 EXCLUDE = [r"(?:可研|初步设计|投标|招标|项目部成立|成立项目部|应急预案|变更通知)"]
 
