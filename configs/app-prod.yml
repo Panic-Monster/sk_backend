@@ -13,4 +13,4 @@ flask:
 
 owl:
   env: 'prod'
-  profile: "/home/nsc/sk_backend/files"
+  profile: "/home/files"

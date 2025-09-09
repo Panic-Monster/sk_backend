@@ -13,4 +13,4 @@ flask:
 
 owl:
   env: "formal"
-  profile: "/home/nsc/sk_backend/files"
+  profile: "/home/files"

@@ -160,41 +160,58 @@ def common_upload_zip(file: List[FileStorage],):
 @JsonSerializer()
 @BodyValidator()
 def common_download(
-    # 传上传返回的 resource_path，例如：/profile/2025/09/07/42fbdc33c18842db9e7042661cef967c.docx
+    # 仅接受“相对 profile 根目录”的路径；允许前端传入形如 "/2025/09/07/xxx.docx"
     path: Annotated[str, Field(min_length=1, max_length=512)],
     name: Annotated[Optional[str], Field(default=None, max_length=255)] = None,
 ):
     if request.method == 'OPTIONS':
         return AjaxResponse.from_success()
-
     try:
-        prefix = getattr(Constants, "RESOURCE_PREFIX", "/profile").rstrip("/")
+        # base_dir 例如：
+        #   Windows: D:/owl/uploadPath
+        #   Linux  : /home/files
         base_dir = os.path.abspath(OWLConfig.profile)
 
-        raw = (path or "").replace("\\", "/").strip()
-        if not raw.startswith(prefix + "/"):
+        raw = (path or "").strip()
+        if not raw:
             return AjaxResponse.from_error("非法路径参数")
 
-        # /profile/… -> 相对物理路径
-        rel = raw[len(prefix) + 1:]                      # 例如 2025/09/07/uuid.docx
+        # 1) 统一分隔符，删除前置斜杠，强制当作“相对路径”
+        #    "/2025/.." -> "2025/.."
+        rel = raw.replace("\\", "/").lstrip("/")
+
+        # 2) 简单防御：拒绝包含冒号（避免误把 "E:/..." 拼接导致忽略 base_dir）
+        if ":" in rel:
+            return AjaxResponse.from_error("非法路径参数")
+
+        # 3) 规范化，防目录穿越
+        rel = os.path.normpath(rel)          # "2025/../a" -> "a"
+        if rel in ("", ".", "/"):
+            return AjaxResponse.from_error("非法路径参数")
+        # 仍阻止以 ".." 开头的相对路径
+        if rel.startswith(".."):
+            return AjaxResponse.from_error("非法路径参数")
+
+        # 4) 拼接到 base_dir 并再次防护（避免前缀碰撞）
         abs_path = os.path.abspath(os.path.join(base_dir, rel))
-
-        # 目录穿越防护
-        if not abs_path.startswith(base_dir):
+        if os.path.commonpath([abs_path, base_dir]) != base_dir:
             return AjaxResponse.from_error("非法路径参数")
 
-        # 下载名：优先前端传的 name，否则用存储名
+        # 5) 校验存在性
+        if not (os.path.exists(abs_path) and os.path.isfile(abs_path)):
+            return AjaxResponse.from_error("文件不存在")
+
+        # 6) 下载名
         download_name = (name or os.path.basename(abs_path)).strip() or os.path.basename(abs_path)
 
-        # 返回文件流（POST 也可以下载）
+        # 7) 返回文件
         return send_from_directory(
             directory=base_dir,
-            path=rel,
+            path=rel.replace("\\", "/"),
             as_attachment=True,
             download_name=download_name,
         )
-    except NotFound:
-        return AjaxResponse.from_error("文件不存在")
+
     except Exception as e:
-        return AjaxResponse.from_error(f"下载失败: {str(e)}")
+        return AjaxResponse.from_error(f"下载失败: {e}")
 

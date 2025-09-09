@@ -110,7 +110,7 @@ def v7_yitu():
 # progress: 进度 10
 @bp.route('/v7/tiqu', methods=['POST'])
 def tongyi_tiqu_v7():
-    files, intention_data, scheme_type,metadata = get_request_data_v7(request)
+    files, intention_data, scheme_type,metadata = get_request_data_v8(request)
     filename = f'%s参数_提取_%s.xlsx' % (scheme_type, str(uuid.uuid4()))
     app = current_app._get_current_object()
     def background_task():
@@ -144,8 +144,9 @@ def tongyi_tiqu_v7():
                 RedisManager.set(filename, {'status': 'pending', 'progress': TIQU_MIN_PROCESS, 'message': '参数提取中...'})
                 key_map, all_data = tpl_tiqu_v8(tpl_content, file_infos,
                                                 data, config_filename,
-                                                current_app.extensions["process_pool_extension"].process_pool,
-                                                filename, metadata=metadata,
+                                                process_pool=get_pool(),
+                                                taskId=filename,
+                                                metadata=metadata,
                                                 scheme_type=scheme_type)
                 RedisManager.set(filename, {'status': 'pending','progress':TIQU_MAX_PROCESS, 'message':'生成文件中...'})
                 upload_json2xlsx(filename, all_data)
@@ -206,7 +207,7 @@ def tongyi_tiqu_v8():
 
 @bp.route('/v7/tuili', methods=['POST'])
 def tongyi_tuili_v7():
-    files, intention_data, scheme_type,metadata = get_request_data_v7(request)
+    files, intention_data, scheme_type,metadata = get_request_data_v8(request)
     filename = f'{scheme_type}参数_推理_{uuid.uuid4()}.xlsx'
     app = current_app._get_current_object()
     
