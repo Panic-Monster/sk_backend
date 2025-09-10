@@ -438,7 +438,7 @@ def word_pdf():
 
         #     tmp_file.write(response.content)
         #     tmp_file_path = tmp_file.name
-        file_path = os.path.join(OWLConfig.profile, file_url)
+        file_path = f"{OWLConfig.profile}{file_url}"
         pdf_path = str(file_path).replace('.docx', '.pdf')
         word_to_pdf(str(file_path), pdf_path)
         # # 删除临时文件
@@ -468,24 +468,12 @@ def convert_to_word():
         if not content:
             return jsonify({'error': '缺少审核内容'}), 400
 
-        # 下载file_url到本地临时文件
-        # with NamedTemporaryFile(delete=False, suffix='.docx') as tmp_file:
-        #     response = requests.get(file_url, timeout=30)
-        #     response.raise_for_status()
-        #     tmp_file.write(response.content)
-        #     tmp_file_path = tmp_file.name
-        file_path = os.path.join(OWLConfig.profile, file_url)
-        # docx_name_prefix = '高速公路专项施工方案1'
-        # # docx_name_prefix = '高速公路专项施工方案'
-        # docx_path = Path(f'static/test1/', f'{docx_name_prefix}.docx').resolve()
+        file_path = f"{OWLConfig.profile}{file_url}"
+
         # 生成带批注的新文档
         output_path = Path(f'审核方案_带批注_{str(uuid.uuid4())}.docx').resolve()
         # 转换为Word文档
         add_comment_libreoffice(file_path, content, output_path)
-
-        # # 删除临时文件
-        # import os
-        # os.unlink(tmp_file_path)
 
         # 返回Word文档
         return send_file(
@@ -497,3 +485,4 @@ def convert_to_word():
 
     except Exception as e:
         return jsonify({'error': str(e)}), 500
+
