@@ -126,15 +126,15 @@ def tongyi_tiqu_v7():
                 # file_contents = [del_element(a) for a in file_contents]
 
                 # 文件读取修改为 read_files_v9
-                data, file_infos = read_files_v9(
-                    files,
-                    progress_callback=lambda progress: RedisManager.set(filename, {
-                        'status': 'pending',
-                        'progress': math.floor(progress * TIQU_MIN_PROCESS / 100),
-                        'message': '文件读取中...'
-                    }),
-                    opts=opts
-                )
+                # data, file_infos = read_files_v9(
+                #     files,
+                #     progress_callback=lambda progress: RedisManager.set(filename, {
+                #         'status': 'pending',
+                #         'progress': math.floor(progress * TIQU_MIN_PROCESS / 100),
+                #         'message': '文件读取中...'
+                #     }),
+                #     opts=opts
+                # )
                 
                 tpl_path = Path(f'app/static/{scheme_type}.html')
                 with open(str(tpl_path), "r", encoding="utf-8") as f:
@@ -142,12 +142,11 @@ def tongyi_tiqu_v7():
 
                 config_filename = f'{scheme_type}.xlsx'
                 RedisManager.set(filename, {'status': 'pending', 'progress': TIQU_MIN_PROCESS, 'message': '参数提取中...'})
-                key_map, all_data = tpl_tiqu_v8(tpl_content, file_infos,
-                                                data, config_filename,
+                key_map, all_data = tpl_tiqu_v8(tpl_content, files,
+                                                {}, config_filename,
                                                 process_pool=get_pool(),
                                                 taskId=filename,
-                                                metadata=metadata,
-                                                scheme_type=scheme_type)
+                                                metadata=metadata, scheme_type=scheme_type)
                 RedisManager.set(filename, {'status': 'pending','progress':TIQU_MAX_PROCESS, 'message':'生成文件中...'})
                 upload_json2xlsx(filename, all_data)
                 RedisManager.set(filename, {'status': 'done','progress':100, 'message':'提取完成'})
@@ -210,13 +209,13 @@ def tongyi_tuili_v7():
     files, intention_data, scheme_type,metadata = get_request_data_v8(request)
     filename = f'{scheme_type}参数_推理_{uuid.uuid4()}.xlsx'
     app = current_app._get_current_object()
-    
     opts = {
         'scheme_type': scheme_type
     }
+    data = read_param_kv_xlsx(files)
 
     def background_task():
-        data, file_infos = read_files_v7(files, progress_callback=lambda progress: RedisManager.set(filename, {'status': 'pending', 'progress': math.floor(progress * TUILI_MIN_PROGRESS/ 100), 'message': '文件读取中...'}))
+        # data, file_infos = read_files_v7(files, progress_callback=lambda progress: RedisManager.set(filename, {'status': 'pending', 'progress': math.floor(progress * TUILI_MIN_PROGRESS/ 100), 'message': '文件读取中...'}))
         RedisManager.set(filename, {'status': 'pending', 'progress': TUILI_MIN_PROGRESS, 'message': '参数推理中...'})
         with app.app_context():
             try:
@@ -332,8 +331,8 @@ def check_v7():
     #     return jsonify({"error": "files 不能为空"}), 400
     #
     # intention_data = extract_intention_data(req_json.get("intention_data", ''))
-
-    files, intention_data, scheme_type, metadata = get_request_data_v8(request)
+    # is_check控制是否为审查，审查不需要传意图
+    files, intention_data, scheme_type, metadata = get_request_data_v8(request,is_check= True)
 
     # 生成任务ID
     task_id = uuid.uuid4().hex
@@ -350,7 +349,7 @@ def check_v7():
     return jsonify({'output': task_id})
 
 # 人工智能平台门户接口代理
-@bp.route('/lmp-cloud-ias-server/<path:subpath>', methods=['GET', 'POST', 'PUT', 'DELETE', 'PATCH'])
+@bp.route('/api-proxy/<path:subpath>', methods=['GET', 'POST', 'PUT', 'DELETE', 'PATCH'])
 def proxy_request1(subpath):
     content_type = request.headers.get('Content-Type')
     on_url=lambda config: config.get('server')
@@ -397,7 +396,7 @@ def proxy_request1(subpath):
 
 # 人工智能平台千问接口代理
 # http://25.215.212.21:80/xlm-gateway-jsvhhg/sfm-api-gateway/gateway/agent/api/clearSession
-@bp.route('/xlm-gateway-jsvhhg/<path:subpath>', methods=['GET', 'POST', 'PUT', 'DELETE', 'PATCH'])
+@bp.route('/api-proxy/<path:subpath>', methods=['GET', 'POST', 'PUT', 'DELETE', 'PATCH'])
 def proxy_request2(subpath):
     on_url=lambda config: config.get('plantform_server')
     on_authorization=lambda config: config.get('plantform_authorization')

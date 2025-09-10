@@ -11,6 +11,8 @@ import requests
 import os
 from docx2pdf import convert
 
+from owl_common.config import OWLConfig
+
 logger = logging.getLogger("thirdparty_routes")
 
 bp = Blueprint('thirdparty', __name__, url_prefix='/v7')
@@ -432,22 +434,22 @@ def word_pdf():
             return jsonify({'error': '缺少文件地址'}), 400
 
         # 下载file_url到本地临时文件
-        with NamedTemporaryFile(delete=False, suffix='.docx') as tmp_file:
-            response = requests.get(file_url, timeout=30)
-            response.raise_for_status()
-            tmp_file.write(response.content)
-            tmp_file_path = tmp_file.name
-        pdf_path = str(tmp_file_path).replace('.docx', '.pdf')
-        word_to_pdf(str(tmp_file_path), pdf_path)
-        # 删除临时文件
-        import os
-        os.unlink(tmp_file_path)
+        # with NamedTemporaryFile(delete=False, suffix='.docx') as tmp_file:
+
+        #     tmp_file.write(response.content)
+        #     tmp_file_path = tmp_file.name
+        file_path = os.path.join(OWLConfig.profile, file_url)
+        pdf_path = str(file_path).replace('.docx', '.pdf')
+        word_to_pdf(str(file_path), pdf_path)
+        # # 删除临时文件
+        # import os
+        # os.unlink(file_path)
 
         # 返回Word文档
         return send_file(
             pdf_path,
             as_attachment=False,
-            download_name='审核方案.pdf',
+            download_name=pdf_path.name,
             mimetype='application/pdf'
         )
 
@@ -467,33 +469,31 @@ def convert_to_word():
             return jsonify({'error': '缺少审核内容'}), 400
 
         # 下载file_url到本地临时文件
-        with NamedTemporaryFile(delete=False, suffix='.docx') as tmp_file:
-            response = requests.get(file_url, timeout=30)
-            response.raise_for_status()
-            tmp_file.write(response.content)
-            tmp_file_path = tmp_file.name
-
+        # with NamedTemporaryFile(delete=False, suffix='.docx') as tmp_file:
+        #     response = requests.get(file_url, timeout=30)
+        #     response.raise_for_status()
+        #     tmp_file.write(response.content)
+        #     tmp_file_path = tmp_file.name
+        file_path = os.path.join(OWLConfig.profile, file_url)
         # docx_name_prefix = '高速公路专项施工方案1'
         # # docx_name_prefix = '高速公路专项施工方案'
         # docx_path = Path(f'static/test1/', f'{docx_name_prefix}.docx').resolve()
         # 生成带批注的新文档
         output_path = Path(f'审核方案_带批注_{str(uuid.uuid4())}.docx').resolve()
         # 转换为Word文档
-        add_comment_libreoffice(tmp_file_path, content, output_path)
+        add_comment_libreoffice(file_path, content, output_path)
 
-        # 删除临时文件
-        import os
-        os.unlink(tmp_file_path)
+        # # 删除临时文件
+        # import os
+        # os.unlink(tmp_file_path)
 
         # 返回Word文档
         return send_file(
             output_path,
             as_attachment=True,
-            download_name='审核方案.docx',
+            download_name=output_path.name,
             mimetype='application/vnd.openxmlformats-officedocument.wordprocessingml.document'
         )
 
     except Exception as e:
         return jsonify({'error': str(e)}), 500
-
-

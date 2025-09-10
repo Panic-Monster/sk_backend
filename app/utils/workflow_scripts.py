@@ -700,7 +700,7 @@ def _join_prefix(prefix: str, url_path: str) -> str:
         return url_path if url_path.startswith('/') else '/' + url_path
     return f"{prefix}{url_path if url_path.startswith('/') else '/' + url_path}"
 
-def get_request_data_v8(request):
+def get_request_data_v8(request,is_check = False):
     """
     返回: files, intention_data, scheme_type, metadata
     规则（v8：
@@ -710,16 +710,18 @@ def get_request_data_v8(request):
     4) intention_data 允许字符串或对象；scheme_type = intention_data['方案类型']，必须存在。
     """
     req_json: Dict[str, Any] = request.get_json(force=True, silent=False) or {}
+    intention_data = ""
+    scheme_type = ""
+    if not is_check:
+        # 1) 解析 intention_data / scheme_type
+        intention_raw = req_json.get('intention_data')
+        if not isinstance(intention_raw, (str, dict)):
+            raise Exception('intention_data 必须是字符串或对象')
 
-    # 1) 解析 intention_data / scheme_type
-    intention_raw = req_json.get('intention_data')
-    if not isinstance(intention_raw, (str, dict)):
-        raise Exception('intention_data 必须是字符串或对象')
-
-    intention_data = extract_intention_data(intention_raw)
-    scheme_type = intention_data.get('方案类型')
-    if not scheme_type:
-        raise Exception('方案类型不能为空')
+        intention_data = extract_intention_data(intention_raw)
+        scheme_type = intention_data.get('方案类型')
+        if not scheme_type:
+            raise Exception('方案类型不能为空')
 
     # 2) 读取 metadata.filesInfo（v8 唯一来源）
     metadata_in = req_json.get('metadata') or {}
@@ -727,7 +729,8 @@ def get_request_data_v8(request):
     if isinstance(metadata_in, dict) and isinstance(metadata_in.get('filesInfo'), list):
         files_info = metadata_in['filesInfo']
     else:
-        files_info = []  # 保持类型一致
+        # 保持类型一致
+        files_info = []
 
     # 3) 原位拼接 url 前缀（不做结构转换）
     prefix = _get_profile_prefix()
