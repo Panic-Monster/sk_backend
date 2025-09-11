@@ -727,8 +727,8 @@ def preview_table():
     _html = render_table(type_name, version, ctx, scheme_type)
     raw_vals = (ctx.get('_table_vals', {}) or {}).get(type_name, {}) or {}
 
-    # 从配置读取规则
-    rules = FIELD_RULES.get((type_name, version), [])
+    # 从配置读取规则，这里为了区分跨输电线、跨输电线、跨铁路的规则 需要在配置里面补上
+    rules = FIELD_RULES.get((scheme_type + "_" + type_name, version), [])
 
     vals = {}
     for rule in rules:
