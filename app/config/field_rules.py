@@ -279,4 +279,128 @@ FIELD_RULES = {
             "formula": ""
         }
    ],
+    ('跨高速_施工工器具配置计划表', '适用于承力索受力大于30kN，小于48kN的施工工况'): [
+        {
+            "raw_key": "承载索规格",
+            "display_key": "迪尼玛绳__承载索__规格",
+            "formula": "fmt_pick(value,'left')"
+        },
+        {
+            "raw_key": "承载索长度",
+            "display_key": "迪尼玛绳__承载索__规格",
+            "formula": "fmt_pick(value,'len_num')"
+        },
+        {
+            "raw_key": "牵网绳规格",
+            "display_key": "迪尼玛绳__牵网绳__规格",
+            "formula": "fmt_pick(value,'left')"
+        },
+        {
+            "raw_key": "牵网绳长度",
+            "display_key": "迪尼玛绳__牵网绳__规格",
+            "formula": "fmt_pick(value,'len_num')"
+        },
+        {
+            "raw_key": "绝缘杆直径",
+            "display_key": "绝缘撑杆__组合网装置__规格",
+            "formula": "fmt_pick(value,'left')"
+        },
+        {
+            "raw_key": "绝缘杆长度",
+            "display_key": "绝缘撑杆__组合网装置__规格",
+            "formula": "fmt_pick(value,'len_num')"
+        },
+        {
+            "raw_key": "封网绳直径",
+            "display_key": "封网绳__组合网装置__规格",
+            "formula": "fmt_pick(value,'left')"
+        },
+        {
+            "raw_key": "封网绳长度",
+            "display_key": "封网绳__组合网装置__规格",
+            "formula": "fmt_pick(value,'len_num')"
+        },
+        {
+            "raw_key": "非绝缘段钢丝绳规格",
+            "display_key": "钢丝绳套__承载索非绝缘段__规格",
+            "formula": ""
+        },
+        {
+            "raw_key": "卸扣规格",
+            "display_key": "卸扣__NA__规格",
+            "formula": ""
+        },
+        {
+            "raw_key": "承载索地锚规格",
+            "display_key": "地锚__NA__规格",
+            "formula": ""
+        },
+        {
+            "raw_key": "承载索调节用手扳葫芦规格",
+            "display_key": "手扳葫芦__NA__规格",
+            "formula": ""
+        },
+    ],
+    ('跨高速_施工工器具配置计划表', '适用于承力索受力小于30kN的施工工况'): [
+        {
+            "raw_key": "承载索规格",
+            "display_key": "迪尼玛绳__承载索__规格",
+            "formula": "fmt_pick(value,'left')"
+        },
+        {
+            "raw_key": "承载索长度",
+            "display_key": "迪尼玛绳__承载索__规格",
+            "formula": "fmt_pick(value,'len_num')"
+        },
+        {
+            "raw_key": "牵网绳规格",
+            "display_key": "迪尼玛绳__牵网绳__规格",
+            "formula": "fmt_pick(value,'left')"
+        },
+        {
+            "raw_key": "牵网绳长度",
+            "display_key": "迪尼玛绳__牵网绳__规格",
+            "formula": "fmt_pick(value,'len_num')"
+        },
+        {
+            "raw_key": "绝缘杆直径",
+            "display_key": "绝缘撑杆__组合网装置__规格",
+            "formula": "fmt_pick(value,'left')"
+        },
+        {
+            "raw_key": "绝缘杆长度",
+            "display_key": "绝缘撑杆__组合网装置__规格",
+            "formula": "fmt_pick(value,'len_num')"
+        },
+        {
+            "raw_key": "封网绳直径",
+            "display_key": "封网绳__组合网装置__规格",
+            "formula": "fmt_pick(value,'left')"
+        },
+        {
+            "raw_key": "封网绳长度",
+            "display_key": "封网绳__组合网装置__规格",
+            "formula": "fmt_pick(value,'len_num')"
+        },
+        {
+            "raw_key": "非绝缘段钢丝绳规格",
+            "display_key": "钢丝绳套__承载索非绝缘段__规格",
+            "formula": ""
+        },
+        {
+            "raw_key": "卸扣规格",
+            "display_key": "卸扣__NA__规格",
+            "formula": ""
+        },
+        {
+            "raw_key": "承载索地锚规格",
+            "display_key": "地锚__NA__规格",
+            "formula": ""
+        },
+        {
+            "raw_key": "承载索调节用手扳葫芦规格",
+            "display_key": "手扳葫芦__NA__规格",
+            "formula": ""
+        },
+    ],
 }

@@ -59,7 +59,7 @@ def _remap_key(od: Dict[str, Any], from_key: str, to_key: str) -> Dict[str, Any]
         d[to_key] = d.pop(from_key)
     return d
 
-def fill_options_from_config(all_data: Dict[str, Any], groups=SELECT_GROUPS, label_prefix: str = "选项",
+def fill_options_from_config(all_data: Dict[str, Any], scheme_type: str = None, groups=SELECT_GROUPS, label_prefix: str = "选项",
                              cleanup_existing: bool = True) -> Dict[str, Any]:
     """
     【提取阶段用】不看“全部”选择；直接按配置第 i 个，铺到 选项i。
@@ -71,11 +71,13 @@ def fill_options_from_config(all_data: Dict[str, Any], groups=SELECT_GROUPS, lab
             if isinstance(k, str) and k.startswith(label_prefix) and k[len(label_prefix):].isdigit():
                 del new_all[k]
 
+    # 根据scheme_type筛选配置组
+    filtered_groups = groups.get(scheme_type, [])
     # 每组准备好标准化 options
     per_group_opts: List[Tuple[str, List[Dict[str, Any]], str]] = []
     max_len = 0
     current_all = new_all.get("全部", {})
-    for g in groups:
+    for g in filtered_groups:
         key = g["key"]
         opts = _normalize_options(key, g.get("options", []))
         # 输出键名尽量沿用“全部”里的变体（例如带全角冒号）
@@ -101,7 +103,7 @@ def fill_options_from_config(all_data: Dict[str, Any], groups=SELECT_GROUPS, lab
             new_all[f"{label_prefix}{i+1}"] = slot
     return new_all
 
-def align_options_excluding_selected(all_data: Dict[str, Any], groups=SELECT_GROUPS, label_prefix: str = "选项",
+def align_options_excluding_selected(all_data: Dict[str, Any], scheme_type: str = None, groups=SELECT_GROUPS, label_prefix: str = "选项",
                                      cleanup_existing: bool = True) -> Dict[str, Any]:
     """
     【推理阶段用】从“全部”读取已选，按组各自排除已选后，按索引对齐合并到 选项1/2/…。
@@ -115,11 +117,14 @@ def align_options_excluding_selected(all_data: Dict[str, Any], groups=SELECT_GRO
             if isinstance(k, str) and k.startswith(label_prefix) and k[len(label_prefix):].isdigit():
                 del new_all[k]
 
+    # 根据scheme_type筛选配置组
+    filtered_groups = groups.get(scheme_type, [])
+
     current_all = new_all.get("全部", {})
     per_group_left: List[Tuple[str, List[Dict[str, Any]], str]] = []
     max_len = 0
 
-    for g in groups:
+    for g in filtered_groups:
         key = g["key"]
         opts = _normalize_options(key, g.get("options", []))
         out_key = _find_key_variant(current_all, key) or key

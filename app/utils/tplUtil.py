@@ -771,7 +771,7 @@ def tpl_tiqu_v8(tpl_content: str, file_infos: list, tiankong_data: dict, config_
     all_data = {
         "全部": {**sankua_dict, **default_data, **tiankong_data, **tiqu_data, **table_data},
     }
-    all_data = fill_options_from_config(all_data)
+    all_data = fill_options_from_config(all_data, scheme_type)
     # all_data = {
     #     "默认": default_data,
     #     "填空": tiankong_data,
@@ -1054,7 +1054,7 @@ def tpl_tuili_v8(tpl_content: str, tiankong_data: dict, config_filename: str, pr
         "全部": {**default_data, **tiankong_data, **jisuan_data, **tuili_data, **table_data, **huitu_data},
     }
 
-    all_data = align_options_excluding_selected(all_data)
+    all_data = align_options_excluding_selected(all_data, scheme_type)
 
     return key_map_origin_key, all_data
 
