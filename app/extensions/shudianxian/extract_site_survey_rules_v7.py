@@ -200,6 +200,23 @@ def extract_voltage_from_project(project_name: str | None) -> str | None:
     num = re.sub(r"\s+", "", m.group(1))
     return "±800" if num == "800" else num
 
+_TOWER_CODE_RE = re.compile(r'([A-Za-z]+)\s*(\d+)')
+
+def _inc_tower_code(code: str) -> str:
+    """
+    将塔号（字母+数字，如 N13、AB009）按“只对数字部分 +1”规则递增。
+    保留字母前缀与数字的零填充宽度（如 N009 -> N010）。
+    """
+    if not code:
+        return code
+    m = _TOWER_CODE_RE.search(code)
+    if not m:
+        return code  # 解析失败就原样返回，避免破坏原数据
+    prefix, num = m.groups()
+    width = len(num)
+    nxt = str(int(num) + 1).zfill(width)
+    return f"{prefix}{nxt}"
+
 def extract(doc_path: str | Path) -> dict:
     doc_path = Path(doc_path)
     lines, tables = read_doc(doc_path)
@@ -221,8 +238,11 @@ def extract(doc_path: str | Path) -> dict:
     if loc_val:
         m = ALPHA_NUM_RANGE.search(loc_val) or ALPHA_NUM_RANGE.search(text)
         if m:
-            res["跨越线路起始桩号"] = re.sub(r"\s+", "", m.group(1))
-            res["跨越线路终止桩号"] = re.sub(r"\s+", "", m.group(2))
+            start_code  = re.sub(r"\s+", "", m.group(1))
+            # res["跨越线路终止桩号"] = re.sub(r"\s+", "", m.group(2))
+            res["跨越线路起始桩号"] = start_code
+            # 终止桩号不再取正则的第二组，强制=起始桩号+1（只加数字）
+            res["跨越线路终止桩号"] = _inc_tower_code(start_code)
 
     # 被跨越线路名称 = 被跨越物名称右侧
     res["被跨越线路名称_完整"] = clean_crossed_name(cell_right_value_merge_aware(tables, "被跨越物名称"))
@@ -437,7 +457,7 @@ def remove_units_except_special_shapes(data: dict) -> dict:
 
 def main():
     # doc_path = str(r"E:\company\code\sk_backend\app\static\新版跨输电线路\现场勘察记录\1.现场勘察记录（330跨35kV）.docx")
-    doc_path = r"E:\company\code\sk_backend\app\static\青豫线\1.现场勘察记录（青豫跨110）.docx"
+    doc_path = r"E:\company\兰州\日常测试\客户测试资料\0908外省文件\初勘-现场勘察记录.docx"
     # doc_path = str(r"E:\company\code\sk_backend\app\static\新版跨输电线路\现场勘察记录\6.现场勘察记录模板及填写说明(跨越电力线模板).docx")
     # doc_path = r"E:\company\code\sk_backend\app\static\新版跨输电线路\现场勘察记录\1.现场勘察记录（青豫跨110）.docx"
     # out_path = Path(r"/app/static/新版跨输电线路/现场勘察记录/6.现场勘察记录模板及填写说明(跨越电力线模板).json")
