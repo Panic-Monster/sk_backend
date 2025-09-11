@@ -797,7 +797,7 @@ class DateUtil:
 
 class FileUploadUtil:
     # 默认设置为000M
-    DEFAULT_MAX_SIZE = 300 * 1024 * 1024
+    DEFAULT_MAX_SIZE = 500 * 1024 * 1024
 
     DEFAULT_FILE_NAME_LENGTH = 150
         
@@ -856,7 +856,7 @@ class FileUploadUtil:
         size = getattr(file, "content_length", None)
         if not size:  # None 或 0 都会走回退
             size = cls._stream_size(file.stream)
-        if size and size > getattr(cls, "DEFAULT_MAX_SIZE", 300 * 1024 * 1024):
+        if size and size > getattr(cls, "DEFAULT_MAX_SIZE", 500 * 1024 * 1024):
             raise Exception("文件大小超过限制")
 
         # === 扩展名：优先 MIME，失败回退文件名，最后 bin ===

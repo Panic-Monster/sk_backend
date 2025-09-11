@@ -1,27 +1,22 @@
-import subprocess
-import tempfile
+import os
 import uuid
+from pathlib import Path
 from typing import List
+from typing import Optional, Annotated
 
+from flask import send_from_directory, request
+from pydantic import Field
 from werkzeug.datastructures import FileStorage
 
 from app.utils.zip_tools import handle_zip_upload, process_one_file
 from owl_common.base.model import AjaxResponse
 from owl_common.config import OWLConfig
-from owl_common.constant import Constants
 from owl_common.descriptor.serializer import JsonSerializer
 from owl_common.descriptor.validator import FileUploadValidator, BodyValidator
 from owl_common.utils import FileUploadUtil
-
-from typing import Optional, Annotated
-from pydantic import Field
-from pathlib import Path
-import os
-from werkzeug.exceptions import NotFound
-from flask import send_from_directory, request
-
 from .docx_converter import process_upload_file
 from ... import reg
+
 
 # 附件下载和上传方法
 
