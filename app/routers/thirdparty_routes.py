@@ -1,4 +1,5 @@
 import logging
+from datetime import datetime
 
 from flask import request, send_file, jsonify, Blueprint
 import uuid
@@ -430,6 +431,7 @@ def word_pdf():
     try:
 
         file_url = request.form.get('file_url')
+        name = request.form.get('name')
         if not file_url:
             return jsonify({'error': '缺少文件地址'}), 400
 
@@ -444,12 +446,15 @@ def word_pdf():
         # # 删除临时文件
         # import os
         # os.unlink(file_path)
-
+        # 分离文件名和扩展名
+        file_name, file_ext = os.path.splitext(name)
+        # 获取当前日期，格式为YYYYMMDD
+        current_date = datetime.now().strftime('%Y%m%d')
         # 返回Word文档
         return send_file(
             pdf_path,
             as_attachment=False,
-            download_name=pdf_path.name,
+            download_name=f"{file_name}_{current_date}{file_ext}",
             mimetype='application/pdf'
         )
 
@@ -465,6 +470,7 @@ def convert_to_word():
         # 获取POST请求中的HTML内容
         content = request.form.get('content')
         file_url = request.form.get('file_url')
+        name = request.form.get('name')
         if not content:
             return jsonify({'error': '缺少审核内容'}), 400
 
@@ -474,15 +480,17 @@ def convert_to_word():
         output_path = Path(f'审核方案_带批注_{str(uuid.uuid4())}.docx').resolve()
         # 转换为Word文档
         add_comment_libreoffice(file_path, content, output_path)
-
+        # 分离文件名和扩展名
+        file_name, file_ext = os.path.splitext(name)
+        # 获取当前日期，格式为YYYYMMDD
+        current_date = datetime.now().strftime('%Y%m%d')
         # 返回Word文档
         return send_file(
             output_path,
             as_attachment=True,
-            download_name=output_path.name,
+            download_name=f"{file_name}_{current_date}{file_ext}",
             mimetype='application/vnd.openxmlformats-officedocument.wordprocessingml.document'
         )
 
     except Exception as e:
         return jsonify({'error': str(e)}), 500
-
