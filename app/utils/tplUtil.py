@@ -999,7 +999,7 @@ def tpl_tuili_v8(tpl_content: str, tiankong_data: dict, config_filename: str, pr
     logger.info("计算书开始")
     count_param = {**default_data, **jisuan_data, **tuili_data, **tiankong_data}
     # 更新传给计算书的单位
-    attach_units_for_calc(count_param)
+    #attach_units_for_calc(count_param)
     if scheme_type == "跨输电线":
         scheme_type = "1"
     elif scheme_type == "跨铁路":

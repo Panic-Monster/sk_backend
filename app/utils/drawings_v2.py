@@ -355,13 +355,13 @@ def v2_etl_draw6(ctx: dict):
 # 封网示意图
 def v2_etl_draw7(ctx: dict):
     payload_obj = _build_payload(ctx, _DRAW7_FIELDS)
-    url = f"{app_config.DRAW_SERVICE}/v2/etl/draw7/1"
+    url = f"{app_config.DRAW_SERVICE}/v2/etl/draw7"
     return _post_draw(url, "v2_etl_draw7", payload_obj)
 
 # 敷设示意图
 def v2_etl_draw8(ctx: dict):
     payload_obj = _build_payload(ctx, _DRAW8_FIELDS)
-    url = f"{app_config.DRAW_SERVICE}/v2/etl/draw8/1"
+    url = f"{app_config.DRAW_SERVICE}/v2/etl/draw8"
     return _post_draw(url, "v2_etl_draw8", payload_obj)
 
 # 承载索锚固示意图1

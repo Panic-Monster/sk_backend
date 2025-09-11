@@ -206,7 +206,8 @@ def docx2html(docx: str | IO[bytes], images_dir: str = '', images_proxy: str = '
         'image_index': 0,
         'image_enable': False,
     }
-
+    # 获取段落索引映射
+    para_index_map = {para: idx for idx, para in enumerate(doc.paragraphs)}
     for element in doc.element.body:
         if element.tag.endswith('p'):
             para = para_map.get(element, None)
@@ -229,12 +230,15 @@ def docx2html(docx: str | IO[bytes], images_dir: str = '', images_proxy: str = '
                     # 尝试获取图片下方的文字（下一段落）
                     image_caption = ""
                     cleaned_text = ""
+                    # 获取当前段落的索引
+                    para_index = para_index_map.get(para, -1)
                     for rel in doc.part.rels.values():
                         if "image" in rel.reltype and rel.rId in run._element.xpath('.//a:blip/@r:embed'):
                             image_data = rel.target_part.blob
                             image = Image.open(io.BytesIO(image_data))
-                            if i + 1 < len(doc.paragraphs):  # 确保不是最后一个段落
-                                next_para = doc.paragraphs[i + 1]
+                            # 使用获取到的段落索引para_index替代原来的i
+                            if para_index + 1 < len(doc.paragraphs):  # 确保不是最后一个段落
+                                next_para = doc.paragraphs[para_index + 1]
                                 image_caption = next_para.text.strip().split(" ")[-1]
                                 cleaned_text = re.sub(r'\${.*?}|～', '', image_caption)
 
