@@ -5,7 +5,7 @@ import logging
 from typing import Dict, Any
 from app.extensions.registry_plugin import register_plugin, MatchResult, resolve_local_docx_path
 from app.utils.content_matcher import match_score_v2
-from app.extensions.shudianxian.extract_design_spec_v2 import extract as extract_design_spec, PARAMS as SPEC_PARAMS
+from app.extensions.shudianxian.extract_design_spec_v5 import extract as extract_design_spec, PARAMS as SPEC_PARAMS
 from app.utils.unit_normalization import merge_context
 
 logger=logging.getLogger(__name__)

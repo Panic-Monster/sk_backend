@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import json
 import re
-from typing import List, Dict, Tuple, Any
+from typing import List, Dict, Tuple, Any, Optional
+
 from docx import Document
 from flask import current_app
 
-from app.config.prompt_engine import render_prompt, apply_bindings, bind_canonical_after_merge
+from app.config.prompt_engine import render_prompt, bind_canonical_after_merge
 from app.utils.llm_client import LLMClient
 
 
@@ -300,109 +301,6 @@ def _find_row_by_label(grid: list[list[str]], pat: re.Pattern, prefer_left=True)
                     best, best_score = r, score
     return best
 
-def _find_total_in_block(grid: list[list[str]], start_r: int, col_j: int, max_down: int = 8) -> str | None:
-    """在“计算截面积”块自 start_r 往下，优先找‘总/合计’行第 col_j 列；退化取块内最后一个 mm²"""
-    C = len(grid[0]) if grid else 0
-    # 1) 找“总/合计”
-    for rr in range(start_r, min(start_r + max_down, len(grid))):
-        row = grid[rr]
-        left = " ".join((row[0] or "", row[1] or "")) if len(row) >= 2 else (row[0] if row else "")
-        if ROW_PATTERNS["_总行"].search(left or ""):
-            v = row[col_j] if col_j < len(row) else ""
-            v = cleanup_value(v or "")
-            if v:
-                return v
-    # 2) 次优：块内向下扫描同列的所有带 mm² 的文本，取最后一个
-    cand = []
-    for rr in range(start_r, min(start_r + max_down, len(grid))):
-        row = grid[rr]
-        raw = row[col_j] if col_j < len(row) else ""
-        m = NUM_MM2.search((raw or "").replace(" ", ""))
-        if m:
-            cand.append(cleanup_value(raw))
-    if cand:
-        return cand[-1]
-    return None
-
-def extract_by_model_from_tables(tables: list[list[list[str]]], model: str) -> dict[str, str]:
-    """
-    累积式：在所有表里找包含 model 的列，按“行标签”取该列的值，直到把需要的键都填满。
-    兼容两类表：
-      - 横表：型号在上方一行，不同区段占不同列；参数在下方若干行 -> 用“型号所在列”当取值列
-      - 竖表：左列是项目，右列是值 -> 型号通常同一列，仍可用“型号所在列”取右值
-    """
-    if not model:
-        return {}
-
-    wanted_keys = ["总截面", "外径", "弹性模量", "膨胀系数", "计算重量", "额定拉断力", "安全系数"]
-    filled = {k: False for k in wanted_keys}
-    result: dict[str, str] = {}
-
-    model_norm = _normalize_model_for_match(model)
-
-    for grid in tables:
-        if not grid:
-            continue
-
-        # 找到所有“型号单元格”
-        model_cells = _find_model_cells(grid, model_norm)
-        if not model_cells:
-            continue
-
-        for (r_model, c_model) in model_cells:
-            j = c_model  # 取值列即型号所在列
-
-            def take_row_val(row_idx: int | None) -> str:
-                if row_idx is None:
-                    return ""
-                row = grid[row_idx]
-                if j < len(row):
-                    return cleanup_value(row[j] or "")
-                return ""
-
-            # —— 常规行：按行标签取值
-            def fill_one(logical_key: str, pat: re.Pattern):
-                if filled[logical_key]:
-                    return
-                ridx = _find_row_by_label(grid, pat)
-                v = take_row_val(ridx)
-                if v:
-                    result[logical_key] = v
-                    filled[logical_key] = True
-
-            fill_one("外径", ROW_PATTERNS["外径"])
-            fill_one("弹性模量", ROW_PATTERNS["弹性模量"])
-            fill_one("膨胀系数", ROW_PATTERNS["膨胀系数"])
-            fill_one("计算重量", ROW_PATTERNS["计算重量"])
-            fill_one("额定拉断力", ROW_PATTERNS["额定拉断力"])
-            fill_one("安全系数", ROW_PATTERNS["安全系数"])
-
-            # —— 截面积块（优先“总/合计”，否则块内最后一个 mm²）
-            if not filled["总截面"]:
-                ridx_blk = _find_row_by_label(grid, ROW_PATTERNS["_截面积块"])
-                if ridx_blk is not None:
-                    v = _find_total_in_block(grid, ridx_blk + 1, j, max_down=8)
-                    if v:
-                        result["总截面"] = v
-                        filled["总截面"] = True
-                else:
-                    # 有些表直接“总截面(mm2)”一行
-                    ridx = _find_row_by_label(grid, ROW_PATTERNS["总截面"])
-                    v = take_row_val(ridx)
-                    if v:
-                        result["总截面"] = v
-                        filled["总截面"] = True
-
-            # 如果这一张表已经补齐了所有想要的键，可以提前结束整个函数
-            if all(filled.values()):
-                return result
-
-        # 继续看下一张表，累加还没填的键
-        if all(filled.values()):
-            break
-
-    return result
-
 # ================= 输出字段 =================
 PARAMS = [
     # 文本-only
@@ -411,7 +309,9 @@ PARAMS = [
     # 导线
     "导线型号", "导线型号_全部",
     "导线总截面", "导线外径", "导线弹性模量", "导线膨胀系数",
-    "导线计算重量", "导线额定拉断力", "导线安全系数",
+    "导线计算重量",
+    "导线计算重量_单位",
+    "导线额定拉断力", "导线安全系数",
 
     # 地线
     "地线型号",
@@ -510,6 +410,10 @@ def remove_units_except_special_shapes(data: dict) -> dict:
     # 遍历字典
     result = {}
     for key, value in data.items():
+        # 这个字段不格式化，保留原值
+        if key == '导线计算重量_单位':
+            result[key] = value
+            continue
         if value is None:
             result[key] = None
         elif isinstance(value, str):
@@ -614,6 +518,36 @@ def collect_org_candidates(text: str) -> Tuple[str, Dict[str, List[str]]]:
 
     window_text = "\n".join(window_lines[:80])  # 控制窗口大小
     return window_text, cands
+
+def build_window(lines: list[str],
+                 triggers: list[str],
+                 regexes: list[re.Pattern] | None = None,
+                 before: int = 1, after: int = 2,
+                 max_chars: int = 4000) -> str:
+    try:
+        if current_app:
+            max_chars = int(current_app.config.get("LLM_MAX_CHARS", max_chars))
+    except Exception:
+        pass
+
+    hit_idx = set()
+    # A) 触发词邻近
+    for i, ln in enumerate(lines):
+        if any(t in ln for t in triggers):
+            for j in range(max(0, i-before), min(len(lines), i+after+1)):
+                hit_idx.add(j)
+    # B) 正则邻近
+    if regexes:
+        for i, ln in enumerate(lines):
+            if any((p.search(ln) if hasattr(p, "search") else False) for p in regexes):
+                for j in range(max(0, i-before), min(len(lines), i+after+1)):
+                    hit_idx.add(j)
+
+    if not hit_idx:
+        text = "\n".join(lines)
+    else:
+        text = "\n".join(lines[i] for i in sorted(hit_idx))
+    return text[:max_chars]
 
 def extract_orgs_via_llm(text: str, app_config: dict) -> dict:
     """
@@ -759,6 +693,8 @@ def extract(doc_path: str) -> Dict[str, str]:
             out["导线弹性模量"] = vals.get("弹性模量", "")
             out["导线膨胀系数"] = vals.get("膨胀系数", "")
             out["导线计算重量"] = vals.get("计算重量", "")
+            out["导线计算重量_单位"] = vals.get("计算重量_单位", "")
+            print(f"计算重量_单位：{vals.get("计算重量_单位", "")}")
             out["导线额定拉断力"] = vals.get("额定拉断力", "")
             out["导线安全系数"] = vals.get("安全系数", "")
 
@@ -801,7 +737,371 @@ def extract(doc_path: str) -> Dict[str, str]:
     # 施工单位名称、建设管理单位名称、 设计单位名称、监理单位名称
     org_str =  extract_org_fields_for_doc(text)
     out.update(org_str)
-    return remove_units_except_special_shapes(out)
+    # 去除单位
+    out = remove_units_except_special_shapes(out)
+    # 这里统一计算书单位，主要是根据 导线计算重量_单位 kg/km  反算 导线计算重量
+    _weight =  normalize_conductor_weight(out)
+    return out
+
+
+_NUM_RE = re.compile(r"[-+]?\d+(?:\.\d+)?")
+
+def _parse_number(val: Any) -> Optional[float]:
+    """从字符串/数字中提取数值（去除逗号、空格、中文逗号等）。"""
+    if val is None:
+        return None
+    if isinstance(val, (int, float)):
+        return float(val)
+    s = str(val).strip().replace(",", "").replace("，", "").replace(" ", "")
+    m = _NUM_RE.search(s)
+    return float(m.group(0)) if m else None
+
+def _norm_unit_tokens(u: str) -> tuple[Optional[str], Optional[str]]:
+    """
+    将单位字符串规范为 (mass_unit, length_unit) 形式。
+    mass ∈ {kg, g, mg, t}；length ∈ {km, m}
+    兼容：'kg/km'、'kg／km'、'kg·km^-1'、'每米kg'（极少见）等宽字符/变体。
+    """
+    if not u:
+        return None, None
+    s = str(u).lower()
+    s = s.replace("／", "/").replace("·", "/").replace("per", "/").replace("每", "/")
+    # 允许出现 'km^-1' / 'm^-1'
+    s = s.replace("km^-1", "/km").replace("m^-1", "/m")
+
+    # 质量单位映射
+    mass_map = {
+        "kg": "kg", "千克": "kg",
+        "g": "g", "克": "g",
+        "mg": "mg",
+        "t": "t", "吨": "t",
+    }
+    # 长度单位映射
+    len_map = {
+        "km": "km", "千米": "km", "公里": "km",
+        "m": "m", "米": "m",
+    }
+
+    mass = None
+    length = None
+    for k, v in mass_map.items():
+        if k in s:
+            mass = v
+            break
+    for k, v in len_map.items():
+        if re.search(rf"(?:/|^|\b){re.escape(k)}(?:$|\b)", s):
+            length = v
+            break
+    # 如果没有找到分母长度单位，但字符串里只出现一个长度词，也接受
+    if not length:
+        for k, v in len_map.items():
+            if k in s:
+                length = v
+                break
+    return mass, length
+
+def normalize_conductor_weight(
+    out: Dict[str, Any],
+    weight_key: str = "导线计算重量",
+    unit_key: str = "导线计算重量_单位",
+    target_unit: str = "kg/km",
+    decimals: Optional[int] = 2,
+) -> Dict[str, Any]:
+    """
+    将 out[weight_key] 按 out[unit_key] 统一换算为 kg/km，并把 out[unit_key] 设为 'kg/km'。
+    - 支持：kg/m、kg/km、g/m、t/km、t/m、mg/m 等。
+    - 若 unit 缺失或无法识别，则不改动（安全回退）。
+    """
+    if not isinstance(out, dict):
+        return out
+
+    val = _parse_number(out.get(weight_key))
+    unit = out.get(unit_key)
+    if val is None or not unit:
+        return out  # 没值或没单位，保持原样
+
+    mass_u, len_u = _norm_unit_tokens(str(unit))
+    if not mass_u or not len_u:
+        return out  # 单位无法识别，保持原样
+
+    # 质量 -> kg
+    mass_factor = {
+        "kg": 1.0,
+        "g": 1e-3,
+        "mg": 1e-6,
+        "t": 1000.0,
+    }[mass_u]
+
+    # “每长度”从 /m 或 /km 转到 /km
+    length_factor = {
+        "km": 1.0,
+        "m": 1000.0,   # x per m -> x * 1000 per km
+    }[len_u]
+
+    v_kg_per_km = val * mass_factor * length_factor
+
+    if decimals is not None:
+        v_kg_per_km = round(v_kg_per_km, decimals)
+
+    out[weight_key] = v_kg_per_km
+    out[unit_key] = target_unit
+    return out
+
+
+# === Patch for extract_design_spec_v2.py (minimal changes) ===
+# 1) 新增：单位提取工具 & 行+列查找
+UNIT_IN_PARENS = re.compile(r"[（(]\s*([^()（）]+?)\s*[)）]")
+
+def _extract_unit_from_label(label_text: str) -> str:
+    # 从“标签单元格”中提取单位，如 '计算重量（kg/km）' -> 'kg/km'
+    if not label_text:
+        return ""
+    m = UNIT_IN_PARENS.search(label_text)
+    return (m.group(1) or "").strip() if m else ""
+
+def _find_row_and_label_col(grid: list[list[str]], pat: re.Pattern, prefer_left=True) -> tuple[int|None, int|None, str]:
+    # 返回匹配该行标签的 (行号, 列号, 标签文本)；对左侧列命中给予优先
+    best = (None, None, "")
+    best_score = 10**9
+    for r, row in enumerate(grid):
+        for c, cell in enumerate(row):
+            if not cell:
+                continue
+            if pat.search(cell):
+                score = c if prefer_left else 0
+                if score < best_score:
+                    best = (r, c, cell)
+                    best_score = score
+    return best
+
+# 2) 小改：支持“计算截面(无‘面积’字样)”；其余保持不变
+ROW_PATTERNS.update({
+    "总截面": re.compile(r"(?:计算)?\s*截面(?:积)?|总截面", re.I),
+    "_截面积块": re.compile(r"计算?\s*截面(?:积)?", re.I),
+})
+
+# 3) 小改：截面积块取值逻辑更稳健（优先“总/合计”，否则块内最后一个数字；不再强依赖 mm² 出现在单元格里）
+def _first_number_any(s: str) -> str | None:
+    if not s:
+        return None
+    m = re.search(NUM, (s or "").replace(" ", ""))
+    return m.group(0) if m else None
+
+_STOP_AFTER_BLOCK = re.compile(r"(外径|直径|弹性模量|膨胀|最大使用应力|平均运行应力|计算重量|拉断力|安全系数)", re.I)
+def _find_total_in_block(grid: list[list[str]], start_r: int, col_j: int, max_down: int = 4) -> str | None:
+    # 仅在 '计算截面(积)' 块内部扫描；优先“总/合计”，否则取块内该列最后一个数字
+    # 1) 找“总/合计”
+    for rr in range(start_r, min(start_r + max_down, len(grid))):
+        row = grid[rr]
+        left = " ".join((row[0] or "", row[1] or "")) if len(row) >= 2 else (row[0] if row else "")
+        if _STOP_AFTER_BLOCK.search(left or ""):
+            break
+        if ROW_PATTERNS["_总行"].search((left or "").strip()):
+            raw = row[col_j] if col_j < len(row) else ""
+            v = _first_number_any(raw)
+            if v:
+                return v
+
+    # 2) 次优：块内同列的“数字”，直到遇到下一参数行为止；取最后一个视为合计
+    cand = []
+    for rr in range(start_r, min(start_r + max_down, len(grid))):
+        row = grid[rr]
+        left = " ".join((row[0] or "", row[1] or "")) if len(row) >= 2 else (row[0] if row else "")
+        if _STOP_AFTER_BLOCK.search(left or ""):
+            break
+        raw = row[col_j] if col_j < len(row) else ""
+        v = _first_number_any(raw)
+        if v:
+            cand.append(v)
+    if cand:
+        return cand[-1]
+    return None
+
+
+
+# === Delta Patch for extract_design_spec_v3.py (safe, minimal) ===
+# Place this block **after** your previous patch helpers (UNIT_IN_PARENS, _find_row_and_label_col, etc.)
+
+# 0) Strengthen '_总行' to recognize '总截面/总截面积'
+ROW_PATTERNS["_总行"] = re.compile(r"(总截面|总截面积|合计|\b总\b)", re.I)
+def _find_row_and_label_col_strict(grid: list[list[str]], pats: list[re.Pattern], forbid: re.Pattern|None=None) -> tuple[int|None, int|None, str]:
+    # Like _find_row_and_label_col, but tries patterns in order and forbids labels that match 'forbid'
+    best = (None, None, "")
+    best_score = 10**9
+    for pat in pats:
+        for r, row in enumerate(grid):
+            for c, cell in enumerate(row):
+                if not cell:
+                    continue
+                if pat.search(cell) and (forbid is None or not forbid.search(cell)):
+                    score = c
+                    if score < best_score:
+                        best = (r, c, cell)
+                        best_score = score
+        if best[0] is not None:
+            break
+    return best
+
+def _is_gen_times_diameter_label(s: str) -> bool:
+    # Match '根×直径' / '股×直径' / '根数×直径' / '根数/直径' / '股数×直径' etc.
+    # Accept separators: × x * / ／
+    return bool(re.search(r"(根|股|根数|股数)\s*(?:[×x*/／]|/)\s*直径", s or "", re.I))
+
+def _is_gen_times_diameter_like(s: str) -> bool:
+    # Also treat labels containing both '根|股' and '直径' with a non-word separator as 'like'
+    return bool(re.search(r"(根|股|根数|股数).{0,6}直径", s or "", re.I))
+
+def _prefer_outer_diameter_row(grid: list[list[str]], j: int) -> tuple[int|None, str]:
+    # Prefer rows whose labels are (计算外径|外径|^直径\(mm\)$), but exclude any '根/股×直径' like labels.
+    candidates: list[tuple[int, str, int]] = []
+    pri_patterns = [
+        (re.compile(r"计算?\s*外径", re.I), 1),
+        # 使用单词边界和负向条件
+        (re.compile(r"\b(?!根|股|根数|股数)\w*外径\b", re.I), 2),
+        (re.compile(r"^\s*直径\s*[(（]?\s*mm\s*[)）]?\s*$", re.I), 3),
+        (ROW_PATTERNS["外径"], 9),
+    ]
+    for r, row in enumerate(grid):
+        label = " ".join((row[0] or "", row[1] or "")) if len(row) >= 2 else (row[0] if row else "")
+        if not label:
+            continue
+        if _is_gen_times_diameter_label(label) or _is_gen_times_diameter_like(label):
+            continue  # skip '根/股×直径'
+        for pat, rank in pri_patterns:
+            if pat.search(label):
+                candidates.append((r, label, rank))
+                break
+    if not candidates:
+        return (None, "")
+    candidates.sort(key=lambda x: x[2])
+    rpick, lbl, _ = candidates[0]
+    return (rpick, lbl)
+
+def _value_looks_like_outer_diameter_scalar(v: str) -> bool:
+    s = (v or "").strip()
+    if not s:
+        return False
+    # 出现“× x * ／ /”这类分隔符 → 不是外径（通常是“股/根×直径”或“24/3.60”）
+    if re.search(r"[×x*/／/]", s):
+        return False
+    # 如果字符串里包含不止一个数字段，也视为非外径（如 24/3.60、19×3.15）
+    nums = re.findall(r"\d+(?:\.\d+)?", s)
+    if len(nums) != 1:
+        return False
+    return True
+
+
+def extract_by_model_from_tables(tables: list[list[list[str]]], model: str) -> dict[str, str]:
+    if not model:
+        return {}
+
+    wanted_keys = ["总截面", "外径", "弹性模量", "膨胀系数", "计算重量", "额定拉断力", "安全系数"]
+    filled = {k: False for k in wanted_keys}
+    result: dict[str, str] = {}
+
+    model_norm = _normalize_model_for_match(model)
+
+    for grid in tables:
+        if not grid:
+            continue
+
+        model_cells = _find_model_cells(grid, model_norm)
+        if not model_cells:
+            continue
+
+        for (r_model, c_model) in model_cells:
+            j = c_model  # value column is the model column
+
+            def take_row_val(row_idx: int | None) -> str:
+                if row_idx is None:
+                    return ""
+                row = grid[row_idx]
+                if j < len(row):
+                    return cleanup_value(row[j] or "")
+                return ""
+
+            # 外径（排除根/股×直径）
+            if not filled["外径"]:
+                ridx, cidx, label_text = _find_row_and_label_col(grid, ROW_PATTERNS["外径"])
+                pick = take_row_val(ridx)
+                if pick and label_text and (
+                        _is_gen_times_diameter_label(label_text) or _is_gen_times_diameter_like(label_text)):
+                    ridx2, label2 = _prefer_outer_diameter_row(grid, j)
+                    pick2 = take_row_val(ridx2)
+                    if pick2:
+                        pick, label_text = pick2, label2
+                if not pick:
+                    ridx2, label2 = _prefer_outer_diameter_row(grid, j)
+                    pick2 = take_row_val(ridx2)
+                    if pick2:
+                        pick, label_text = pick2, label2
+
+                # NEW：值级别过滤，防止 '19×3.15' / '24/3.60' 这种被当作外径
+                if pick and not _value_looks_like_outer_diameter_scalar(pick):
+                    pick = ""
+
+                if pick:
+                    result["外径"] = pick
+                    unit = _extract_unit_from_label(label_text)
+                    if unit: result["外径_单位"] = unit
+                    filled["外径"] = True
+
+            # ---- 其余通用字段 ----
+            def fill_one(logical_key: str, pat: re.Pattern):
+                if filled[logical_key]:
+                    return
+                ridx, cidx, label_text = _find_row_and_label_col(grid, pat)
+                v = take_row_val(ridx)
+                if v:
+                    result[logical_key] = v
+                    unit = _extract_unit_from_label(label_text)
+                    if unit:
+                        result[f"{logical_key}_单位"] = unit
+                    filled[logical_key] = True
+
+            fill_one("弹性模量", ROW_PATTERNS["弹性模量"])
+            fill_one("膨胀系数", ROW_PATTERNS["膨胀系数"])
+            fill_one("计算重量", ROW_PATTERNS["计算重量"])
+            fill_one("额定拉断力", ROW_PATTERNS["额定拉断力"])
+            fill_one("安全系数", ROW_PATTERNS["安全系数"])
+
+            # ---- 截面积块：优先“总/合计”行；否则块内同列最后一个数字；
+            # 当匹配到的是“截面积(块标题)”而非“总/合计”时，从下一行开始扫描块内求值
+            if not filled["总截面"]:
+                ridx_blk, cidx_blk, label_txt = _find_row_and_label_col(grid, ROW_PATTERNS["_截面积块"])
+                if ridx_blk is not None:
+                    v = _find_total_in_block(grid, ridx_blk + 1, j, max_down=8)
+                    if v:
+                        result["总截面"] = v
+                        unit = _extract_unit_from_label(label_txt)
+                        if unit:
+                            result["总截面_单位"] = unit
+                        filled["总截面"] = True
+                if not filled["总截面"]:
+                    ridx2, cidx2, label2 = _find_row_and_label_col(grid, ROW_PATTERNS["总截面"])
+                    if ridx2 is not None:
+                        if label2 and "截面" in label2 and not re.search(r"(总|合计)", label2):
+                            v = _find_total_in_block(grid, ridx2 + 1, j, max_down=8)
+                        else:
+                            v = take_row_val(ridx2)
+                        if v:
+                            result["总截面"] = v
+                            unit = _extract_unit_from_label(label2)
+                            if unit:
+                                result["总截面_单位"] = unit
+                            filled["总截面"] = True
+
+            if all(filled.values()):
+                return result
+
+        if all(filled.values()):
+            break
+
+    return result
+# === End of Delta Patch ===
+
+
+
 
 if __name__ == "__main__":
     # 自测：替换本地路径

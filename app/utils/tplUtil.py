@@ -12,11 +12,9 @@ from typing import Optional, Dict, Any, Union
 import requests
 
 from app.extensions.registry_plugin import REGISTRY, load_plugins, detect_and_run_plugins_v2
-from app.utils import workflow_clip_contents
+from app.utils.attach_units import attach_units_for_calc
 from app.utils.baseUtil import bimports, bpath, try_eval
 from app.utils.build_all_data import align_options_excluding_selected, fill_options_from_config
-from app.utils.files_mapping_util import attach_display_names
-from app.utils.layerouted import layerouted_fwbgs_v8
 from app.utils.sankuaUtil import huitu_thread_pool_executor, tiqu_prompt, tiqu_thread_pool_executor, tuili_prompt, \
     tuili_thread_pool_executor, count_set
 from app.utils.tableUtil import pick_lin_shi_heng_liang_version
@@ -1000,6 +998,8 @@ def tpl_tuili_v8(tpl_content: str, tiankong_data: dict, config_filename: str, pr
 
     logger.info("计算书开始")
     count_param = {**default_data, **jisuan_data, **tuili_data, **tiankong_data}
+    # 更新传给计算书的单位
+    attach_units_for_calc(count_param)
     if scheme_type == "跨输电线":
         scheme_type = "1"
     elif scheme_type == "跨铁路":
