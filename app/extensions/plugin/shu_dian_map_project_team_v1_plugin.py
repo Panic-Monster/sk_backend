@@ -5,12 +5,12 @@ import re
 from typing import Dict, Any, Iterable
 
 from app.extensions.registry_plugin import register_plugin, MatchResult, resolve_local_docx_path
-from app.extensions.shudianxian.extract_map_project_team_v1 import (
+from app.extensions.shudianxian.shu_dian_extract_map_project_team_v1 import (
     extract as extract_team_base,
     PARAMS as TEAM_PARAMS,
 )
-from app.extensions.shudianxian.extract_project_team_change_rules_v1 import extract_changes
-from app.extensions.shudianxian.extract_project_team_merge import merge_base_and_changes, same_project
+from app.extensions.shudianxian.shu_dian_extract_project_team_change_rules_v1 import extract_changes
+from app.extensions.shudianxian.shu_dian_extract_project_team_merge import merge_base_and_changes, same_project
 from app.utils.content_matcher import match_score_v2
 
 # 命中“成立文件”的匹配规则

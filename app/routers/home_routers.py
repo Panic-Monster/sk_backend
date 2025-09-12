@@ -431,7 +431,10 @@ def start_document_review_task_v7_sync(task_id: str, files: list, intention_data
             if file_path is None:
                 logger.error("文件路径不存在")
 
-            _ , text_blocks= parse_word_file(file_path, "section")
+            logger.info("开始切片")
+            t1 = time.time()
+            _ , text_blocks = parse_word_file(file_path, "section")
+            logger.info(f"切片结束，耗时：{time.time() - t1}")
 
             logger.info(f"方案编制时间：{_}")
             # Step‑2 并发审查  #
@@ -708,8 +711,9 @@ def start_document_review_task_v7_sync(task_id: str, files: list, intention_data
                 })
         finally:
             if file_path and os.path.exists(file_path):
+                pass
                 # os.remove(file_path)
-                logger.info(f"[{task_id}] 临时文件已清理：{file_path}")
+                # logger.info(f"[{task_id}] 临时文件已清理：{file_path}")
     # 以守护线程后台运行
     threading.Thread(target=run_task, daemon=True).start()
 

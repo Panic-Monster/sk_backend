@@ -10,7 +10,7 @@ from typing import Dict, Any, Iterable
 from app.extensions.registry_plugin import (
     register_plugin, MatchResult, resolve_local_docx_path
 )
-from app.extensions.shudianxian.extract_emergency_team_v8 import extract_from_docx
+from app.extensions.shudianxian.shu_dian_extract_emergency_team_v8 import extract_from_docx
 from app.utils.content_matcher import match_score_v2
 
 # ===== 可调参数 =========================================

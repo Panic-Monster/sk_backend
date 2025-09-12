@@ -5,7 +5,7 @@ import logging
 from typing import Dict, Any
 
 from app.extensions.registry_plugin import register_plugin, MatchResult, resolve_local_docx_path
-from app.extensions.shudianxian.extract_site_survey_rules_v7 import extract as extract_powerline, PARAMS as SS_PARAMS
+from app.extensions.shudianxian.shu_dian_extract_site_survey_rules_v7 import extract as extract_powerline, PARAMS as SS_PARAMS
 from app.utils.content_matcher import match_score_v2
 from app.utils.kancha_docx2html_v3 import docx2html_plugin
 import re

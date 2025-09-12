@@ -5,7 +5,7 @@
 只使用标准库，直接解析 docx 的 word/document.xml。
 
 运行示例：
-python extract_emergency_team_v8.py --dir "D:/docs" --max_members 10 --vice_mode drop_rest
+python shu_dian_extract_emergency_team_v8.py --dir "D:/docs" --max_members 10 --vice_mode drop_rest
 
 vice_mode：
 - drop_rest（默认）：只保留首位副组长，其余忽略；

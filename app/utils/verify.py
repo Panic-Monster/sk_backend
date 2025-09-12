@@ -1,61 +1,15 @@
+from importlib.resources import contents
 from pathlib import Path
-import json
-import os
+from docx import Document
+from docx.shared import Pt, RGBColor, Cm, Inches
+from docx.enum.text import WD_PARAGRAPH_ALIGNMENT, WD_TAB_ALIGNMENT
+from docx.oxml.ns import qn
+from docx.opc.exceptions import PackageNotFoundError
 import platform
 import subprocess
-from pathlib import Path
-
-import pymupdf as fitz  # PyMuPDF - this is the correct import
-from docx import Document
-from docx.enum.text import WD_PARAGRAPH_ALIGNMENT
-from docx.oxml.ns import qn
-from docx.shared import Pt, Cm
+import os, json
 from docx2pdf import convert
-
-
-def check_document_format(doc_path):
-    """
-    检查Word文档格式：
-    1. 标题格式：一级标题(宋体三号加粗)、二级标题(宋体四号加粗)
-    2. 正文格式：宋体四号
-    3. 图片说明：图片下一行(宋体五号加粗)
-    4. 表格格式：
-      - 表格上方文字(宋体五号加粗)
-      - 表头(宋体小四、加粗、居中、背景色CCFFFF)
-      - 表格内容(宋体五号、居中)
-    5. 页眉页脚：从第二页开始(五号、居中)
-    6. 页面边距：上2cm、下3cm、左2.8cm、右2.6cm
-    """
-    doc = Document(doc_path)
-
-    print("=== 开始文档格式检查 ===")
-    verify_data = ""
-    # 检查标题和正文格式
-    print("\n=== 标题和正文格式检查 ===")
-    verify_data += check_headings_and_text_format(doc)
-
-    # 检查目录内容格式
-    print("\n=== 目录内容格式检查 ===")
-    # check_toc_format(doc)
-
-    # 检查图片说明格式
-    print("\n=== 图片说明格式检查 ===")
-    verify_data += check_image_captions(doc)
-
-    # 检查表格格式
-    print("\n=== 表格格式检查 ===")
-    verify_data += check_table_formats(doc)
-    # print(verify_data)
-    # 检查页眉页脚
-    print("\n=== 页眉页脚检查 ===")
-    verify_data += check_headers_and_footers(doc)
-
-    # 检查页面边距
-    print("\n=== 页面边距检查 ===")
-    verify_data += check_page_margins(doc)
-
-    print("\n=== 检查完成 ===")
-    return verify_data
+import pymupdf as fitz  # PyMuPDF - this is the correct import
 
 
 def get_skip_paragraph_indices(doc):
@@ -127,29 +81,44 @@ def check_headings_and_text_format(doc):
         else:
             style_type = 'body'
         style = styles[style_type]
+        # 在 Linux 下同一段落常被拆成多个 runs，逐 run 直接追加会重复。
+        # 这里按段落聚合一次性输出每类问题。
+        font_mismatch = False
+        size_mismatch = None  # 记录一个代表性的实际字号
+        bold_missing = False
+        bold_unexpected = False
         for run in para.runs:
             font = run.font
             actual_font_cn = get_chinese_font(run)
             if actual_font_cn and actual_font_cn != style['font_cn']:
-                problems.append({
-                    'text': para.text[:30],
-                    'desc': f"{style['name']}段落 {i + 1} 中文字体应为{style['font_cn']}，实际为: {actual_font_cn}"
-                })
+                font_mismatch = True
             if font.size and abs(font.size.pt - style['size'].pt) > 0.1:
-                problems.append({
-                    'text': para.text[:30],
-                    'desc': f"{style['name']}段落 {i + 1} 字号不正确(应为{style['size'].pt}磅)，实际为: {font.size.pt}磅"
-                })
+                if size_mismatch is None:
+                    size_mismatch = font.size.pt
             if style['bold'] and not font.bold:
-                problems.append({
-                    'text': para.text[:30],
-                    'desc': f"{style['name']}段落 {i + 1} 应为加粗"
-                })
+                bold_missing = True
             elif not style['bold'] and font.bold:
-                problems.append({
-                    'text': para.text[:30],
-                    'desc': f"{style['name']}段落 {i + 1} 不应为加粗"
-                })
+                bold_unexpected = True
+        if font_mismatch:
+            problems.append({
+                'text': para.text[:30],
+                'desc': f"{style['name']}段落 {i + 1} 中文字体应为{style['font_cn']}"
+            })
+        if size_mismatch is not None:
+            problems.append({
+                'text': para.text[:30],
+                'desc': f"{style['name']}段落 {i + 1} 字号不正确(应为{style['size'].pt}磅)，实际为: {size_mismatch}磅"
+            })
+        if bold_missing:
+            problems.append({
+                'text': para.text[:30],
+                'desc': f"{style['name']}段落 {i + 1} 应为加粗"
+            })
+        if bold_unexpected:
+            problems.append({
+                'text': para.text[:30],
+                'desc': f"{style['name']}段落 {i + 1} 不应为加粗"
+            })
     return problems
 
 
@@ -174,30 +143,34 @@ def check_image_captions(doc):
         if any(is_picture_run(run) for run in para.runs):
             next_para = doc.paragraphs[i + 1] if i + 1 < len(doc.paragraphs) else None
             if next_para and next_para.text.strip():
+                font_mismatch = False
+                size_mismatch = None
+                bold_missing = False
                 for run in next_para.runs:
                     font = run.font
-                    # 检查中文字体
                     actual_font_cn = get_chinese_font(run)
                     if actual_font_cn and actual_font_cn != expected_style['font_cn']:
-                        problems.append({
-                            'text': f"{next_para.text.strip()}",
-                            'desc': f"字体应为宋体，实际为: {actual_font_cn}"
-                        })
-                        # print(f"图片说明段落 {i+2} ('{next_para.text[:20]}...') 中文字体不是宋体，实际为: {actual_font_cn}")
-                    # 检查字号
+                        font_mismatch = True
                     if font.size and abs(font.size.pt - expected_style['size'].pt) > 0.1:
-                        problems.append({
-                            'text': f"{next_para.text.strip()}",
-                            'desc': f"字号应为五号(10.5磅)，实际为: {font.size.pt}"
-                        })
-                        # print(f"图片说明段落 {i+2} ('{next_para.text[:20]}...') 字号不是五号(10.5磅)，实际为: {font.size.pt}磅")
-                    # 检查加粗
+                        if size_mismatch is None:
+                            size_mismatch = font.size.pt
                     if not font.bold:
-                        problems.append({
-                            'text': f"{next_para.text.strip()}",
-                            'desc': f"应为加粗"
-                        })
-                        # print(f"图片说明段落 {i+2} ('{next_para.text[:20]}...') 应为加粗")
+                        bold_missing = True
+                if font_mismatch:
+                    problems.append({
+                        'text': f"{next_para.text.strip()}",
+                        'desc': f"字体应为宋体"
+                    })
+                if size_mismatch is not None:
+                    problems.append({
+                        'text': f"{next_para.text.strip()}",
+                        'desc': f"字号应为五号(10.5磅)，实际为: {size_mismatch}"
+                    })
+                if bold_missing:
+                    problems.append({
+                        'text': f"{next_para.text.strip()}",
+                        'desc': f"应为加粗"
+                    })
     return problems
 
 
@@ -240,24 +213,34 @@ def check_table_formats(doc):
         caption = prev_para.text.strip() if prev_para and prev_para.text else ''
         # 检查表格上方文字
         if prev_para and prev_para.text.strip():
+            font_mismatch = False
+            size_mismatch = None
+            bold_missing = False
             for run in prev_para.runs:
                 font = run.font
                 actual_font_cn = get_chinese_font(run)
                 if actual_font_cn and actual_font_cn != table_caption_style['font_cn']:
-                    problems.append({
-                        'text': f"{caption} 上方文字 {prev_para.text.strip()}",
-                        'desc': f"字体应为宋体，实际为: {actual_font_cn}"
-                    })
+                    font_mismatch = True
                 if font.size and abs(font.size.pt - table_caption_style['size'].pt) > 0.1:
-                    problems.append({
-                        'text': f"{caption} 上方文字 {prev_para.text.strip()}",
-                        'desc': f"字号应为五号(10.5磅)，实际为: {font.size.pt}磅"
-                    })
+                    if size_mismatch is None:
+                        size_mismatch = font.size.pt
                 if not font.bold:
-                    problems.append({
-                        'text': f"{caption} 上方文字 {prev_para.text.strip()}",
-                        'desc': f"应为加粗"
-                    })
+                    bold_missing = True
+            if font_mismatch:
+                problems.append({
+                    'text': f"{caption} 上方文字 {prev_para.text.strip()}",
+                    'desc': f"字体应为宋体"
+                })
+            if size_mismatch is not None:
+                problems.append({
+                    'text': f"{caption} 上方文字 {prev_para.text.strip()}",
+                    'desc': f"字号应为五号(10.5磅)，实际为: {size_mismatch}磅"
+                })
+            if bold_missing:
+                problems.append({
+                    'text': f"{caption} 上方文字 {prev_para.text.strip()}",
+                    'desc': f"应为加粗"
+                })
         header_rows = set()
         max_header_rows = min(3, len(table.rows))
         for row_idx in range(max_header_rows):
@@ -305,24 +288,36 @@ def check_table_formats(doc):
                 for para in cell.paragraphs:
                     if not para.text.strip():
                         continue
+                    font_mismatch = False
+                    size_mismatch = None
+                    bold_missing = False
                     for run in para.runs:
                         font = run.font
                         actual_font_cn = get_chinese_font(run)
                         if actual_font_cn and actual_font_cn != header_style['font_cn']:
-                            problems.append({
-                                'text': f"{caption} 第{row_idx + 1}行第{col_idx + 1}列 {para.text.strip()}",
-                                'desc': f"中文字体应为宋体，实际为: {actual_font_cn}"
-                            })
+                            font_mismatch = True
                         if font.size and abs(font.size.pt - header_style['size'].pt) > 0.1:
-                            problems.append({
-                                'text': f"{caption} 第{row_idx + 1}行第{col_idx + 1}列 {para.text.strip()}",
-                                'desc': f"字号应为小四(12磅)，实际为: {font.size.pt}磅"
-                            })
+                            if size_mismatch is None:
+                                size_mismatch = font.size.pt
                         if not font.bold:
-                            problems.append({
-                                'text': f"{caption} 第{row_idx + 1}行第{col_idx + 1}列 {para.text.strip()}",
-                                'desc': f"应为加粗"
-                            })
+                            bold_missing = True
+                    if font_mismatch:
+                        problems.append({
+                            'text': f"{caption} 第{row_idx + 1}行第{col_idx + 1}列 {para.text.strip()}",
+                            'desc': f"中文字体应为宋体"
+                        })
+                    if size_mismatch is not None:
+                        problems.append({
+                            'text': f"{caption} 第{row_idx + 1}行第{col_idx + 1}列 {para.text.strip()}",
+                            'desc': f"字号应为小四(12磅)，实际为: {size_mismatch}磅"
+                        })
+                    if not bold_missing:
+                        pass
+                    else:
+                        problems.append({
+                            'text': f"{caption} 第{row_idx + 1}行第{col_idx + 1}列 {para.text.strip()}",
+                            'desc': f"应为加粗"
+                        })
                         # if para.alignment != header_style['alignment']:
                         #     problems.append({
                         #         'text': f"{caption} 第{row_idx+1}行第{col_idx+1}列 {para.text.strip()}",
@@ -362,19 +357,26 @@ def check_table_formats(doc):
                 for para in cell.paragraphs:
                     if not para.text.strip():
                         continue
+                    font_mismatch = False
+                    size_mismatch = None
                     for run in para.runs:
                         font = run.font
                         actual_font_cn = get_chinese_font(run)
                         if actual_font_cn and actual_font_cn != cell_style['font_cn']:
-                            problems.append({
-                                'text': f"{caption} 第{row_idx + 1}行第{col_idx + 1}列 {para.text.strip()}",
-                                'desc': f"字体应为宋体，实际为: {actual_font_cn}"
-                            })
+                            font_mismatch = True
                         if font.size and abs(font.size.pt - cell_style['size'].pt) > 0.1:
-                            problems.append({
-                                'text': f"{caption} 第{row_idx + 1}行第{col_idx + 1}列 {para.text.strip()}",
-                                'desc': f"字号应为五号(10.5磅)，实际为: {font.size.pt}磅"
-                            })
+                            if size_mismatch is None:
+                                size_mismatch = font.size.pt
+                    if font_mismatch:
+                        problems.append({
+                            'text': f"{caption} 第{row_idx + 1}行第{col_idx + 1}列 {para.text.strip()}",
+                            'desc': f"字体应为宋体"
+                        })
+                    if size_mismatch is not None:
+                        problems.append({
+                            'text': f"{caption} 第{row_idx + 1}行第{col_idx + 1}列 {para.text.strip()}",
+                            'desc': f"字号应为五号(10.5磅)，实际为: {size_mismatch}磅"
+                        })
                     # if para.alignment != cell_style['alignment']:
                     #     problems.append({
                     #         'text': f"{caption} 第{row_idx+1}行第{col_idx+1}列 {para.text.strip()}",
@@ -603,8 +605,11 @@ def word_to_pdf(input_path, output_path):
                 # 方法2: 使用 win32com 直接操作 Word
                 try:
                     import win32com.client
+                    import pythoncom
                     import time
 
+                    # 在当前线程初始化COM，避免“尚未调用 CoInitialize”错误
+                    pythoncom.CoInitialize()
                     # 创建 Word 应用程序对象
                     word = win32com.client.Dispatch("Word.Application")
                     word.Visible = False
@@ -632,6 +637,11 @@ def word_to_pdf(input_path, output_path):
                         # 强制释放 COM 对象
                         try:
                             del word
+                        except:
+                            pass
+                        # 反初始化当前线程的COM
+                        try:
+                            pythoncom.CoUninitialize()
                         except:
                             pass
                         # 给系统一些时间来清理
@@ -831,7 +841,7 @@ def check_document_format_with_page(doc_path):
 
 
 if __name__ == "__main__":
-    docx_name_prefix = '跨高速617_2b397e45-e626-40e3-9da9-aef5b5f72536'
+    docx_name_prefix = '1.跨越运行输电线路施工方案模板（标注版）-20250901_384922fe-ccb9-441e-b535-d18de28010cf'
     # docx_name_prefix = '高速公路专项施工方案'
     docx_path = Path(f'static/test1/', f'{docx_name_prefix}.docx').resolve()
     result = check_document_format_with_page(docx_path)

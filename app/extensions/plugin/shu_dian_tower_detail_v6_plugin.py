@@ -21,14 +21,14 @@ from typing import Dict, Any, Optional, Tuple, List
 from app.extensions.registry_plugin import (register_plugin, MatchResult, resolve_local_docx_path)
 
 # === 结构化抽取与工具（v6：支持“文档顺序”） ===
-from app.extensions.shudianxian.extract_tower_detail_v6 import (
+from app.extensions.shudianxian.shu_dian_extract_tower_detail_v6 import (
     parse_docx_to_towers_with_order,   # -> (towers: Dict[str, TowerRow], order: List[str])
     build_misaligned_table,            # 使用文档顺序生成错位表
     tower_key,
     TowerRow,
 )
 # HTML 生成器（错位表）
-from app.extensions.shudianxian.extract_tower_detail_html_v1 import build_stagger_table_html
+from app.extensions.shudianxian.shu_dian_extract_tower_detail_html_v1 import build_stagger_table_html
 from app.utils.content_matcher import match_score_v2
 from app.utils.unit_normalization import merge_context
 

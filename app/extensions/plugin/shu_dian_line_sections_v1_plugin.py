@@ -12,7 +12,7 @@ import re
 from typing import Dict, Any, List, Optional
 
 from app.extensions.registry_plugin import (register_plugin, MatchResult, resolve_local_docx_path)
-from app.extensions.shudianxian.extract_line_construction_v2 import extract_line_sections_and_meta, _pick_overview
+from app.extensions.shudianxian.shu_dian_extract_line_construction_v2 import extract_line_sections_and_meta, _pick_overview
 from app.utils.content_matcher import match_score_v2
 
 logger = logging.getLogger(__name__)
