@@ -207,23 +207,18 @@ def extract_text_from_docx(file_bytes):
     return '\n'.join(full_text)
 
 
-def convertWord(docx_path, pdf_path=None, timeout=300):
+def convertWord(docx_path, pdf_path=None):
     """
     将Word文档转换为PDF，支持 Windows 和 Linux 系统。
     - Windows 优先使用 docx2pdf，其次 win32com，最后尝试 LibreOffice
     - Linux 仅支持 LibreOffice
-    :param docx_path: Word文件路径（.doc 或 .docx）
-    :param pdf_path: 目标PDF文件路径
-    :param timeout: 超时时间（秒）
+    :param input_path: Word文件路径（.doc 或 .docx）
+    :param output_path: 目标PDF文件路径
     """
     if not os.path.exists(docx_path):
         raise FileNotFoundError(f"Word 文件不存在: {docx_path}")
 
-    # 检查系统资源
-    check_system_resources()
-
     pf = platform.system()
-    logger.info(f"开始转换文档: {docx_path} -> {pdf_path}")
 
     if "Windows" in pf:
         try:
@@ -232,14 +227,12 @@ def convertWord(docx_path, pdf_path=None, timeout=300):
             from docx2pdf import convert
             pythoncom.CoInitialize()
             try:
-                with timeout_context(timeout):
-                    convert(docx_path, pdf_path)
-                logger.info("docx2pdf 转换成功")
+                convert(docx_path, pdf_path)
                 return
             finally:
                 pythoncom.CoUninitialize()
         except Exception as e:
-            logger.warning(f"docx2pdf 转换失败，尝试 win32com 方法: {e}")
+            print(f"docx2pdf 转换失败，尝试 win32com 方法: {e}")
 
         try:
             # 方法2：使用 win32com
@@ -251,14 +244,12 @@ def convertWord(docx_path, pdf_path=None, timeout=300):
             word.DisplayAlerts = False
 
             try:
-                with timeout_context(timeout):
-                    doc = word.Documents.Open(str(docx_path))
-                    doc.SaveAs(str(pdf_path), FileFormat=17)  # 17 表示 PDF
-                    doc.Close()
-                logger.info("win32com 转换成功")
+                doc = word.Documents.Open(str(docx_path))
+                doc.SaveAs(str(pdf_path), FileFormat=17)  # 17 表示 PDF
+                doc.Close()
                 return
             except Exception as inner_e:
-                logger.error(f"win32com 转换失败: {inner_e}")
+                print(f"win32com 转换失败: {inner_e}")
                 raise
             finally:
                 try:
@@ -271,7 +262,7 @@ def convertWord(docx_path, pdf_path=None, timeout=300):
                     pass
                 time.sleep(1)
         except ImportError as e:
-            logger.warning(f"win32com 不可用: {e}")
+            print(f"win32com 不可用: {e}")
 
         # 方法3：尝试使用 LibreOffice
         try:
@@ -280,13 +271,9 @@ def convertWord(docx_path, pdf_path=None, timeout=300):
                 '--headless',
                 '--convert-to', 'pdf',
                 '--outdir', os.path.dirname(pdf_path),
-                '--norestore',
-                '--nologo',
-                '--invisible',
                 str(docx_path)
             ]
-            with timeout_context(timeout):
-                subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
+            subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
             generated_pdf = os.path.join(
                 os.path.dirname(pdf_path),
@@ -294,9 +281,8 @@ def convertWord(docx_path, pdf_path=None, timeout=300):
             )
             if generated_pdf != pdf_path:
                 os.rename(generated_pdf, pdf_path)
-            logger.info("LibreOffice 转换成功")
             return
-        except (subprocess.CalledProcessError, FileNotFoundError, subprocess.TimeoutExpired) as e:
+        except (subprocess.CalledProcessError, FileNotFoundError) as e:
             raise RuntimeError(f"LibreOffice 转换失败: {e}")
 
     elif "Linux" in pf:
@@ -306,62 +292,27 @@ def convertWord(docx_path, pdf_path=None, timeout=300):
                 '--headless',
                 '--convert-to', 'pdf:writer_pdf_Export',
                 '--outdir', os.path.dirname(pdf_path),
-                '--norestore',
-                '--nologo',
-                '--invisible',
                 docx_path
             ]
+            subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
-            with timeout_context(timeout):
-                result = subprocess.run(
-                    cmd,
-                    check=True,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    timeout=timeout
-                )
-
-            # 检查输出文件
             generated_pdf = os.path.join(
                 os.path.dirname(pdf_path),
                 os.path.splitext(os.path.basename(docx_path))[0] + ".pdf"
             )
-
-            if os.path.exists(generated_pdf):
-                if generated_pdf != pdf_path:
-                    os.rename(generated_pdf, pdf_path)
-                logger.info("LibreOffice 转换成功")
-                return
-            else:
-                raise RuntimeError("转换失败: 未生成PDF文件")
-
-        except subprocess.TimeoutExpired:
-            raise DocxParserTimeoutError(f"LibreOffice 转换超时: {timeout}秒")
+            if generated_pdf != pdf_path:
+                os.rename(generated_pdf, pdf_path)
+            return
         except subprocess.CalledProcessError as e:
-            raise RuntimeError(f"LibreOffice 转换失败: {str(e)}")
-        except DocxParserTimeoutError:
-            raise
-        except Exception as e:
             raise RuntimeError(f"LibreOffice 转换失败: {str(e)}")
     else:
         raise RuntimeError(f"当前系统不支持 Word 转 PDF 操作: {pf}")
 
-
-def parse_word_file(file_path: str, parse_type: str, timeout: int = 300, max_retries: int = 3):
-    """
-    解析Word文档，支持超时控制和重试机制
-
-    Args:
-        file_path: 文档路径
-        parse_type: 解析类型 ('all', 'section', 'page', 'line')
-        timeout: 超时时间（秒）
-        max_retries: 最大重试次数
-    """
+def parse_word_file(file_path: str, parse_type: str):
     if not os.path.exists(file_path):
         raise FileNotFoundError(f"文件不存在: {file_path}")
 
     filename = os.path.basename(file_path)
-    logger.info(f"开始解析文档: {filename}")
 
     with open(file_path, 'rb') as f:
         file_bytes = f.read()
@@ -369,161 +320,118 @@ def parse_word_file(file_path: str, parse_type: str, timeout: int = 300, max_ret
     if not file_bytes:
         raise ValueError("无法获取文件内容")
 
-    # 如果只需要全部文本，直接使用python-docx
     if 'all' in parse_type:
-        logger.info("使用直接解析模式")
         return {
             "result": extract_text_from_docx(file_bytes)
         }
 
-    # 需要分页或分段解析，需要转换为PDF
     if 'section' in parse_type or 'page' in parse_type or 'line' in parse_type:
         if not filename.endswith('.docx'):
             raise ValueError(f"{filename} 不是有效的 .docx 文件")
 
-        # 重试机制
-        for attempt in range(max_retries):
-            try:
-                logger.info(f"解析尝试 {attempt + 1}/{max_retries}")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            docx_path = os.path.join(tmpdir, filename)
+            pdf_path = docx_path.replace(".docx", ".pdf")
 
-                with tempfile.TemporaryDirectory() as tmpdir:
-                    docx_path = os.path.join(tmpdir, filename)
-                    pdf_path = docx_path.replace(".docx", ".pdf")
+            with open(docx_path, 'wb') as f:
+                f.write(file_bytes)
 
-                    with open(docx_path, 'wb') as f:
-                        f.write(file_bytes)
+            convertWord(docx_path, pdf_path)
 
-                    # 尝试转换，增加超时时间
-                    current_timeout = timeout + (attempt * 60)  # 每次重试增加60秒
-                    convertWord(docx_path, pdf_path, timeout=current_timeout)
+            result_page = {}
+            result_line = []
+            section_map = {}
+            skipped_pages = []  # 存储所有跳过的页内容
+            current_section = "section_1"
+            section_index = 1
+            title_count = 0
+            found_attachment = False  # 附件:计算书
 
-                    # 解析PDF内容
-                    return parse_pdf_content(pdf_path, parse_type, filename)
+            section_char_count = 0  # 当前 section 的字符数
 
-            except (DocxParserTimeoutError, DocxParserMemoryError) as e:
-                logger.warning(f"尝试 {attempt + 1} 失败: {e}")
-                if attempt < max_retries - 1:
-                    logger.info(f"等待5秒后重试...")
-                    time.sleep(5)
-                else:
-                    logger.error("所有重试都失败了，回退到直接解析模式")
-                    # 回退到直接解析：保持与 'section' 返回类型一致
-                    fallback_text = extract_text_from_docx(file_bytes)
-                    section_map = {"section_1": [{"page_1": {"content": fallback_text}}]}
-                    return None, section_map
-            except Exception as e:
-                logger.error(f"解析失败: {e}")
-                if attempt < max_retries - 1:
-                    logger.info(f"等待5秒后重试...")
-                    time.sleep(5)
-                else:
-                    raise
+            title_pattern = re.compile(
+                r"^\s*(?:\d{1,2}|[一二三四五六七八九十]{1,3})[\.、]\s*[\u4e00-\u9fa5]{2,30}\s*$"
+            )
 
-    raise ValueError("暂不支持的解析类型")
+            date_pattern = re.compile(r"(\d{4})\s*年\s*(\d{1,2})\s*月")
 
+            first_page_lines = []
 
-def parse_pdf_content(pdf_path: str, parse_type: str, filename: str):
-    """解析PDF内容"""
-    try:
-        result_page = {}
-        result_line = []
-        section_map = {}
-        skipped_pages = []
-        current_section = "section_1"
-        section_index = 1
-        title_count = 0
-        found_attachment = False
-        section_char_count = 0
+            with fitz.open(pdf_path) as doc:
+                for i, page in enumerate(doc, start=1):
+                    lines = clean_text(page.get_text())
+                    # 获取第一页的内容
+                    if i == 1:
+                        first_page_lines = lines.copy()
+                    page_content = "\n".join(lines)
+                    page_len = len(page_content)
 
-        title_pattern = re.compile(
-            r"^\s*(?:\d{1,2}|[一二三四五六七八九十]{1,3})[\.、]\s*[\u4e00-\u9fa5]{2,30}\s*$"
-        )
-        date_pattern = re.compile(r"(\d{4})\s*年\s*(\d{1,2})\s*月")
-        first_page_lines = []
+                    if 'page' in parse_type:
+                        result_page[f"page_{i}"] = {"content": page_content}
 
-        with fitz.open(pdf_path) as doc:
-            total_pages = len(doc)
-            logger.info(f"PDF总页数: {total_pages}")
+                    if 'line' in parse_type:
+                        for j, line in enumerate(lines):
+                            if i == 1 and j == 0:
+                                result_line.append(f"【第{i}页】{line}")
+                            else:
+                                result_line.append(line)
 
-            for i, page in enumerate(doc, start=1):
-                if i % 10 == 0:  # 每10页记录一次进度
-                    logger.info(f"处理第 {i}/{total_pages} 页")
+                    if 'section' in parse_type:
+                        if re.search(r"\.{6,}", page_content):
+                            skipped_pages.append({f"page_{i}": {"content": page_content}})
+                            continue
 
-                lines = clean_text(page.get_text())
-                if i == 1:
-                    first_page_lines = lines.copy()
-                page_content = "\n".join(lines)
-                page_len = len(page_content)
+                        is_new_title = any(
+                            re.match(title_pattern, line.strip())
+                            for line in lines
+                        )
 
-                if 'page' in parse_type:
-                    result_page[f"page_{i}"] = {"content": page_content}
+                        # 标题逻辑
+                        if "附件:计算书" in page_content and not found_attachment:
+                            section_index += 1
+                            current_section = f"section_{section_index}"
+                            section_char_count = 0
+                            found_attachment = True
+                        elif is_new_title:
+                            title_count += 1
+                            if title_count > 1 and not found_attachment:
+                                section_index += 1
+                                current_section = f"section_{section_index}"
+                                section_char_count = 0
 
-                if 'line' in parse_type:
-                    for j, line in enumerate(lines):
-                        if i == 1 and j == 0:
-                            result_line.append(f"【第{i}页】{line}")
-                        else:
-                            result_line.append(line)
-
-                if 'section' in parse_type:
-                    if re.search(r"\.{6,}", page_content):
-                        skipped_pages.append({f"page_{i}": {"content": page_content}})
-                        continue
-
-                    is_new_title = any(
-                        re.match(title_pattern, line.strip())
-                        for line in lines
-                    )
-
-                    # 标题逻辑
-                    if "附件:计算书" in page_content and not found_attachment:
-                        section_index += 1
-                        current_section = f"section_{section_index}"
-                        section_char_count = 0
-                        found_attachment = True
-                    elif is_new_title:
-                        title_count += 1
-                        if title_count > 1 and not found_attachment:
+                        # 如果当前 section 已经超过 10000 字符，则拆成新的 section
+                        if section_char_count + page_len > 3000:
                             section_index += 1
                             current_section = f"section_{section_index}"
                             section_char_count = 0
 
-                    # 如果当前 section 已经超过 3000 字符，则拆成新的 section
-                    if section_char_count + page_len > 3000:
-                        section_index += 1
-                        current_section = f"section_{section_index}"
-                        section_char_count = 0
+                        section_map.setdefault(current_section, []).append(
+                            {f"page_{i}": {"content": page_content}}
+                        )
+                        section_char_count += page_len
 
-                    section_map.setdefault(current_section, []).append(
-                        {f"page_{i}": {"content": page_content}}
-                    )
-                    section_char_count += page_len
+            # 将跳过的页统一加到最前面
+            if 'section' in parse_type and skipped_pages:
+                section_map = {"section_0": skipped_pages, **section_map}
 
-        # 将跳过的页统一加到最前面
-        if 'section' in parse_type and skipped_pages:
-            section_map = {"section_0": skipped_pages, **section_map}
+            # 从第一页内容中精准提取 年 / 月
+            start_time = ''
+            for line in first_page_lines:
+                m = date_pattern.search(line)
+                if m:
+                    year = m.group(1)
+                    month = m.group(2).zfill(2)
+                    start_time = f"{year}年{month}月"
+                    break
 
-        # 从第一页内容中精准提取 年 / 月
-        start_time = ''
-        for line in first_page_lines:
-            m = date_pattern.search(line)
-            if m:
-                year = m.group(1)
-                month = m.group(2).zfill(2)
-                start_time = f"{year}年{month}月"
-                break
+            if 'section' in parse_type:
+                return start_time,section_map
+            elif 'page' in parse_type:
+                return None, result_page
+            else:
+                return None, result_line
 
-        if 'section' in parse_type:
-            return start_time, section_map
-        elif 'page' in parse_type:
-            return None, result_page
-        else:
-            return None, result_line
-
-    except Exception as e:
-        logger.error(f"解析PDF内容失败: {e}")
-        raise
-
+    raise ValueError("暂不支持的解析类型")
 
 if __name__ == '__main__':
     from pathlib import Path
