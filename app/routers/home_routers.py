@@ -395,14 +395,13 @@ def proxy_request1(subpath):
 
 # 人工智能平台千问接口代理
 # http://25.215.212.21:80/xlm-gateway-jsvhhg/sfm-api-gateway/gateway/agent/api/clearSession
-@bp.route('/api-proxy/<path:subpath>', methods=['GET', 'POST', 'PUT', 'DELETE', 'PATCH'])
+@bp.route('/api-proxy-clear/<path:subpath>', methods=['GET', 'POST', 'PUT', 'DELETE', 'PATCH'])
 def proxy_request2(subpath):
     on_url=lambda config: config.get('plantform_server')
     on_authorization=lambda config: config.get('plantform_authorization')
     user_id = request.cookies.get(current_app.config.get('LMP_CLOUD_IAS_SERVER_USER_ID_KEY'))
     resp = balance_proxy_request(user_id, request=request, subpath=subpath, on_url=on_url, on_authorization=on_authorization, timeout=3)
     return  resp
-
 
 # 核心任务入口（优化后）2025-08-05 #
 def start_document_review_task_v7_sync(task_id: str, files: list, intention_data: dict):
