@@ -1,7 +1,6 @@
 import concurrent.futures
 import json
 import logging
-import math
 import os
 import re
 import threading
@@ -22,6 +21,7 @@ from app.services.message_service import MessageService
 from app.utils.banlanceUtil import balance_proxy_request
 from app.utils.exceptions import handle_error
 from app.utils.html2docx import html_to_word
+from app.utils.model_io_pool import PerRequestLimiter, get_gate, MODEL_THREADS, MODEL_QUEUE_MULT
 from app.utils.parseWordUtil import parse_word_file
 from app.utils.redisManager import RedisManager
 from app.utils.request_with_retry_util import request_with_retry, MAX_WORKERS, ModelRequestError
@@ -30,9 +30,8 @@ from app.utils.tableUtil import render_table
 from app.utils.tplUtil import content2tpl_data, tpl_tuili_v8, tpl_tiqu_v8, TUILI_MIN_PROGRESS
 from app.utils.uploadUtil import upload_json2xlsx, upload_markdown
 from app.utils.verify import check_document_format_with_page
-from app.utils.workflow_scripts import extract_intention_data, get_request_data_v7, \
-    read_files_v7, read_files_v9, get_request_data_v8, \
-    read_param_kv_xlsx
+from app.utils.workflow_scripts import extract_intention_data, get_request_data_v8, \
+    read_param_kv_xlsx, save_file_to_static
 from owl_common.base.model import AjaxResponse
 from owl_common.descriptor.serializer import JsonSerializer
 from owl_common.owl.config import CONFIG_CACHE
@@ -323,8 +322,8 @@ def xlsx2markdown_v7():
 
 
 # 优化后（增加重试和模型切换） 2025-8-6
-@bp.route('/v7/check', methods=['POST'])
-def check_v7():
+@bp.route('/v8/check', methods=['POST'])
+def check_v8():
     # req_json = request.get_json(silent=True) or {}
     # files = req_json.get("files", [])
     # if not files:
@@ -814,5 +813,351 @@ def set_task_status(task_id: str, data: dict):
 
 
 
+# 优化后（增加重试和模型切换） 2025-09-12
+@bp.route('/v7/check', methods=['POST'])
+def check_v7():
+    # req_json = request.get_json(silent=True) or {}
+    # files = req_json.get("files", [])
+    # if not files:
+    #     return jsonify({"error": "files 不能为空"}), 400
+    #
+    # intention_data = extract_intention_data(req_json.get("intention_data", ''))
+    # is_check控制是否为审查，审查不需要传意图
+    files, intention_data, scheme_type, metadata = get_request_data_v8(request,is_check= True)
+
+    # 生成任务ID
+    task_id = uuid.uuid4().hex
+
+    # 初始化进度
+    set_task_status(task_id, {
+        "status": "pending",
+        "progress": 0,
+        "message": "任务已提交"
+    })
+    # 开启异步任务
+    start_document_review_task_v7_sync_v2(task_id, files)
+
+    return jsonify({'output': task_id})
 
 
+# 核心任务入口（优化后）2025-09-12 #
+def start_document_review_task_v7_sync_v2(task_id: str, files: list):
+    app_config = current_app.config.copy()
+    env = CONFIG_CACHE['owl.env']
+    """
+        后台异步启动文档审查任务（PDF 页面格式检查 + 大模型内容审查）。
+    """
+
+    def run_task():
+        file_path: str | None = None
+        t0 = time.time()
+        try:
+            # ---- 并发监控：统一打印方法（池级 / 进程级 / 本请求级） ----
+            def _log_pool_state(tag: str, req_done: int, req_total: int, future_format_done: bool) -> None:
+                # 池级：活跃线程 / 最大线程
+                try:
+                    pool = get_pool()
+                    max_workers = getattr(pool, "_max_workers", None)
+                except Exception:
+                    pool, max_workers = None, None
+                active_pool_threads = sum(1 for t in threading.enumerate() if str(t.name).startswith("io"))
+
+                # 全局任务飞行量（估算）
+                inflight, total_permits = None, None
+                try:
+                    gate = get_gate()
+                    total_permits = int(MODEL_THREADS) * int(MODEL_QUEUE_MULT)
+                    avail = getattr(gate, "_value", None)
+                    if isinstance(avail, int):
+                        inflight = total_permits - avail
+                except Exception:
+                    pass
+
+                # 本请求级：理论同时在跑的任务（≤ MAX_WORKERS）
+                submitted = req_total + 1  # +1 为格式检查任务
+                done_all = req_done + (1 if future_format_done else 0)
+                req_inflight_est = max(0, submitted - done_all)
+                req_inflight_cap = min(MAX_WORKERS, req_inflight_est)
+
+                logger.info(
+                    f"[{task_id}] [{tag}] "
+                    f"req_inflight≤{req_inflight_cap}/{MAX_WORKERS} "
+                    f"(submitted={submitted}, done={done_all}); "
+                    f"pool_active={active_pool_threads}/{max_workers}; "
+                    f"global_inflight≈{inflight}/{total_permits}; "
+                    f"proc_threads={threading.active_count()}"
+                )
+
+            #  Step-1 解析 Word  #
+            logger.info(f"[{task_id}] Step-1: 保存并解析 Word")
+
+            # file_path = save_file_to_static(files[0])
+            file_path = files[0].get("url")
+            if file_path is None:
+                logger.error("文件路径不存在")
+
+            logger.info("开始word转pdf")
+            t1 = time.time()
+            _, text_blocks = parse_word_file(file_path, "section")
+            logger.info(f"pdf转word结束，耗时：{time.time() - t1}")
+
+            logger.info(f"方案编制时间：{_}")
+            # Step-2 并发审查  #
+            total = len(text_blocks)
+            logger.info(f"[{task_id}] Step-2: 并发审查，共 {total} 段")
+
+            def call_model_api_v7(section_name: str, section_content: str) -> tuple[str, dict[str, any]]:
+                if env == "dev":
+                    url = "https://dashscope.aliyuncs.com/api/v1/apps/ec81fe82eeb540bc8a452f592e36a212/completion"
+                    headers = {
+                        "Authorization": "Bearer sk-8705f4338d454032a7b04beda4a9e7c5",
+                        "Content-Type": "application/json",
+                    }
+                    body = {
+                        "input": {"prompt": section_content},
+                        "parameters": {},
+                        "debug": {}
+                    }
+                    resp = request_with_retry(url, headers, body, model="aliyun-dashscope")
+                    return section_name, resp
+
+                # 多模型切换逻辑
+                last_error: Exception | None = None
+                attempts: list[dict] = []
+                for svc in app_config.get("CHECK_BIGMODEL_SERVICES", []):
+                    url = svc.get("url")
+                    model = svc.get("model")
+                    vendor = svc.get("vendor") or svc.get("name") or "光明大模型"
+                    headers = {
+                        "Content-Type": "application/json;charset=utf-8",
+                        "Authorization": svc.get("authorization")
+                    }
+                    system_prompt = render_prompt_from_cfg(
+                        CONFIG_CACHE, "ai_check", {"startTime": _}
+                    )
+                    body = {
+                        "model": model,
+                        "messages": [
+                            {"role": "system", "content": str(system_prompt)},
+                            {"role": "user", "content": str(section_content)}
+                        ],
+                        "stream": "false",
+                        "temperature": svc.get("min_temperature", "0.2"),
+                        "top_p": svc.get("top_p", "0.3"),
+                        "presence_penalty": svc.get("presence_penalty", "0"),
+                    }
+                    try:
+                        resp = request_with_retry(
+                            url, headers, body,
+                            task_id=task_id, model=svc["model"], vendor=vendor
+                        )
+                        return section_name, resp
+                    except Exception as e:
+                        attempts.append({
+                            "vendor": vendor,
+                            "endpoint": url,
+                            "model": model,
+                            "httpStatus": getattr(e, "http_status", None),
+                            "code": getattr(e, "code", "NETWORK_ERROR"),
+                            "retriable": getattr(e, "retriable", None),
+                            "message": str(e),
+                        })
+                        last_error = e
+                        logger.info(f"[ModelSwitch] 服务 {url} 失败：{e}，切换下一个模型")
+                        continue
+
+                if last_error is not None:
+                    try:
+                        setattr(last_error, "attempts", attempts)
+                    except Exception:
+                        pass
+                    raise last_error
+                raise RuntimeError("未配置任何 CHECK_BIGMODEL_SERVICES，无法调用大模型")
+
+            model_page_data: dict[str, list[dict]] = defaultdict(list)
+            error_sections: list[str] = []
+            error_details: list[dict] = []
+            error_code_counter: dict[str, int] = {}
+
+            # ---------- 共享池 + 单请求并发闸门 ----------
+            limiter = PerRequestLimiter(limit=MAX_WORKERS)
+
+            # 1) 页面格式检查（单任务）
+            future_format = limiter.submit(check_document_format_with_page, file_path)
+
+            # 2) 模型审查（多任务）
+            futures_model = {
+                limiter.submit(call_model_api_v7, n, c): n
+                for n, c in text_blocks.items()
+            }
+
+            # 首次提交后打印一次全景并发情况
+            _log_pool_state("submit", req_done=0, req_total=total, future_format_done=future_format.done())
+
+            # 1. 先拿到格式检查结果
+            format_result: dict[str, list[dict]] = json.loads(future_format.result())
+            _log_pool_state("format-done", req_done=0, req_total=total, future_format_done=True)
+
+            done = 0
+            # 2. 收集模型结果（完全保留原有解析与错误处理逻辑）
+            for fut in as_completed(futures_model):
+                section_name = futures_model[fut]
+                try:
+                    sec_name, response_json = fut.result()
+                    logger.info(f"{section_name} 模型返回：{response_json}")
+                    if env == "dev":
+                        raw_text = response_json.get("output", {}).get("text", "")
+                        if "```json" in raw_text:
+                            m = re.search(r"```json\n(.*?)\n```", raw_text, re.S)
+                            if not m:
+                                raise ValueError(f"{section_name} 未找到合法 JSON")
+                            raw_text = m.group(1)
+                        section_data = json.loads(raw_text)
+                        for page, issues in section_data.items():
+                            model_page_data.setdefault(page, []).extend(issues)
+                    else:
+                        raw_text = response_json.get("choices", [])[0].get("message", {}).get("content", "")
+                        # 兼容 <answer> 包裹
+                        m_ans = re.search(r"<answer>(.*?)(?=</answer>|<answer>)", raw_text, re.S)
+                        if m_ans:
+                            raw_text = m_ans.group(1)
+                        if "```json" in raw_text:
+                            match = re.search(r'```json\n(.*?)\n```', raw_text, re.DOTALL)
+                            if not match:
+                                raise ValueError(f"{section_name} 未找到合法 JSON")
+                            extracted_json_str = match.group(1)
+                            section_page_data = json.loads(extracted_json_str)
+                        else:
+                            section_page_data = json.loads(raw_text)
+                        for page, issues in section_page_data.items():
+                            model_page_data.setdefault(page, []).extend(issues)
+
+                except Exception as e:
+                    # 单段失败 → 标记错误，继续处理其他段
+                    logger.info(f"[{task_id}] {section_name} 失败：{type(e).__name__}: {e}")
+                    error_sections.append(section_name)
+                    current_progress = TIQU_MIN_PROCESS + int(
+                        done / max(1, total) * (TIQU_MAX_PROCESS - TIQU_MIN_PROCESS)
+                    )
+                    if isinstance(e, ModelRequestError):
+                        detail = {
+                            "section": section_name,
+                            "vendor": getattr(e, "vendor", None),
+                            "endpoint": getattr(e, "endpoint", None),
+                            "model": getattr(e, "model", None),
+                            "httpStatus": getattr(e, "http_status", None),
+                            "code": getattr(e, "code", "MODEL_UPSTREAM_ERROR"),
+                            "retriable": getattr(e, "retriable", None),
+                            "attempts": getattr(e, "attempts", None),
+                        }
+                        error_details.append(detail)
+                        code_key = detail["code"] or "MODEL_UPSTREAM_ERROR"
+                        error_code_counter[code_key] = error_code_counter.get(code_key, 0) + 1
+                        set_task_status(task_id, {
+                            "status": "pending",
+                            "progress": current_progress,
+                            "message": (
+                                f"第三方模型服务波动：{detail['vendor'] or 'unknown'}（{detail['model'] or 'unknown'}），"
+                                f"HTTP {detail['httpStatus'] or 'N/A'}；系统已切换备用通道。"
+                            ),
+                            "error": {"code": code_key, **detail}
+                        })
+                    else:
+                        # 系统内部处理异常
+                        detail = {
+                            "section": section_name,
+                            "code": "SYSTEM_ERROR",
+                            "message": str(e),
+                        }
+                        error_details.append(detail)
+                        error_code_counter["SYSTEM_ERROR"] = error_code_counter.get("SYSTEM_ERROR", 0) + 1
+                        set_task_status(task_id, {
+                            "status": "pending",
+                            "progress": current_progress,
+                            "message": f"系统处理异常：{section_name} 失败",
+                            "error": detail
+                        })
+                finally:
+                    done += 1
+                    # 每完成一段都打印一次快照
+                    _log_pool_state("section-done", req_done=done, req_total=total, future_format_done=future_format.done())
+
+                    progress = TIQU_MIN_PROCESS + int(
+                        done / total * (TIQU_MAX_PROCESS - TIQU_MIN_PROCESS)
+                    )
+                    elapsed_sec = time.time() - t0
+                    elapsed_min = round(elapsed_sec / 60, 2)
+                    set_task_status(task_id, {
+                        "status": "pending",
+                        "progress": progress,
+                        "message": f"模型审查 {done}/{total}",
+                        "duration": elapsed_min
+                    })
+
+            # Step-3 合并 #
+            logger.info(f"[{task_id}] Step-3: 结果合并")
+            set_task_status(task_id, {"status": "pending", "progress": 90, "message": "审查合并中"})
+            merged_result: dict[str, list[dict]] = {}
+            pages = set(format_result) | set(model_page_data)
+            for p in pages:
+                merged_result[p] = format_result.get(p, []) + model_page_data.get(p, [])
+
+            if error_sections:
+                merged_result["error_sections"] = error_sections
+            if error_details:
+                merged_result["errors"] = error_details
+
+            error_summary = {
+                "totalSections": total,
+                "failedSections": len(error_sections),
+                "byCode": error_code_counter,
+            }
+
+            # Step-4 完成 #
+            elapsed_sec = time.time() - t0
+            elapsed_min = round(elapsed_sec / 60, 2)
+            set_task_status(task_id, {
+                "status": "done",
+                "progress": 100,
+                "message": "审查完成",
+                "result": merged_result,
+                "duration": elapsed_min,
+                "hasErrors": bool(error_sections),
+                "errorSummary": error_summary
+            })
+            logger.info(f"[{task_id}] 任务完成,总耗时：{elapsed_min} 分钟")
+
+        except Exception as e:
+            logger.info(f"[{task_id}] 任务失败：{e}")
+            elapsed_sec = time.time() - t0
+            elapsed_min = round(elapsed_sec / 60, 2)
+
+            if isinstance(e, ModelRequestError):
+                set_task_status(task_id, {
+                    "status": "error",
+                    "progress": 100,
+                    "message": "第三方大模型服务暂不可用，请稍后重试",
+                    "error": {
+                        "code": "MODEL_UPSTREAM_UNAVAILABLE",
+                        "vendor": getattr(e, "vendor", None),
+                        "endpoint": getattr(e, "endpoint", None),
+                        "httpStatus": getattr(e, "http_status", None),
+                        "attempt": getattr(e, "attempt", None),
+                        "attempts": getattr(e, "attempts", None),
+                    },
+                    "duration": elapsed_min
+                })
+            else:
+                set_task_status(task_id, {
+                    "status": "error",
+                    "progress": 100,
+                    "message": "系统执行失败",
+                    "error": {"code": "SYSTEM_ERROR", "detail": str(e)},
+                    "duration": elapsed_min
+                })
+        finally:
+            if file_path and os.path.exists(file_path):
+                # os.remove(file_path)
+                logger.info(f"[{task_id}] 临时文件：{file_path}")
+    # 保持原有：以守护线程后台运行
+    threading.Thread(target=run_task, daemon=True).start()
