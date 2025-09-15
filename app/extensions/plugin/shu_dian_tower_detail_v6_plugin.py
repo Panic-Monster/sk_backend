@@ -269,7 +269,8 @@ def run_tower_detail(file_info: dict, ctx: dict) -> Dict[str, Any]:
         "跨越档档距": (round(cross_span_val, 3) if isinstance(cross_span_val, (int, float)) else ctx.get("跨越档档距")),
     }
     # 上下文参数合并,合并只能使用这个方法
-    merge_context(res, ctx, logger, prefix="杆塔明细")
+    # 调整：暂先不合并，否则会将勘察表中的跨越档档距取值重新覆盖到当前杆塔明细表中的值
+    # merge_context(res, ctx, logger, prefix="杆塔明细")
 
     return res
 

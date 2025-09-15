@@ -661,25 +661,48 @@ def tpl_tiqu_v8(tpl_content: str, file_infos: list, tiankong_data: dict, config_
     if auto_keys:
         # 1) 先处理现场勘察（site_survey_v6），需要提到跨越线路起始桩号和终止桩号，其结果写回 ctx，供后续插件使用
         survey_keys = set()
-        plug = REGISTRY.get("site_survey_v6")
-        if plug:
-            survey_keys = plug.provides & auto_keys
-            if survey_keys:
-                # 这里配置相关字段优先在某个插件执行，强制
-                auto_binding.update({
-                    "跨越地点设计风速": {"plugin": "site_survey_v6"},
-                    "跨越档档距": {"plugin": "site_survey_v6"},
-                })
-                survey_data = detect_and_run_plugins_v2(
-                    file_infos, survey_keys, binding=auto_binding, ctx=ctx, threshold=0.7
-                )
-                survey_data = fmt_param_data(survey_data, fmt_config)
-                auto_calc_data.update(survey_data)
-                ctx.update(survey_data)
+
+        scheme_config = {
+            '跨输电线': {
+                'plugin_id': 'site_survey_v6',
+                'fields': ['跨越地点设计风速', '跨越档档距']
+            },
+            '跨高速': {
+                'plugin_id': 'gao_su_site_survey_v6',
+                'fields': ['跨越地点设计风速', '跨越档档距']
+            }
+        }
+
+        if scheme_type in scheme_config:
+            config = scheme_config[scheme_type]
+            plug = REGISTRY.get(config['plugin_id'])
+            if plug:
+                survey_keys = plug.provides & auto_keys
+                if survey_keys:
+                    # 这里配置相关字段优先在某个插件执行，强制
+                    for field in config['fields']:
+                        auto_binding[field] = {'plugin': config['plugin_id']}
+
+                    survey_data = detect_and_run_plugins_v2(
+                        file_infos, survey_keys, binding=auto_binding, ctx=ctx, threshold=0.7
+                    )
+                    survey_data = fmt_param_data(survey_data, fmt_config)
+                    auto_calc_data.update(survey_data)
+                    ctx.update(survey_data)
 
         # 2) 再跑剩余插件（含 line_sections_v1）
-        rest_keys = auto_keys - survey_keys
+        rest_keys = auto_keys - (survey_keys - {"跨越档档距"})
         if rest_keys:
+            # 跨越档档距取值优先级：杆塔明细表 > 现场勘察表
+            # 场景到插件ID的映射配置
+            scene_to_plugin = {
+                '跨输电线': 'tower_detail_v6',
+                '跨高速': 'gao_su_tower_detail_v6'
+            }
+            tower_plugin_id = scene_to_plugin.get(scheme_type, 'tower_detail_v6')
+            auto_binding.update({
+                "跨越档档距": {"plugin": tower_plugin_id},
+            })
             rest_data = detect_and_run_plugins_v2(
                 file_infos, rest_keys, binding=auto_binding, ctx=ctx, threshold=0.75
             )
