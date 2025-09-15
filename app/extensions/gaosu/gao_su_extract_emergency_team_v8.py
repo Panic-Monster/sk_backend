@@ -33,7 +33,7 @@ SURNAMES = set(list(
     "鱼向古易慎廖庾居步耿匡文寇广阙欧曾关查后荆游竺权逯盖桓万俟司马上官欧阳夏"
     "侯诸葛闻人东方赫连皇甫尉迟公羊澹台公冶宗政濮阳淳于单于太叔申屠公孙仲孙轩"
     "辕令狐钟离宇文长孙慕容鲜于闾丘司徒司空丌官司寇仉督子车端木巫马公西漆雕乐"
-    "正壤驷公良拓跋夹谷宰父谷梁段干百里东郭南宫"
+    "正壤驷公良拓跋夹谷宰父谷梁段干百里东郭南宫海"
 ))
 SURNAMES.update(list("卢"))  # 保底确保包含“卢”
 
@@ -141,7 +141,7 @@ def parse_paragraph_fallback(blocks, prefer_last_leader=False):
         if m:
             role = m.group("role")
             tail = m.group("tail")
-            names = [n for n in re.findall(r"[一-龥·]{2,8}", tail) if is_name(n)]
+            names = [n for n in re.findall(r"[一-龥·]{2,8}", _c(tail)) if is_name(n)]
             pm = PHONE_FLEX.search(tail) or PHONE_FLEX.search(raw)
             if pm: phone = pm.group(0)
             pending_role = role if not names else None
@@ -150,19 +150,19 @@ def parse_paragraph_fallback(blocks, prefer_last_leader=False):
             m2 = rx_name_first.search(raw) or rx_name_first.search(s)
             if m2:
                 role = m2.group("role")
-                names = [n for n in re.findall(r"[一-龥·]{2,8}", m2.group(0)) if is_name(n)]
+                names = [n for n in re.findall(r"[一-龥·]{2,8}", _c(m2.group(0))) if is_name(n)]
                 pm = PHONE_FLEX.search(raw)
                 if pm: phone = pm.group(0)
                 pending_role = None
             elif pending_role:
                 # 3) 上一段有角色，本段“姓名 手机”
-                names = [n for n in re.findall(r"[一-龥·]{2,8}", raw) if is_name(n)]
+                names = [n for n in re.findall(r"[一-龥·]{2,8}", _c(raw)) if is_name(n)]
                 pm = PHONE_FLEX.search(raw)
                 if pm: phone = pm.group(0)
                 role = pending_role
                 pending_role = None
 
-        if not role or not names:
+        if not role or not names or not phone:
             continue
 
         # 分类
@@ -181,8 +181,13 @@ def parse_paragraph_fallback(blocks, prefer_last_leader=False):
                 members.append(n)
 
         if role in LEADER_KEYS:
-            put_leader(names[0])
-            if phone: phones.setdefault(leader, phone)
+            # 增加逻辑：已有领导且prefer_last_leader为False时，后续的项目经理放入组员队列
+            if leader and not prefer_last_leader:
+                put_member(names[0])
+                if phone: phones.setdefault(names[0], phone)
+            else:
+                put_leader(names[0])
+                if phone: phones.setdefault(leader, phone)
         elif role in VICE_KEYS:
             put_vice(names[0])
             if phone: phones.setdefault(vice, phone)
