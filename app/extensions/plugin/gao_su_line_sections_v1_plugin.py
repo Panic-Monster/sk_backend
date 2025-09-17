@@ -23,7 +23,7 @@ PROVIDES = {
     "牵张段终止桩号",
     "牵张段长度",
     "放线段含铁塔数量",
-    "工程概述",
+    "工程简介",
     "落网分裂导线数量"
 }
 
@@ -259,9 +259,9 @@ def run_line_sections(file_info: dict, ctx: dict) -> Dict[str, Any]:
     if not hit:
         out: Dict[str, Any] = {}
         if overview:
-            out["工程概述"] = overview
+            out["工程简介"] = overview
             short = overview[:80] + ("..." if len(overview) > 80 else "")
-            print(f"工程概述：{short}")
+            print(f"工程简介：{short}")
         if "落网分裂导线数量" in extras and extras["落网分裂导线数量"] is not None:
             out["落网分裂导线数量"] = extras["落网分裂导线数量"]
         return out or {}
@@ -281,9 +281,9 @@ def run_line_sections(file_info: dict, ctx: dict) -> Dict[str, Any]:
         "放线段含铁塔数量": tower_cnt,
     }
     if overview:
-        out["工程概述"] = overview
+        out["工程简介"] = overview
         short = overview[:80] + ("..." if len(overview) > 80 else "")
-        print(f"工程概述：{short}")
+        print(f"工程简介：{short}")
     if "落网分裂导线数量" in extras and extras["落网分裂导线数量"] is not None:
         out["落网分裂导线数量"] = extras["落网分裂导线数量"]
 
