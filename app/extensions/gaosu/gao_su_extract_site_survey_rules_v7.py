@@ -16,7 +16,7 @@ PARAMS = [
     "70℃验算条件下导线距高速公路路基面距离",
     "跨越起始桩号",
     "跨越终止桩号",
-    "被跨高速公路名称",
+    "被跨高速名称",
     "下跨高速公路位置",
     "跨越档档距"
 ]
@@ -216,8 +216,8 @@ def extract(doc_path: str | Path) -> dict:
             res["跨越终止桩号"] = _inc_tower_code(start_code)
 
     # 被跨越线路名称 = 被跨越物名称右侧
-    res["被跨高速公路名称_完整"] = clean_crossed_name(cell_right_value_merge_aware(tables, "被跨越物名称"))
-    res["被跨高速公路名称"] = clean_crossed_name_v2(
+    res["被跨高速名称_完整"] = clean_crossed_name(cell_right_value_merge_aware(tables, "被跨越物名称"))
+    res["被跨高速名称"] = clean_crossed_name_v2(
         cell_right_value_merge_aware(tables, "被跨越物名称"))
 
     # 被跨越线路 起/止（17#-89#）
