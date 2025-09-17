@@ -1025,10 +1025,12 @@ def tpl_tuili_v8(tpl_content: str, tiankong_data: dict, config_filename: str, pr
     #attach_units_for_calc(count_param)
     if scheme_type == "跨输电线":
         scheme_type = "1"
-    elif scheme_type == "跨铁路":
+    elif scheme_type == "跨高速":
         scheme_type = "2"
-    else:
+    elif scheme_type == "跨铁路":
         scheme_type = "3"
+    else:
+        scheme_type = "4"
     count_param.update({"type": scheme_type})
     # count_param.update({"type":scheme_type,"paramName":"计算参数","paramValue":"50"})
     jisuanshu_data = process_pool.apply(count_set, (count_param,))
