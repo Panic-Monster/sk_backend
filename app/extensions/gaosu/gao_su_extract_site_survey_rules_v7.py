@@ -12,13 +12,16 @@ PARAMS = [
     "跨越档起始桩号距离高速边缘距离",
     "跨越档终止桩号距离高速边缘距离",
     "高速公路路面宽度",
-    "跨越处线路与公路夹角",
     "70℃验算条件下导线距高速公路路基面距离",
     "跨越起始桩号",
     "跨越终止桩号",
     "被跨高速名称",
     "下跨高速公路位置",
-    "跨越档档距"
+    "跨越档档距",
+
+    "跨越交叉角",
+    "被跨高速公路高度",
+    "跨越档小号侧塔位中心桩至跨越点的水平距离"
 ]
 
 def norm(s: str) -> str:
@@ -75,11 +78,14 @@ KV_NUMBER_ONLY  = re.compile(r"([±+\-]?\s*\d+)\s*(?:kV|千伏)?", re.I)
 NUM_M = r"(\d+(?:\.\d+)?)\s*(?:m|米)\b"
 
 # ========= 新增/增强模式 =========
-# 跨越处线路与公路夹角
+# 跨越交叉角
 ANGLE_PAT = re.compile(r"跨越处线路与(?:公路|高速|高速公路|高速道路)夹角(?:为|[:：]?)\s*(\d+(?:\.\d+)?)\s*(?:°|度)", re.I)
 
 # 70℃验算条件下导线距高速公路路基面距离
 BASE_LEN_PAT = re.compile(r"70℃验算条件下导线距(?:公路|高速|高速公路|高速道路)(?:路基面|路面)距离(?:为|[:：]?)\s*(\d+(?:\.\d+)?)\s*(?:米|m|M)", re.I)
+
+# 被跨高速公路高度
+HEIGHT_PATS = re.compile(r"(?:高速|公路)?(?:路面)?(?:高程|高度)[:：]?\s*(\d+(?:\.\d+)?)\s*(?:m|米)", re.I)
 
 # 路面宽度
 WIDTH_PATS = [
@@ -324,14 +330,21 @@ def extract(doc_path: str | Path) -> dict:
         return None
     res["高速公路路面宽度"] = _find_first(WIDTH_PATS)
 
-    # ===== 跨越处线路与公路夹角 =====
+    # ===== 跨越交叉角 =====
     m = ANGLE_PAT.search(text)
-    res["跨越处线路与公路夹角"] = (m.group(1) + "°") if m else None
+    res["跨越交叉角"] = (m.group(1) + "°") if m else None
+
+    def _grab(p: re.Pattern) -> str | None:
+        m = p.search(text)
+        return (m.group(1) + "米") if m else None
+
+    res["被跨高速公路高度"] = _grab(HEIGHT_PATS)
 
     # ===== 70℃验算条件下导线距高速公路路基面距离 =====
     m = BASE_LEN_PAT.search(text)
     res["70℃验算条件下导线距高速公路路基面距离"] = (m.group(1) + "°") if m else None
 
+    res["跨越档小号侧塔位中心桩至跨越点的水平距离"] = res["跨越档起始桩号距离高速边缘距离"]
     # 单位归一
     return remove_units_except_special_shapes(res)
 
