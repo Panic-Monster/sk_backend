@@ -320,9 +320,9 @@ PARAMS = [
     "地线总截面", "地线外径", "地线弹性模量", "地线膨胀系数",
     "地线计算重量", "地线额定拉断力", "地线安全系数",
 
-    # 光缆1/2
-    "光缆1型号", "光缆1总截面", "光缆1外径", "光缆1弹性模量", "光缆1膨胀系数", "光缆1计算重量", "光缆1额定拉断力", "光缆1安全系数",
-    "光缆2型号", "光缆2总截面", "光缆2外径", "光缆2弹性模量", "光缆2膨胀系数", "光缆2计算重量", "光缆2额定拉断力", "光缆2安全系数",
+    # # 光缆1/2
+    # "光缆1型号", "光缆1总截面", "光缆1外径", "光缆1弹性模量", "光缆1膨胀系数", "光缆1计算重量", "光缆1额定拉断力", "光缆1安全系数",
+    # "光缆2型号", "光缆2总截面", "光缆2外径", "光缆2弹性模量", "光缆2膨胀系数", "光缆2计算重量", "光缆2额定拉断力", "光缆2安全系数",
 ]
 
 ROW_PATTERNS = {
@@ -705,11 +705,11 @@ def extract(doc_path: str) -> Dict[str, str]:
     if picked_gw:
         out["地线型号"] = picked_gw
 
-    # 光缆：按出现顺序分配
-    if cables:
-        out["光缆1型号"] = cables[0]
-        if len(cables) >= 2:
-            out["光缆2型号"] = cables[1]
+    # # 光缆：按出现顺序分配
+    # if cables:
+    #     out["光缆1型号"] = cables[0]
+    #     if len(cables) >= 2:
+    #         out["光缆2型号"] = cables[1]
 
 
     # 地线参数
@@ -724,29 +724,29 @@ def extract(doc_path: str) -> Dict[str, str]:
             out["地线额定拉断力"] = vals.get("额定拉断力", "")
             out["地线安全系数"] = vals.get("安全系数", "")
 
-    # 光缆1参数
-    if out["光缆1型号"]:
-        vals = extract_by_model_from_tables(tables, out["光缆1型号"])
-        if vals:
-            out["光缆1总截面"] = vals.get("总截面", "")
-            out["光缆1外径"] = vals.get("外径", "")
-            out["光缆1弹性模量"] = vals.get("弹性模量", "")
-            out["光缆1膨胀系数"] = vals.get("膨胀系数", "")
-            out["光缆1计算重量"] = vals.get("计算重量", "")
-            out["光缆1额定拉断力"] = vals.get("额定拉断力", "")
-            out["光缆1安全系数"] = vals.get("安全系数", "")
-
-    # 光缆2参数
-    if out["光缆2型号"]:
-        vals = extract_by_model_from_tables(tables, out["光缆2型号"])
-        if vals:
-            out["光缆2总截面"] = vals.get("总截面", "")
-            out["光缆2外径"] = vals.get("外径", "")
-            out["光缆2弹性模量"] = vals.get("弹性模量", "")
-            out["光缆2膨胀系数"] = vals.get("膨胀系数", "")
-            out["光缆2计算重量"] = vals.get("计算重量", "")
-            out["光缆2额定拉断力"] = vals.get("额定拉断力", "")
-            out["光缆2安全系数"] = vals.get("安全系数", "")
+    # # 光缆1参数
+    # if out["光缆1型号"]:
+    #     vals = extract_by_model_from_tables(tables, out["光缆1型号"])
+    #     if vals:
+    #         out["光缆1总截面"] = vals.get("总截面", "")
+    #         out["光缆1外径"] = vals.get("外径", "")
+    #         out["光缆1弹性模量"] = vals.get("弹性模量", "")
+    #         out["光缆1膨胀系数"] = vals.get("膨胀系数", "")
+    #         out["光缆1计算重量"] = vals.get("计算重量", "")
+    #         out["光缆1额定拉断力"] = vals.get("额定拉断力", "")
+    #         out["光缆1安全系数"] = vals.get("安全系数", "")
+    #
+    # # 光缆2参数
+    # if out["光缆2型号"]:
+    #     vals = extract_by_model_from_tables(tables, out["光缆2型号"])
+    #     if vals:
+    #         out["光缆2总截面"] = vals.get("总截面", "")
+    #         out["光缆2外径"] = vals.get("外径", "")
+    #         out["光缆2弹性模量"] = vals.get("弹性模量", "")
+    #         out["光缆2膨胀系数"] = vals.get("膨胀系数", "")
+    #         out["光缆2计算重量"] = vals.get("计算重量", "")
+    #         out["光缆2额定拉断力"] = vals.get("额定拉断力", "")
+    #         out["光缆2安全系数"] = vals.get("安全系数", "")
 
     # 施工单位名称、建设管理单位名称、 设计单位名称、监理单位名称
     org_str =  extract_org_fields_for_doc(text)

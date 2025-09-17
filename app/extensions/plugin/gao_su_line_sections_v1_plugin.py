@@ -13,6 +13,7 @@ from typing import Dict, Any, List, Optional
 
 from app.extensions.registry_plugin import (register_plugin, MatchResult, resolve_local_docx_path)
 from app.extensions.gaosu.gao_su_extract_line_construction_v2 import extract_line_sections_and_meta, _pick_overview
+from app.extensions.gaosu.gao_su_extract_design_spec_v5 import extract_by_model_from_tables, read_docx_to_lines_and_tables, extract_cable_models_in_order
 from app.utils.content_matcher import match_score_v2
 
 logger = logging.getLogger(__name__)
@@ -24,7 +25,11 @@ PROVIDES = {
     "牵张段长度",
     "放线段含铁塔数量",
     "工程简介",
-    "落网分裂导线数量"
+    "落网分裂导线数量",
+
+    # 光缆1/2
+    "光缆1型号", "光缆1总截面", "光缆1外径", "光缆1弹性模量", "光缆1膨胀系数", "光缆1计算重量", "光缆1额定拉断力", "光缆1安全系数",
+    "光缆2型号", "光缆2总截面", "光缆2外径", "光缆2弹性模量", "光缆2膨胀系数", "光缆2计算重量", "光缆2额定拉断力", "光缆2安全系数",
 }
 
 # 1、默认包含的内容
@@ -226,6 +231,7 @@ def run_line_sections(file_info: dict, ctx: dict) -> Dict[str, Any]:
     # 先看 ctx 是否已有外部接口的 sections（可选）
     sections: List[Dict] = (ctx or {}).get("_line_sections_api") or []
     extras: Dict[str, Any] = {}
+    out: Dict[str, Any] = {}
 
     # 若没有接口数据，则本地解析（一次读取，拿 rows+extras）
     if not sections:
@@ -234,6 +240,38 @@ def run_line_sections(file_info: dict, ctx: dict) -> Dict[str, Any]:
             return {}
         try:
             sections, extras = extract_line_sections_and_meta(path)
+
+            # 光缆数据
+            lines, tables = read_docx_to_lines_and_tables(path)
+            text = "\n".join(lines)
+            cables = extract_cable_models_in_order(text)
+            if cables:
+                out["光缆1型号"] = cables[0]
+                if len(cables) >= 2:
+                    out["光缆2型号"] = cables[1]
+
+            if out.get("光缆1型号"):
+                vals = extract_by_model_from_tables(tables, out["光缆1型号"])
+                if vals:
+                    out["光缆1总截面"] = vals.get("总截面", "")
+                    out["光缆1外径"] = vals.get("外径", "")
+                    out["光缆1弹性模量"] = vals.get("弹性模量", "")
+                    out["光缆1膨胀系数"] = vals.get("膨胀系数", "")
+                    out["光缆1计算重量"] = vals.get("计算重量", "")
+                    out["光缆1额定拉断力"] = vals.get("额定拉断力", "")
+                    out["光缆1安全系数"] = vals.get("安全系数", "")
+
+            # 光缆2参数
+            if out.get("光缆2型号"):
+                vals = extract_by_model_from_tables(tables, out["光缆2型号"])
+                if vals:
+                    out["光缆2总截面"] = vals.get("总截面", "")
+                    out["光缆2外径"] = vals.get("外径", "")
+                    out["光缆2弹性模量"] = vals.get("弹性模量", "")
+                    out["光缆2膨胀系数"] = vals.get("膨胀系数", "")
+                    out["光缆2计算重量"] = vals.get("计算重量", "")
+                    out["光缆2额定拉断力"] = vals.get("额定拉断力", "")
+                    out["光缆2安全系数"] = vals.get("安全系数", "")
         except Exception as e:
             logger.exception("[line_sections_v1] 解析 docx 失败: %s", e)
             return {}
@@ -257,7 +295,6 @@ def run_line_sections(file_info: dict, ctx: dict) -> Dict[str, Any]:
 
     # 命不中也允许只回填概况/分裂数
     if not hit:
-        out: Dict[str, Any] = {}
         if overview:
             out["工程简介"] = overview
             short = overview[:80] + ("..." if len(overview) > 80 else "")
@@ -274,12 +311,20 @@ def run_line_sections(file_info: dict, ctx: dict) -> Dict[str, Any]:
     end_num   = _digits(line_end)
     tower_cnt = (end_num - start_num + 1) if (start_num is not None and end_num is not None) else None
 
-    out = {
-        "牵张段起始桩号": line_start,
-        "牵张段终止桩号": line_end,
-        "牵张段长度": _as_km(hit.get("长度")),   # km，保留 3 位
-        "放线段含铁塔数量": tower_cnt,
-    }
+    out.update(
+        {
+            "牵张段起始桩号": line_start,
+            "牵张段终止桩号": line_end,
+            "牵张段长度": _as_km(hit.get("长度")),
+            "放线段含铁塔数量": tower_cnt,
+        }
+    )
+    # out = {
+    #     "牵张段起始桩号": line_start,
+    #     "牵张段终止桩号": line_end,
+    #     "牵张段长度": _as_km(hit.get("长度")),   # km，保留 3 位
+    #     "放线段含铁塔数量": tower_cnt,
+    # }
     if overview:
         out["工程简介"] = overview
         short = overview[:80] + ("..." if len(overview) > 80 else "")
