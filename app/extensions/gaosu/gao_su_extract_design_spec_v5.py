@@ -306,7 +306,7 @@ def _find_row_by_label(grid: list[list[str]], pat: re.Pattern, prefer_left=True)
 # ================= 输出字段 =================
 PARAMS = [
     # 文本-only
-    "跨越地点设计风速", "跨越地点覆冰厚度",
+    "线路最大设计风速", "跨越地点覆冰厚度",
 
     # 导线
     "导线型号", "导线型号_全部",
@@ -662,7 +662,7 @@ def extract(doc_path: str) -> Dict[str, str]:
     out: Dict[str, str] = {k: "" for k in PARAMS}
 
     # 1) 文本-only：风速/覆冰
-    out["跨越地点设计风速"] = _pick_wind(text)
+    out["线路最大设计风速"] = _pick_wind(text)
     out["跨越地点覆冰厚度"] = _pick_ice(text)
 
     # 2) 文本-only：导线/地线/光缆型号
