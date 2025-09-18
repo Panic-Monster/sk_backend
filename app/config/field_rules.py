@@ -340,6 +340,11 @@ FIELD_RULES = {
             "display_key": "手扳葫芦__NA__规格",
             "formula": ""
         },
+        {
+            "raw_key": "八字环",
+            "display_key": "八字环__NA__规格",
+            "formula": ""
+        }
     ],
     ('跨高速_施工工器具配置计划表', '适用于承力索受力小于30kN的施工工况'): [
         {
@@ -402,5 +407,10 @@ FIELD_RULES = {
             "display_key": "手扳葫芦__NA__规格",
             "formula": ""
         },
+        {
+            "raw_key": "八字环",
+            "display_key": "八字环__NA__规格",
+            "formula": ""
+        }
     ],
 }
