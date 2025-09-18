@@ -1003,26 +1003,12 @@ def tpl_tuili_v8(tpl_content: str, tiankong_data: dict, config_filename: str, pr
     tuili_data = {}
 
     if progress_callback:
-        progress_callback({'status': 'pending', 'progress': 70, 'message': '绘图中...'})
-
-    # 绘图
-    logger.info('绘图开始')
-    huitu_key_dict = {a.get('参数名称'): a.get('绘图') for a in sankua_config if a.get('绘图')}
-    huitu_data = process_pool.apply(huitu_thread_pool_executor, [
-        (huitu_key_dict, {**default_data, **jisuan_data, **tuili_data, **tiankong_data})])
-    huitu_keys_loss = [k for k, v in huitu_key_dict.items() if k not in huitu_data]
-    logger.info(f'huitu_keys_loss = {huitu_keys_loss}')
-    logger.info('huitu_data =')
-    logger.info(json.dumps(huitu_data, ensure_ascii=False, indent=4))
-    logger.info('绘图完成')
-
-    if progress_callback:
-        progress_callback({'status': 'pending', 'progress': 80, 'message': '生成计算书中...'})
+        progress_callback({'status': 'pending', 'progress': 70, 'message': '生成计算书中...'})
 
     logger.info("计算书开始")
     count_param = {**default_data, **jisuan_data, **tuili_data, **tiankong_data}
     # 更新传给计算书的单位
-    #attach_units_for_calc(count_param)
+    # attach_units_for_calc(count_param)
     if scheme_type == "跨输电线":
         scheme_type = "1"
     elif scheme_type == "跨高速":
@@ -1037,6 +1023,20 @@ def tpl_tuili_v8(tpl_content: str, tiankong_data: dict, config_filename: str, pr
     logger.info(f"jisuanshu_data：{json.dumps(jisuanshu_data, ensure_ascii=False, indent=4)}")
     jisuan_data = {**jisuan_data, **jisuanshu_data}
     logger.info('计算书完成')
+
+    if progress_callback:
+        progress_callback({'status': 'pending', 'progress': 80, 'message': '绘图中...'})
+
+    # 绘图
+    logger.info('绘图开始')
+    huitu_key_dict = {a.get('参数名称'): a.get('绘图') for a in sankua_config if a.get('绘图')}
+    huitu_data = process_pool.apply(huitu_thread_pool_executor, [
+        (huitu_key_dict, {**default_data, **jisuan_data, **tuili_data, **tiankong_data})])
+    huitu_keys_loss = [k for k, v in huitu_key_dict.items() if k not in huitu_data]
+    logger.info(f'huitu_keys_loss = {huitu_keys_loss}')
+    logger.info('huitu_data =')
+    logger.info(json.dumps(huitu_data, ensure_ascii=False, indent=4))
+    logger.info('绘图完成')
 
     if progress_callback:
         progress_callback({'status': 'pending', 'progress': 85, 'message': '生成表格中...'})
