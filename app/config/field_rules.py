@@ -62,8 +62,8 @@ FIELD_RULES = {
             "formula": "fmt_pick(value, 'phi')"
         },
         {
-            "raw_key": "八字环",
-            "display_key": "八字环__承载索锚固__规格",
+            "raw_key": "8字环",
+            "display_key": "8字环__承载索锚固__规格",
             "formula": "fmt_num(value)"
         },
         {
@@ -148,8 +148,8 @@ FIELD_RULES = {
             "formula": "fmt_pick(value, 'phi')"
         },
         {
-            "raw_key": "八字环",
-            "display_key": "八字环__承载索锚固__规格",
+            "raw_key": "8字环",
+            "display_key": "8字环__承载索锚固__规格",
             "formula": "fmt_num(value)"
         },
         {
@@ -234,8 +234,8 @@ FIELD_RULES = {
             "formula": "fmt_pick(value, 'phi')"
         },
         {
-            "raw_key": "八字环",
-            "display_key": "八字环__承载索锚固__规格",
+            "raw_key": "8字环",
+            "display_key": "8字环__承载索锚固__规格",
             "formula": "fmt_num(value)"
         },
         {
@@ -341,8 +341,8 @@ FIELD_RULES = {
             "formula": ""
         },
         {
-            "raw_key": "八字环",
-            "display_key": "八字环__NA__规格",
+            "raw_key": "8字环",
+            "display_key": "8字环__NA__规格",
             "formula": ""
         }
     ],
@@ -408,8 +408,8 @@ FIELD_RULES = {
             "formula": ""
         },
         {
-            "raw_key": "八字环",
-            "display_key": "八字环__NA__规格",
+            "raw_key": "8字环",
+            "display_key": "8字环__NA__规格",
             "formula": ""
         }
     ],

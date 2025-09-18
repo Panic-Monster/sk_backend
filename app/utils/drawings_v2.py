@@ -499,7 +499,7 @@ _HW_DRAW7_1_FIELDS = [
     {"payload": "text1", "keys": ["承载索规格", "text1"], "type": "str"},
     {"payload": "text2", "keys": ["地锚埋深", "text2"], "type": "str"},
     {"payload": "text3", "keys": ["承载索调节用手扳葫芦规格", "text3"], "type": "str"},
-    {"payload": "text4", "keys": ["八字环", "text4"], "type": "str"},
+    {"payload": "text4", "keys": ["8字环", "text4"], "type": "str"},
     {"payload": "text5", "keys": ["地锚套规格", "text5"], "type": "str"},
     {"payload": "text6", "keys": ["承载索地锚规格", "text6"], "type": "str"}
 ]
