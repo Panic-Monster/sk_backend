@@ -434,7 +434,7 @@ def type_full(ctx):
 # draw1 跨越档起始桩号/终止桩号跨越塔单线图
 _HW_DRAW1_FIELDS = [
     {"payload": "voltage",       "keys": ["施工线路电压等级", "voltage"], "type": "str"},
-    {"payload": "type",      "keys": ["跨高速杆塔型号", "type"], "type": "str"}
+    {"payload": "type",      "keys": ["杆塔图纸型号", "type"], "type": "str"}
 ]
 
 # draw2 跨越装置布置示例图（正视图）
