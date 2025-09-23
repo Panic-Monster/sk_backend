@@ -3,11 +3,11 @@ import uuid
 from pathlib import Path
 from typing import List
 from typing import Optional, Annotated
-
+import time
 from flask import send_from_directory, request
 from pydantic import Field
 from werkzeug.datastructures import FileStorage
-
+from owl_admin.ext import redis_cache
 from app.utils.zip_tools import handle_zip_upload, process_one_file
 from owl_common.base.model import AjaxResponse
 from owl_common.config import OWLConfig
@@ -150,6 +150,164 @@ def common_upload_zip(file: List[FileStorage],):
     setattr(resp, "partial_errors", partial_errors)
     return resp
 
+# 模板文件在Redis中的存储键前缀
+TEMPLATE_KEY_PREFIX = "template:file:"
+TEMPLATE_LIST_KEY = "template:files:list"
+
+def bytes_dict_to_str_dict(byte_dict):
+    str_dict = {}
+    for key, value in byte_dict.items():
+        # 字节键解码为字符串
+        str_key = key.decode('utf-8')
+        # 字节值解码为字符串
+        str_value = value.decode('utf-8')
+        str_dict[str_key] = str_value
+    return str_dict
+
+@reg.api.route('/v7/common/upload_template', methods=['POST', 'OPTIONS'])
+@JsonSerializer()
+@FileUploadValidator()
+def upload_template(file: List[FileStorage],):
+    """上传模板文件，保存到本地和Redis"""
+    if request.method == 'OPTIONS':
+        return AjaxResponse.from_success()
+
+    if not file:
+        return AjaxResponse.from_error("未找到文件（期望 form-data: file 或 files[]）")
+
+    fs: FileStorage = file[0]
+    try:
+        pro_path = OWLConfig.profile
+        # 确保模板目录存在
+        template_dir = os.path.join(pro_path, "templates")
+        os.makedirs(template_dir, exist_ok=True)
+        
+        # 处理上传文件
+        processed_file, processed_filename = process_upload_file(fs)
+        # 上传到模板目录
+        resource_path = FileUploadUtil.upload_v2(processed_file, template_dir)
+        basename = resource_path.rsplit("/", 1)[-1]
+        desc = basename.rsplit(".", 1)[0]
+        _id = str(uuid.uuid4())
+        ext = Path(basename).suffix.lstrip(".").lower()
+        upload_time = int(time.time())
+        
+        # 计算相对路径（相对于profile目录）
+        rel_path = os.path.relpath(resource_path, pro_path).replace("\\", "/")
+        
+        # 文件信息
+        file_info = {
+            "id": _id,
+            "url": resource_path,
+            "rel_path": rel_path,
+            "name": fs.filename,
+            "desc": desc,
+            "ext": ext,
+            "type": (fs.content_type or ""),
+            "size": getattr(fs, "content_length", None) or FileUploadUtil._stream_size(fs.stream),
+            "upload_time": upload_time
+        }
+        
+        # 保存到Redis
+        with redis_cache.pipeline() as pipe:
+            # 存储文件详情
+            pipe.hset(f"{TEMPLATE_KEY_PREFIX}{_id}", mapping=file_info)
+            # 添加到文件列表
+            pipe.lpush(TEMPLATE_LIST_KEY, _id)
+            pipe.execute()
+        
+        return AjaxResponse.from_success(data=file_info)
+    except Exception as e:
+        return AjaxResponse.from_error(f"模板文件上传失败: {str(e)}")
+
+
+@reg.api.route('/v7/common/list_template', methods=['GET', 'OPTIONS'])
+@JsonSerializer()
+def list_templates():
+    """查询所有模板文件"""
+    if request.method == 'OPTIONS':
+        return AjaxResponse.from_success()
+    
+    try:
+        # 获取所有模板文件ID
+        template_ids = redis_cache.lrange(TEMPLATE_LIST_KEY, 0, -1)
+        # print(template_ids)
+        templates = []
+        
+        for template_id in template_ids:
+            # 将字节类型的ID解码为字符串（关键修复）
+            if isinstance(template_id, bytes):
+                template_id_str = template_id.decode('utf-8')
+            else:
+                template_id_str = str(template_id)
+            # 获取文件详情
+            print(f"{TEMPLATE_KEY_PREFIX}{template_id_str}")
+            template_info = redis_cache.hgetall(f"{TEMPLATE_KEY_PREFIX}{template_id_str}")
+            print(template_info)
+            if template_info:
+                # 转换数值类型
+                if 'size' in template_info:
+                    template_info['size'] = int(template_info['size'])
+                if 'upload_time' in template_info:
+                    template_info['upload_time'] = int(template_info['upload_time'])
+                templates.append(template_info)
+        
+        return AjaxResponse.from_success(data=templates)
+    except Exception as e:
+        return AjaxResponse.from_error(f"查询模板文件失败: {str(e)}")
+
+@reg.api.route('/v7/common/delete_template', methods=['POST', 'OPTIONS'])
+@JsonSerializer()
+@BodyValidator()
+def delete_template(
+    template_id: Annotated[str, Field(
+        min_length=1, 
+        max_length=64,
+        alias="templateId"
+    )]
+):
+    """删除模板文件（从本地和Redis中）"""
+    if request.method == 'OPTIONS':
+        return AjaxResponse.from_success()
+    try:
+        # 获取文件信息
+        template_key = f"{TEMPLATE_KEY_PREFIX}{template_id}"
+        print(template_key)
+        template_info = redis_cache.hgetall(template_key)
+        
+        if not template_info:
+            return AjaxResponse.from_error("模板文件不存在")
+        # 检查并处理rel_path（关键修复）
+        template_info_str = bytes_dict_to_str_dict(template_info)
+        rel_path = template_info_str.get('rel_path')
+        if rel_path is None:
+            return AjaxResponse.from_error("模板信息不完整，缺少文件路径")
+        
+        # 处理字节类型的路径
+        if isinstance(rel_path, bytes):
+            rel_path = rel_path.decode('utf-8').strip()  # 解码并去除可能的空白
+        
+        # 检查路径有效性
+        if not rel_path:  # 空字符串也视为无效
+            return AjaxResponse.from_error("模板文件路径无效")
+        
+        # 删除本地文件
+        file_path = os.path.join(OWLConfig.profile, rel_path)
+        if os.path.exists(file_path) and os.path.isfile(file_path):
+            os.remove(file_path)
+        else:
+            # 即使文件不存在，也继续执行Redis删除（可能文件已被手动删除）
+            pass
+        
+        # 从Redis中删除
+        with redis_cache.pipeline() as pipe:
+            pipe.delete(template_key)
+            pipe.lrem(TEMPLATE_LIST_KEY, 0, template_id.encode('utf-8'))
+            pipe.execute()
+        
+        return AjaxResponse.from_success(msg="模板文件删除成功")
+    except Exception as e:
+        return AjaxResponse.from_error(f"删除模板文件失败: {str(e)}")
 
 @reg.api.route('/v7/common/download', methods=['POST', 'OPTIONS'])
 @JsonSerializer()
