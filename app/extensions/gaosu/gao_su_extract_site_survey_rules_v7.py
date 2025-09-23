@@ -223,8 +223,9 @@ def extract(doc_path: str | Path) -> dict:
 
     # 被跨越线路名称 = 被跨越物名称右侧
     res["被跨高速名称_完整"] = clean_crossed_name(cell_right_value_merge_aware(tables, "被跨越物名称"))
-    res["被跨高速名称"] = clean_crossed_name_v2(
-        cell_right_value_merge_aware(tables, "被跨越物名称"))
+    res["被跨高速名称"] = clean_crossed_name(cell_right_value_merge_aware(tables, "被跨越物名称"))
+    # res["被跨高速名称"] = clean_crossed_name_v2(
+    #     cell_right_value_merge_aware(tables, "被跨越物名称"))
 
     # 被跨越线路 起/止（17#-89#）
     for ln in lines:
