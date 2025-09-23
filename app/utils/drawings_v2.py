@@ -490,7 +490,7 @@ _HW_DRAW5_FIELDS = [
 # draw6 敷设示意图
 _HW_DRAW6_FIELDS = [
     {"payload": "dyneema", "keys": ["承载索规格", "dyneema"], "type": "str"},
-    {"payload": "stayCord", "keys": ["封网拉绳规格", "stayCord"], "type": "str"},
+    {"payload": "stayCord", "keys": ["牵网绳规格", "stayCord"], "type": "str"},
     {"payload": "width", "keys": ["相邻绝缘杆的间距", "width"], "type": "str"}
 ]
 
