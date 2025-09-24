@@ -390,27 +390,27 @@ FIELD_RULES = {
         {
             "raw_key": "非绝缘段钢丝绳规格",
             "display_key": "钢丝绳套__承载索非绝缘段__规格",
-            "formula": ""
+            "formula": "fmt_pick(value,'left')"
         },
         {
             "raw_key": "卸扣规格",
             "display_key": "卸扣__NA__规格",
-            "formula": ""
+            "formula": "fmt_num(value)"
         },
         {
             "raw_key": "承载索地锚规格",
             "display_key": "地锚__NA__规格",
-            "formula": ""
+            "formula": "fmt_num(value)"
         },
         {
             "raw_key": "承载索调节用手扳葫芦规格",
             "display_key": "手扳葫芦__NA__规格",
-            "formula": ""
+            "formula": "fmt_num(value)"
         },
         {
             "raw_key": "8字环",
             "display_key": "8字环__NA__规格",
-            "formula": ""
+            "formula": "fmt_num(value)"
         }
     ],
 }
