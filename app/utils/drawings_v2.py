@@ -431,12 +431,6 @@ def type_full(ctx):
 
 # ===================== 跨高速参数及方法 =====================
 
-# draw1 跨越档起始桩号/终止桩号跨越塔单线图
-_HW_DRAW1_FIELDS = [
-    {"payload": "voltage",       "keys": ["施工线路电压等级", "voltage"], "type": "str"},
-    {"payload": "type",      "keys": ["杆塔图纸型号", "type"], "type": "str"}
-]
-
 # draw2 跨越装置布置示例图（正视图）
 _HW_DRAW2_FIELDS = [
     {"payload": "road_width",       "keys": ["高速公路路面宽度", "road_width"], "type": "str"},
@@ -516,7 +510,18 @@ _HW_DRAW7_2_FIELDS = [
 
 # 跨越档起始桩号/终止桩号跨越塔单线图
 def v2_hw_draw1(ctx: dict):
-    payload_obj = _build_payload(ctx, _HW_DRAW1_FIELDS)
+    payload_obj = {}
+    payload_obj["type"] = _pick_ctx(ctx, ["杆塔图纸型号"]) + ".png"
+    voltage_value = _pick_ctx(ctx, ["施工线路电压等级"])
+    if voltage_value:
+        voltage_value = voltage_value.strip()
+        # 如果已经包含KV，则不再重复添加
+        if voltage_value.upper().endswith("KV"):
+            payload_obj["voltage"] = voltage_value.replace("±", "")
+        else:
+            payload_obj["voltage"] = voltage_value.replace("±", "") + "KV"
+    else:
+        payload_obj["voltage"] = voltage_value
     url = f"{app_config.DRAW_SERVICE}/v2/hw/draw1"
     return _post_draw(url, "v2_hw_draw1", payload_obj)
 
