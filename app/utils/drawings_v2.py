@@ -516,10 +516,10 @@ def v2_hw_draw1(ctx: dict):
     if voltage_value:
         voltage_value = voltage_value.strip()
         # 如果已经包含KV，则不再重复添加
-        if voltage_value.upper().endswith("KV"):
+        if voltage_value.upper().endswith("kV"):
             payload_obj["voltage"] = voltage_value.replace("±", "")
         else:
-            payload_obj["voltage"] = voltage_value.replace("±", "") + "KV"
+            payload_obj["voltage"] = voltage_value.replace("±", "") + "kV"
     else:
         payload_obj["voltage"] = voltage_value
     url = f"{app_config.DRAW_SERVICE}/v2/hw/draw1"
