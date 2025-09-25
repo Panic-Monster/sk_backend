@@ -1031,7 +1031,7 @@ def tpl_tuili_v8(tpl_content: str, tiankong_data: dict, config_filename: str, pr
     logger.info('绘图开始')
     huitu_key_dict = {a.get('参数名称'): a.get('绘图') for a in sankua_config if a.get('绘图')}
     huitu_data = process_pool.apply(huitu_thread_pool_executor, [
-        (huitu_key_dict, {**default_data, **jisuan_data, **tuili_data, **tiankong_data})])
+        (huitu_key_dict, {**default_data, **tuili_data, **tiankong_data, **jisuan_data})])
     huitu_keys_loss = [k for k, v in huitu_key_dict.items() if k not in huitu_data]
     logger.info(f'huitu_keys_loss = {huitu_keys_loss}')
     logger.info('huitu_data =')
