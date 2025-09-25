@@ -180,7 +180,7 @@ def word_to_html(docx_path, images_dir, images_proxy,tables_dir):
                         # 存储图片信息
                         images_in_paragraph.append({
                             'style': image_style,
-                            'url': image_path,
+                            'url': image_url,
                             'name': image_name,
                             'caption': cleaned_text
                         })
