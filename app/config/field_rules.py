@@ -347,7 +347,7 @@ FIELD_RULES = {
         },
         {
             "raw_key": "跨越架拉线规格",
-            "display_key": "钢绞线__NA__规格",
+            "display_key": "钢绞线__跨越架拉线__规格",
             "formula": "fmt_pick(value,'left')"
         },
         {
@@ -439,7 +439,7 @@ FIELD_RULES = {
         },
         {
             "raw_key": "跨越架拉线规格",
-            "display_key": "钢绞线__NA__规格",
+            "display_key": "钢绞线__跨越架拉线__规格",
             "formula": "fmt_pick(value,'left')"
         },
         {
