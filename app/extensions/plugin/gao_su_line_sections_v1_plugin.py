@@ -30,6 +30,8 @@ PROVIDES = {
     # 光缆1/2
     "光缆1型号", "光缆1总截面", "光缆1外径", "光缆1弹性模量", "光缆1膨胀系数", "光缆1计算重量", "光缆1额定拉断力", "光缆1安全系数",
     "光缆2型号", "光缆2总截面", "光缆2外径", "光缆2弹性模量", "光缆2膨胀系数", "光缆2计算重量", "光缆2额定拉断力", "光缆2安全系数",
+
+    "导线展放方式"
 }
 
 # 1、默认包含的内容
@@ -47,6 +49,22 @@ NAME_PATS = [
 BL_NAME = [r"(勘察记录|勘察|踏勘|记录模板|现场勘查|现场勘测|现场记录)"]
 # 4、黑名单内容 # 反向排
 BL_CONT = []
+
+# 提取导线展放方式
+def extract_line_lay_way(text):
+    # 第一步：提取完整段落
+    full_pattern = r'(?:采用|使用|应用|选取|选择)[^，。]*?(?:张力架线|架线)[^，。]*?(?:施工方案|方案)'
+    full_matches = re.findall(full_pattern, text)
+    print("完整段落:", full_matches)
+
+    # 第二步：从每个段落中提取具体方案
+    scheme_pattern = r'[“"](\d\s*[×xX*·]?\s*[一二三四五六七八九十\d]牵\s*[一二三四五六七八九十\d]\s*)[”"]'
+    for paragraph in full_matches:
+        scheme = re.search(scheme_pattern, paragraph)
+        if scheme:
+            return scheme.group(1).strip()
+    return None
+
 
 def _match(file_info, _ctx):
     score, reason = match_score_v2(
@@ -272,6 +290,8 @@ def run_line_sections(file_info: dict, ctx: dict) -> Dict[str, Any]:
                     out["光缆2计算重量"] = vals.get("计算重量", "")
                     out["光缆2额定拉断力"] = vals.get("额定拉断力", "")
                     out["光缆2安全系数"] = vals.get("安全系数", "")
+
+            out["导线展放方式"] = extract_line_lay_way(text)
         except Exception as e:
             logger.exception("[line_sections_v1] 解析 docx 失败: %s", e)
             return {}
