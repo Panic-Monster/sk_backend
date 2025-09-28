@@ -508,10 +508,9 @@ _HW_DRAW7_2_FIELDS = [
     {"payload": "text6", "keys": ["承载索地锚规格", "text6"], "type": "str"}
 ]
 
-# 跨越档起始桩号/终止桩号跨越塔单线图
-def v2_hw_draw1(ctx: dict):
+def build_draw1_payload(ctx, type_key):
     payload_obj = {}
-    payload_obj["type"] = _pick_ctx(ctx, ["杆塔图纸型号"]) + ".png"
+    payload_obj["type"] = _pick_ctx(ctx, [type_key]) + ".png"
     voltage_value = _pick_ctx(ctx, ["施工线路电压等级"])
     if voltage_value:
         voltage_value = voltage_value.strip()
@@ -522,6 +521,17 @@ def v2_hw_draw1(ctx: dict):
             payload_obj["voltage"] = voltage_value.replace("±", "") + "kV"
     else:
         payload_obj["voltage"] = voltage_value
+    return payload_obj
+
+# 跨越档起始桩号跨越塔单线图
+def v2_hw_draw1_1(ctx: dict):
+    payload_obj = build_draw1_payload(ctx, "起始杆塔图纸型号")
+    url = f"{app_config.DRAW_SERVICE}/v2/hw/draw1"
+    return _post_draw(url, "v2_hw_draw1", payload_obj)
+
+# 跨越档起始桩号/终止桩号跨越塔单线图
+def v2_hw_draw1_2(ctx: dict):
+    payload_obj = build_draw1_payload(ctx, "终止杆塔图纸型号")
     url = f"{app_config.DRAW_SERVICE}/v2/hw/draw1"
     return _post_draw(url, "v2_hw_draw1", payload_obj)
 
