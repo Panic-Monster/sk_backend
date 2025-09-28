@@ -26,6 +26,7 @@ PROVIDES = {
     "放线段含铁塔数量",
     "工程简介",
     "落网分裂导线数量",
+    "同时展放的分裂导线数量"
 
     # 光缆1/2
     "光缆1型号", "光缆1总截面", "光缆1外径", "光缆1弹性模量", "光缆1膨胀系数", "光缆1计算重量", "光缆1额定拉断力", "光缆1安全系数",
@@ -352,5 +353,6 @@ def run_line_sections(file_info: dict, ctx: dict) -> Dict[str, Any]:
     if "落网分裂导线数量" in extras and extras["落网分裂导线数量"] is not None:
         out["落网分裂导线数量"] = extras["落网分裂导线数量"]
 
+    out["同时展放的分裂导线数量"] = out["落网分裂导线数量"]
     # 清理空值
     return {k: v for k, v in out.items() if v not in (None, "", [], {})}
