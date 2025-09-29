@@ -15,9 +15,8 @@ from pathlib import Path
 from flask import Blueprint, request, jsonify
 from flask import current_app
 
-from app.config.field_rules import FIELD_RULES
 from app.extensions.compat_pool import get_pool
-from app.services.home_service import apply_formula, render_prompt_from_cfg
+from app.services.home_service import render_prompt_from_cfg
 from app.services.message_service import MessageService
 from app.utils.banlanceUtil import balance_proxy_request
 from app.utils.exceptions import handle_error
@@ -27,8 +26,7 @@ from app.utils.parseWordUtil import parse_word_file
 from app.utils.redisManager import RedisManager
 from app.utils.request_with_retry_util import request_with_retry, MAX_WORKERS, ModelRequestError
 from app.utils.sankuaUtil import yitu_worker, TIQU_MIN_PROCESS, TIQU_MAX_PROCESS
-from app.utils.tableUtil import render_table
-from app.utils.tplUtil import content2tpl_data, tpl_tuili_v8, tpl_tiqu_v8, TUILI_MIN_PROGRESS
+from app.utils.tplUtil import content2tpl_data, tpl_tuili_v8, tpl_tiqu_v8, build_preview_data, TUILI_MIN_PROGRESS
 from app.utils.uploadUtil import upload_json2xlsx, upload_markdown
 from app.utils.verify import check_document_format_with_page
 from app.utils.workflow_scripts import extract_intention_data, get_request_data_v8, \
@@ -726,79 +724,12 @@ def preview_table():
     ctx         = payload.get('context', {})     # 上下文数据
     need_html   = bool(payload.get('needHtml'))  # 是否需要渲染 HTML（默认 False）
 
-    # 渲染表格，填充 ctx['_table_vals']
-    _html = render_table(type_name, version, ctx, scheme_type)
-    raw_vals = (ctx.get('_table_vals', {}) or {}).get(type_name, {}) or {}
-
-    # 从配置读取规则，这里为了区分跨输电线、跨输电线、跨铁路的规则 需要在配置里面补上
-    rules = FIELD_RULES.get((scheme_type + "_" + type_name, version), [])
-
-    vals = {}
-    for rule in rules:
-        raw_key     = rule['raw_key']
-        display_key = rule.get('display_key')
-        formula     = (rule.get('formula') or "").strip()
-
-        # 1) 显式常量优先：rule['const']
-        if 'const' in rule:
-            vals[raw_key] = rule['const']
-            continue
-
-        # 2) display_key 使用常量写法
-        if _is_literal_display_key(display_key):
-            vals[raw_key] = _unwrap_literal(display_key)
-            continue
-
-        # 3) 常规：从表格抽取值
-        raw_value = raw_vals.get(display_key)
-
-        # 3.1 无公式：原样返回
-        if not formula:
-            vals[raw_key] = raw_value
-            continue
-
-        # 3.2 有公式：安全执行
-        try:
-            vals[raw_key] = apply_formula(formula, raw_value)
-        except Exception as e:
-            # 失败兜底为原值，并记录日志
-            try:
-                current_app.logger.exception(
-                    "apply_formula failed | table=%s, version=%s, raw_key=%s, display_key=%s, formula=%s, err=%s",
-                    type_name, version, raw_key, display_key, formula, e
-                )
-            except Exception:
-                pass
-            vals[raw_key] = raw_value
-
-    if need_html:
-        vals.update({type_name: _html})
+    vals = build_preview_data(ctx, need_html, scheme_type, type_name, version)
 
     return AjaxResponse.from_success(data={
         "version": version,
         "vals": vals
     })
-
-
-_LITERAL_PREFIXES = ("const:", "literal:")
-
-def _is_literal_display_key(s: object) -> bool:
-    """判断 display_key 是否表示字面常量"""
-    if not isinstance(s, str):
-        return False
-    if s.startswith(_LITERAL_PREFIXES):
-        return True
-    if len(s) >= 2 and s[0] == s[-1] and s[0] in ("'", '"', "`"):
-        return True
-    return False
-
-def _unwrap_literal(s: str) -> str:
-    """把字面常量写法还原成值"""
-    if s.startswith(_LITERAL_PREFIXES):
-        return s.split(":", 1)[1]
-    if len(s) >= 2 and s[0] == s[-1] and s[0] in ("'", '"', "`"):
-        return s[1:-1]
-    return s
 
 def set_task_status(task_id: str, data: dict):
     """

@@ -21,6 +21,9 @@ from app.utils.tableUtil import pick_lin_shi_heng_liang_version
 from app.utils.workflow_scripts import dict_merge
 from configs import app_config
 from configs.index import get_sankua_config, get_sankua_tuili_db_data
+from app.utils.tableUtil import render_table
+from app.config.field_rules import FIELD_RULES
+from app.services.home_service import apply_formula
 
 logger = logging.getLogger(__name__)
 
@@ -790,9 +793,15 @@ def tpl_tiqu_v8(tpl_content: str, file_infos: list, tiankong_data: dict, config_
     # default_data = {k: v for k, v in default_data.items()
     #                 if k in tiqu_data or k in tiankong_data or k in table_data}
 
+    ## 8、跨高速特殊情况处理：施工工器具配置表默认选择“适用于承力索受力小于30kN的施工工况”
+    preview_data = {}
+    if scheme_type == "跨高速":
+        preview_data = build_preview_data({}, False, "跨高速", "施工工器具配置表", "适用于承力索受力小于30kN的施工工况")
+        preview_data["施工工器具配置表类型"] = "适用于承力索受力小于30kN的施工工况"
+
     # 返回全部参数
     all_data = {
-        "全部": {**sankua_dict, **default_data, **tiankong_data, **tiqu_data, **table_data},
+        "全部": {**sankua_dict, **default_data, **tiankong_data, **tiqu_data, **table_data, **preview_data},
     }
     all_data = fill_options_from_config(all_data, scheme_type)
     # all_data = {
@@ -1024,6 +1033,22 @@ def tpl_tuili_v8(tpl_content: str, tiankong_data: dict, config_filename: str, pr
     jisuan_data = {**jisuan_data, **jisuanshu_data}
     logger.info('计算书完成')
 
+    # 跨高速特殊情况处理：计算完成需要对施工工器具配置进行更新
+    preview_data = {}
+    if scheme_type == "2":
+        # 获取承载力大小字段的值并从N转换为kN
+        bearing_capacity = float(jisuan_data.get('事故动载状态承载索水平张力', 0)) / 1000
+        
+        # 根据承载力大小判断并调用不同的build_preview_data，并给相应字段赋值
+        if bearing_capacity > 30:
+            logger.info(f"承载力值为 {bearing_capacity:.2f}kN > 30kN，使用适用于承力索受力大于30kN，小于48kN的施工工况")
+            preview_data = build_preview_data({}, True, "跨高速", "施工工器具配置表", "适用于承力索受力大于30kN，小于48kN的施工工况")
+            preview_data["施工工器具配置表类型"] = "适用于承力索受力大于30kN，小于48kN的施工工况"
+        else:
+            logger.info(f"承载力值为 {bearing_capacity:.2f}kN ≤ 30kN，使用适用于承力索受力小于30kN的施工工况")
+            preview_data = build_preview_data({}, True, "跨高速", "施工工器具配置表", "适用于承力索受力小于30kN的施工工况")
+            preview_data["施工工器具配置表类型"] = "适用于承力索受力小于30kN的施工工况"
+
     if progress_callback:
         progress_callback({'status': 'pending', 'progress': 80, 'message': '绘图中...'})
 
@@ -1031,7 +1056,7 @@ def tpl_tuili_v8(tpl_content: str, tiankong_data: dict, config_filename: str, pr
     logger.info('绘图开始')
     huitu_key_dict = {a.get('参数名称'): a.get('绘图') for a in sankua_config if a.get('绘图')}
     huitu_data = process_pool.apply(huitu_thread_pool_executor, [
-        (huitu_key_dict, {**default_data, **tuili_data, **tiankong_data, **jisuan_data})])
+        (huitu_key_dict, {**default_data, **tuili_data, **tiankong_data, **jisuan_data, **preview_data})])
     huitu_keys_loss = [k for k, v in huitu_key_dict.items() if k not in huitu_data]
     logger.info(f'huitu_keys_loss = {huitu_keys_loss}')
     logger.info('huitu_data =')
@@ -1076,12 +1101,79 @@ def tpl_tuili_v8(tpl_content: str, tiankong_data: dict, config_filename: str, pr
     # 这里直接返回所有的参数，默认这里就不处理了，提取阶段已经处理的default_data
     # tiankong_data 就是提取阶段提取的所有值，**huitu_data, **jisuan_data, **tuili_data, **table_data 这些都是后续更新的，需要覆盖前面的
     all_data = {
-        "全部": {**default_data, **tiankong_data, **jisuan_data, **tuili_data, **table_data, **huitu_data},
+        "全部": {**default_data, **tiankong_data, **jisuan_data, **tuili_data, **table_data, **huitu_data, **preview_data},
     }
 
     all_data = align_options_excluding_selected(all_data, scheme_type)
 
     return key_map_origin_key, all_data
+
+def build_preview_data(ctx, need_html, scheme_type, type_name, version):
+    # 渲染表格，填充 ctx['_table_vals']
+    _html = render_table(type_name, version, ctx, scheme_type)
+    raw_vals = (ctx.get('_table_vals', {}) or {}).get(type_name, {}) or {}
+    # 从配置读取规则，这里为了区分跨输电线、跨输电线、跨铁路的规则 需要在配置里面补上
+    rules = FIELD_RULES.get((scheme_type + "_" + type_name, version), [])
+    vals = {}
+    for rule in rules:
+        raw_key = rule['raw_key']
+        display_key = rule.get('display_key')
+        formula = (rule.get('formula') or "").strip()
+
+        # 1) 显式常量优先：rule['const']
+        if 'const' in rule:
+            vals[raw_key] = rule['const']
+            continue
+
+        # 2) display_key 使用常量写法
+        if _is_literal_display_key(display_key):
+            vals[raw_key] = _unwrap_literal(display_key)
+            continue
+
+        # 3) 常规：从表格抽取值
+        raw_value = raw_vals.get(display_key)
+
+        # 3.1 无公式：原样返回
+        if not formula:
+            vals[raw_key] = raw_value
+            continue
+
+        # 3.2 有公式：安全执行
+        try:
+            vals[raw_key] = apply_formula(formula, raw_value)
+        except Exception as e:
+            # 失败兜底为原值，并记录日志
+            try:
+                logger.exception(
+                    "apply_formula failed | table=%s, version=%s, raw_key=%s, display_key=%s, formula=%s, err=%s",
+                    type_name, version, raw_key, display_key, formula, e
+                )
+            except Exception:
+                pass
+            vals[raw_key] = raw_value
+    if need_html:
+        vals.update({type_name: _html})
+    return vals
+
+_LITERAL_PREFIXES = ("const:", "literal:")
+
+def _is_literal_display_key(s: object) -> bool:
+    """判断 display_key 是否表示字面常量"""
+    if not isinstance(s, str):
+        return False
+    if s.startswith(_LITERAL_PREFIXES):
+        return True
+    if len(s) >= 2 and s[0] == s[-1] and s[0] in ("'", '"', "`"):
+        return True
+    return False
+
+def _unwrap_literal(s: str) -> str:
+    """把字面常量写法还原成值"""
+    if s.startswith(_LITERAL_PREFIXES):
+        return s.split(":", 1)[1]
+    if len(s) >= 2 and s[0] == s[-1] and s[0] in ("'", '"', "`"):
+        return s[1:-1]
+    return s
 
 def generic_request(
         url: str,
