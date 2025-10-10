@@ -44,10 +44,42 @@ def read_docx_to_lines_and_tables(doc_path: str) -> tuple[list[str], list[list[l
     doc = Document(doc_path)
     lines: List[str] = []
     tables: List[List[List[str]]] = []
+    
+    # 添加一个函数来判断一行数据是否可能是跨页表格的延续行
+    def is_continuation_row(row: List[str]) -> bool:
+        # 统计数字单元格的数量
+        numeric_count = 0
+        # 定义数字的正则表达式
+        num_pattern = re.compile(r'^[0-9]+(?:\.[0-9]+)?(?:[a-zA-Z%°])?$')
+        # 定义可能的型号或技术参数模式
+        model_pattern = re.compile(r'^[A-Za-z0-9\-\/]+$')
+        
+        # 检查每个单元格
+        for cell in row:
+            cell_clean = cell.strip()
+            if not cell_clean:
+                continue
+            # 如果单元格包含纯数字或带有单位的数字
+            if num_pattern.match(cell_clean):
+                numeric_count += 1
+            # 如果单元格包含疑似型号的内容
+            elif len(cell_clean) > 2 and model_pattern.match(cell_clean):
+                numeric_count += 1
+        
+        # 如果超过1/3的非空单元格是数字或疑似型号，则可能是延续行
+        non_empty_cells = sum(1 for cell in row if cell.strip())
+        if non_empty_cells == 0:
+            return False
+        
+        return numeric_count / non_empty_cells > 1/3
+
+    # 读取段落
     for p in doc.paragraphs:
         t = p.text.strip()
         if t:
             lines.append(norm(t))
+    
+    # 读取表格并处理跨页情况
     for tb in doc.tables:
         grid = []
         for row in tb.rows:
@@ -56,7 +88,39 @@ def read_docx_to_lines_and_tables(doc_path: str) -> tuple[list[str], list[list[l
                 txt = "\n".join(norm(p.text) for p in cell.paragraphs if p.text.strip())
                 row_vals.append(txt)
             grid.append(row_vals)
-        tables.append(grid)
+        
+        # 判断是否需要合并到前一个表格
+        if tables and grid and len(grid) > 0 and is_continuation_row(grid[0]):
+            # 获取前一个表格的列数（取非空行的最大列数）
+            prev_valid_rows = [row for row in tables[-1] if any(cell.strip() for cell in row)]
+            if prev_valid_rows:
+                prev_max_cols = max(len(row) for row in prev_valid_rows)
+                # 获取当前grid的列数
+                current_cols = len(grid[0]) if grid else 0
+
+                # 如果当前表格的列数少于前一个表格
+                if current_cols < prev_max_cols:
+                    # 计算需要添加的列数
+                    cols_to_add = prev_max_cols - current_cols
+                    # 调整当前grid的每一行
+                    adjusted_grid = []
+                    for row in grid:
+                        adjusted_row = row.copy()
+                        # 每少一列，就将第一列复制一次到（第一列+1）列
+                        for i in range(cols_to_add):
+                            # 确保第一列存在
+                            if adjusted_row:
+                                # 在第一列后插入第一列的副本
+                                adjusted_row.insert(1, adjusted_row[0])
+                        adjusted_grid.append(adjusted_row)
+                    grid = adjusted_grid
+
+            # 合并到前一个表格
+            tables[-1].extend(grid)
+        else:
+            # 添加为新表格
+            tables.append(grid)
+    
     return lines, tables
 
 def cleanup_value(v: str) -> str:
@@ -313,12 +377,12 @@ PARAMS = [
     "导线总截面", "导线外径", "导线弹性模量", "导线膨胀系数",
     "导线计算重量",
     "导线计算重量_单位",
-    "导线额定拉断力", "导线安全系数",
+    "导线额定拉断力", "导线安全系数", "导线最大使用应力", "导线平均使用应力"
 
     # 地线
     "地线型号",
     "地线总截面", "地线外径", "地线弹性模量", "地线膨胀系数",
-    "地线计算重量", "地线额定拉断力", "地线安全系数",
+    "地线计算重量", "地线额定拉断力", "地线安全系数", "地线最大使用应力", "地线平均使用应力"
 
     # # 光缆1/2
     # "光缆1型号", "光缆1总截面", "光缆1外径", "光缆1弹性模量", "光缆1膨胀系数", "光缆1计算重量", "光缆1额定拉断力", "光缆1安全系数",
@@ -333,6 +397,8 @@ ROW_PATTERNS = {
     "计算重量": re.compile(r"(?:单位质量|单位重量|计算质量|计算重量)", re.I),      # 兼容 “单位质量(kg/km)”
     "额定拉断力": re.compile(r"(?:额定|最小)?(?:破断)?拉断?力", re.I),            # 兼容 “最小拉断力(kN)”
     "安全系数": re.compile(r"安全系数", re.I),
+    "最大使用张力": re.compile(r"最大(?:使用|运行)(?:张力|应力)", re.I),
+    "平均使用张力": re.compile(r"平均(?:使用|运行)(?:张力|应力)", re.I),
     "_截面积块": re.compile(r"计算?\s*截面积", re.I),
     "_总行": re.compile(r"(?:^|[^一-龥])(总|合计)(?:$|[^一-龥])", re.I),
 }
@@ -689,6 +755,8 @@ def extract(doc_path: str) -> Dict[str, str]:
                     print(f"计算重量_单位：{temp_vals.get("计算重量_单位", "")}")
                     out["导线额定拉断力"] = temp_vals.get("额定拉断力", "")
                     out["导线安全系数"] = temp_vals.get("安全系数", "")
+                    out["导线最大使用应力"] = temp_vals.get("最大使用张力", "")
+                    out["导线平均使用应力"] = temp_vals.get("平均使用张力", "")
                     found_valid_model = True
                     break
 
@@ -723,6 +791,8 @@ def extract(doc_path: str) -> Dict[str, str]:
             out["地线计算重量"] = vals.get("计算重量", "")
             out["地线额定拉断力"] = vals.get("额定拉断力", "")
             out["地线安全系数"] = vals.get("安全系数", "")
+            out["地线最大使用应力"] = vals.get("最大使用张力", "")
+            out["地线平均使用应力"] = vals.get("平均使用张力", "")
 
     # # 光缆1参数
     # if out["光缆1型号"]:
@@ -1009,7 +1079,7 @@ def extract_by_model_from_tables(tables: list[list[list[str]]], model: str) -> d
     if not model:
         return {}
 
-    wanted_keys = ["总截面", "外径", "弹性模量", "膨胀系数", "计算重量", "额定拉断力", "安全系数"]
+    wanted_keys = ["总截面", "外径", "弹性模量", "膨胀系数", "计算重量", "额定拉断力", "安全系数", "最大使用张力", "平均使用张力"]
     filled = {k: False for k in wanted_keys}
     result: dict[str, str] = {}
 
@@ -1080,6 +1150,35 @@ def extract_by_model_from_tables(tables: list[list[list[str]]], model: str) -> d
             fill_one("额定拉断力", ROW_PATTERNS["额定拉断力"])
             fill_one("安全系数", ROW_PATTERNS["安全系数"])
 
+            # 先调用fill_one，它会覆盖已有值
+            fill_one("最大使用张力", ROW_PATTERNS["最大使用张力"])
+            # 检查新填充的值是否为百分比
+            new_max_tension = result.get("最大使用张力", "").strip()
+            if '%' in new_max_tension:
+                # 如果是百分比，存储到临时键中
+                result["最大使用张力_percentage"] = new_max_tension
+                filled["最大使用张力"] = False
+                ridx, cidx, label_text = _find_row_and_label_col(grid, ROW_PATTERNS["最大使用张力"])
+                del grid[ridx]
+                fill_one("最大使用张力", ROW_PATTERNS["最大使用张力"])
+                # 以防未找到具体张力值
+                filled["最大使用张力"] = True
+
+            # 同样处理平均使用张力
+            fill_one("平均使用张力", ROW_PATTERNS["平均使用张力"])
+            new_avg_tension = result.get("平均使用张力", "").strip()
+            if '%' in new_avg_tension:
+                result["平均使用张力_percentage"] = new_avg_tension
+                filled["平均使用张力"] = False
+                ridx, cidx, label_text = _find_row_and_label_col(grid, ROW_PATTERNS["平均使用张力"])
+                del grid[ridx]
+                fill_one("平均使用张力", ROW_PATTERNS["平均使用张力"])
+                # 以防未找到具体张力值
+                filled["最大使用张力"] = True
+
+            # 最后使用统一函数处理张力值
+            process_tension_values(result, "额定拉断力", ["最大使用张力", "平均使用张力"])
+
             if not filled["总截面"]:
                 # 增加逻辑：检查是否只有一行截面积数据：快速查找是否存在明确的总截面行
                 # 方法是直接查找是否有包含总截面关键词的行，且该行有有效值
@@ -1144,6 +1243,64 @@ def extract_by_model_from_tables(tables: list[list[list[str]]], model: str) -> d
 # === End of Delta Patch ===
 
 
+
+
+def process_tension_values(result, rated_force_field, target_fields):
+    """
+    处理张力值，优先使用具体数值，仅在没有具体数值时才使用百分比计算
+    
+    Args:
+        result: 结果字典
+        rated_force_field: 额定拉断力字段名
+        target_fields: 需要处理的张力字段名列表
+    """
+    # 提取额定拉断力值
+    rated_breaking_force_str = result.get(rated_force_field, "").strip()
+    rated_breaking_force = None
+    import re
+    
+    # 尝试提取额定拉断力的数字部分
+    match = re.search(r'([0-9.]+)', rated_breaking_force_str)
+    if match:
+        try:
+            rated_breaking_force = float(match.group(1))
+        except ValueError:
+            pass
+    
+    # 处理每个目标字段
+    for field in target_fields:
+        # 获取字段值（可能是具体数值或百分比）
+        field_value = result.get(field, "").strip()
+        
+        # 如果已经有不含百分号的具体数值，则保持不变
+        if field_value and '%' not in field_value:
+            # 检查是否包含数字
+            if re.search(r'[0-9]', field_value):
+                continue  # 已有具体数值，跳过处理
+        
+        # 如果是百分比或者没有值，尝试在内部临时存储中查找
+        # 使用特殊键存储临时找到的百分比值
+        percentage_key = f"{field}_percentage"
+        percentage_value = result.get(percentage_key, "").strip()
+        
+        # 如果有百分比值且有额定拉断力，则计算实际力值
+        if percentage_value and '%' in percentage_value and rated_breaking_force is not None:
+            # 提取百分比数字
+            pct_match = re.search(r'([0-9.]+)', percentage_value)
+            if pct_match:
+                try:
+                    percentage = float(pct_match.group(1)) / 100
+                    # 计算实际力值
+                    actual_force = rated_breaking_force * percentage
+                    # 保留两位小数
+                    actual_force_str = f"{actual_force:.2f}"
+                    # 保留原始单位（如果有）
+                    unit_match = re.search(r'[A-Za-z]+', rated_breaking_force_str)
+                    if unit_match:
+                        actual_force_str += unit_match.group(0)
+                    result[field] = actual_force_str
+                except ValueError:
+                    pass
 
 
 if __name__ == "__main__":
