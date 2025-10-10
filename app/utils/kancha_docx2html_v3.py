@@ -3,83 +3,93 @@ import os
 from pathlib import Path
 import re
 import uuid
-from typing import IO, Any
+from typing import IO, Any, Dict, List
 from docx import Document
 from docx.enum.text import WD_PARAGRAPH_ALIGNMENT
 import time
 from PIL import Image
 
+
+# 定义Word XML命名空间
+XML_NAMESPACES = {
+    'w': 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+}
+
 images_proxy = 'http://localhost:5500/images'
 table_names = ['现场勘察记录']
 
-
-# 表格名称：表格的上一行是xxx表 > table_names > n
-# 图片命名：图片的下一行是xxx图 > 表格名称 + n > n
-
 def sum_row(row_idx, col_idx, cid, cell_map, row_count):
-    # rowspan = sum(1 for i in range(row_idx + 1, row_count) if cell_map.get((i, col_idx)) == cid)
-    # colspan = sum(1 for j in range(col_idx + 1, col_count) if cell_map.get((row_idx, j)) == cid)
+    """计算纵向合并的单元格数量（当前单元格下方有多少个合并单元格）"""
     total = 0
+    # 从当前行的下一行开始检查
     for i in range(row_idx + 1, row_count):
+        # 检查当前列的下一行是否具有相同的单元格ID
         if cell_map.get((i, col_idx)) == cid:
             total += 1
         else:
-            return total
+            # 遇到不同ID说明合并结束
+            break
     return total
-
-
+        
 def sum_col(row_idx, col_idx, cid, cell_map, col_count):
-    # rowspan = sum(1 for i in range(row_idx + 1, row_count) if cell_map.get((i, col_idx)) == cid)
-    # colspan = sum(1 for j in range(col_idx + 1, col_count) if cell_map.get((row_idx, j)) == cid)
+    """计算横向合并的单元格数量（当前单元格右侧有多少个合并单元格）"""
     total = 0
+    # 从当前列的下一列开始检查
     for j in range(col_idx + 1, col_count):
+        # 检查当前行的下一列是否具有相同的单元格ID
         if cell_map.get((row_idx, j)) == cid:
             total += 1
         else:
-            return total
+            # 遇到不同ID说明合并结束
+            break
     return total
-
-
-def detect_merged_cells_fast(table, g_opts: dict):
-    # (row_id, col_id): cell_id
+    
+def detect_merged_cells_fast(table, g_opts:dict):
+    """更准确地检测表格中的合并单元格，特别是纵向合并"""
+    # (row_id, col_id): cell_id - 记录每个单元格位置对应的ID
     cell_map = {}
-    # cell_id: (row_id, col_id)
+    # cell_id: (row_id, col_id) - 记录每个单元格ID对应的左上角位置
     cell_id_map = {}
 
     row_count = len(table.rows)
     col_count = max(len(row.cells) for row in table.rows) if row_count else 0
 
-    merge_info = [[{'rowspan': 1, 'colspan': 1, 'is_merged': False} for _ in range(col_count)] for _ in
-                  range(row_count)]
+    # 初始化合并信息：默认每个单元格都是1x1且未合并
+    merge_info = [[{'rowspan': 1, 'colspan': 1, 'is_merged': False} for _ in range(col_count)] for _ in range(row_count)]
 
+    # 为每个单元格分配唯一ID并建立映射
     for r_idx, row in enumerate(table.rows):
         for c_idx, cell in enumerate(row.cells):
-            # cid = id(cell._tc)
-            # cell_map[(r_idx, c_idx)] = cid
-            # if cid not in cell_id_map:
-            #     cell_id_map[cid] = (r_idx, c_idx)
-            # 添加 _id 属性
             if not hasattr(cell, '_id'):
+                # 为单元格分配唯一ID
                 setattr(cell, '_id', g_opts['cell_id'])
-                g_opts['cell_id'] = g_opts['cell_id'] + 1
-            cell_map[(r_idx, c_idx)] = getattr(cell, '_id')
-            if getattr(cell, '_id') not in cell_id_map:
-                cell_id_map[getattr(cell, '_id')] = (r_idx, c_idx)
+                g_opts['cell_id'] += 1
+            cell_id = getattr(cell, '_id')
+            cell_map[(r_idx, c_idx)] = cell_id
+            # 只记录单元格第一次出现的位置（左上角）
+            if cell_id not in cell_id_map:
+                cell_id_map[cell_id] = (r_idx, c_idx)
 
-    for (r_idx, c_idx), cid in cell_map.items():
-        top_left = cell_id_map[cid]
+    # 检测合并单元格
+    for (r_idx, c_idx), cell_id in cell_map.items():
+        # 获取该单元格ID对应的左上角位置
+        top_left = cell_id_map[cell_id]
+        
         if top_left != (r_idx, c_idx):
+            # 不是左上角单元格，标记为已合并
             merge_info[r_idx][c_idx]['is_merged'] = True
         else:
-            # rowspan = sum(1 for i in range(r_idx + 1, row_count) if cell_map.get((i, c_idx)) == cid)
-            # colspan = sum(1 for j in range(c_idx + 1, col_count) if cell_map.get((r_idx, j)) == cid)
-            rowspan = sum_row(r_idx, c_idx, cid, cell_map, row_count)
-            colspan = sum_col(r_idx, c_idx, cid, cell_map, col_count)
-            merge_info[r_idx][c_idx]['rowspan'] += rowspan
-            merge_info[r_idx][c_idx]['colspan'] += colspan
+            # 是左上角单元格，计算合并范围
+            # 纵向合并行数 = 下方连续相同ID的单元格数 + 1（当前行）
+            rowspan = sum_row(r_idx, c_idx, cell_id, cell_map, row_count) + 1
+            # 横向合并列数 = 右侧连续相同ID的单元格数 + 1（当前列）
+            colspan = sum_col(r_idx, c_idx, cell_id, cell_map, col_count) + 1
+            
+            # 设置合并信息
+            merge_info[r_idx][c_idx]['rowspan'] = rowspan
+            merge_info[r_idx][c_idx]['colspan'] = colspan
 
     return merge_info
-
 
 def text_alignment_normal(para, type=None):
     stype = ''
@@ -91,12 +101,11 @@ def text_alignment_normal(para, type=None):
         elif para.alignment.value == 0:
             stype += "text-align: left;"
     else:
-        stype += "text-align: left;"
+        stype += "text-align: left;"  # 默认左对齐
 
     if type in ['Normal', ' ', 'List']:
         stype += "text-indent: 2em"
     return stype
-
 
 def text_alignment_title(para, text_alignment_style, style_enable=False):
     level = int(para.style.name.split()[1])
@@ -105,15 +114,13 @@ def text_alignment_title(para, text_alignment_style, style_enable=False):
         return f"""<h{level}{style_item}>{para.text}</h{level}>"""
     elif level in [2, 3]:
         style_item = f' style="{text_alignment_style + "font-weight:bold;text-indent: 2em;"}"' if style_enable else ''
-        return f"""<h{level}{style_item}">{para.text}</h{level}>"""
-
-
-def extract_images_from_cell(cell, images_dir, images_proxy, doc, g_opts: dict = {}):
-    # 查找所有图片节点
+        return f"""<h{level}{style_item}>{para.text}</h{level}>"""
+    
+def extract_images_from_cell(cell, images_dir, images_proxy, doc, g_opts:dict={}):
     img_htmls = []
     if not g_opts['image_enable']:
         return img_htmls
-
+    
     for blip in cell._element.xpath('.//*[local-name()="blip"]'):
         rId = blip.get('{http://schemas.openxmlformats.org/officeDocument/2006/relationships}embed')
         if rId and rId in doc.part.rels:
@@ -131,72 +138,137 @@ def extract_images_from_cell(cell, images_dir, images_proxy, doc, g_opts: dict =
             img_htmls.append(f"""<img style="{image_style}" src="{image_url}" alt="Image">""")
     return img_htmls
 
+def get_run_style(run) -> str:
+    """提取单个文本片段的样式并转换为CSS"""
+    style = []
+    
+    # 字体样式
+    if run.font.name:
+        style.append(f"font-family: '{run.font.name}', sans-serif;")
+    
+    # 字体大小 (Word中的单位是半磅)
+    if run.font.size:
+        style.append(f"font-size: {run.font.size.pt}pt;")
+    
+    # 字体颜色
+    if run.font.color.rgb:
+        rgb = run.font.color.rgb
+        style.append(f"color: #{rgb[0]:02x}{rgb[1]:02x}{rgb[2]:02x};")
+    
+    # 粗体
+    if run.bold:
+        style.append("font-weight: bold;")
+    
+    # 斜体
+    if run.italic:
+        style.append("font-style: italic;")
+    
+    # 下划线
+    if run.underline:
+        style.append("text-decoration: underline;")
+    
+    # 上标/下标
+    if run.font.subscript:
+        style.append("vertical-align: sub; font-size: smaller;")
+    elif run.font.superscript:
+        style.append("vertical-align: super; font-size: smaller;")
+    
+    # 文本高亮
+    if run.font.highlight_color:
+        # 简单映射几种常见高亮颜色
+        highlight_map = {
+            1: "#ffff00",   # 黄色
+            2: "#ffc0cb",   # 浅红
+            3: "#00ffff",   # 浅蓝
+            4: "#90ee90",   # 浅绿
+        }
+        color = highlight_map.get(run.font.highlight_color.value, "#ffff00")
+        style.append(f"background-color: {color};")
+    
+    return ' '.join(style)
 
-def get_cell_text(cell, images_dir, images_proxy, cell_cache, doc=None, g_opts: dict = {}):
-    # if id(cell._tc) in cell_cache:
-    #     return cell_cache[id(cell._tc)]
+def get_cell_text(cell, images_dir, images_proxy, cell_cache, doc=None, g_opts:dict = {}):
+    """提取单元格文本并保留所有样式"""
     if hasattr(cell, '_id') and getattr(cell, '_id') in cell_cache:
         return cell_cache[getattr(cell, '_id')]
+    
     img_htmls = extract_images_from_cell(cell, images_dir, images_proxy, doc, g_opts)
-    # 先插入图片，再插入文本
     text_parts = []
+    
+    # 先插入图片
     if img_htmls:
         text_parts.extend(img_htmls)
-    # 下面是原有的文本提取
+    
+    # 提取文本及样式
     for para in cell.paragraphs:
-        paragraph_text = []
+        # 处理段落对齐 - 强制左对齐
+        para_style = ["text-align: left;"]
+        
+        para_html = []
+        if para_style:
+            para_html.append(f'<span style="{" ".join(para_style)}">')
+        
+        # 处理每个文本片段
         for run in para.runs:
-            txt = run.text
-            if run.bold:
-                txt = f"<b>{txt}</b>"
-            if run.italic:
-                txt = f"<i>{txt}</i>"
-            if run.underline:
-                txt = f"<u>{txt}</u>"
-            if run.font.subscript:
-                txt = f"<sub>{txt}</sub>"
-            if run.font.superscript:
-                txt = f"<sup>{txt}</sup>"
-            paragraph_text.append(txt)
-        text_parts.append(''.join(paragraph_text))
-    final_text = ' '.join(text_parts).strip()
-    cell_cache['_id'] = final_text
+            if not run.text.strip():
+                continue
+                
+            # 获取文本片段样式
+            run_style = get_run_style(run)
+            if run_style:
+                para_html.append(f'<span style="{run_style}">{run.text}</span>')
+            else:
+                para_html.append(run.text)
+        
+        if para_style:
+            para_html.append('</span>')
+            
+        # 添加段落分隔
+        if para_html:
+            text_parts.append(''.join(para_html))
+            # 添加段落间距
+            text_parts.append('<br>')
+    
+    # 移除最后一个多余的<br>
+    if text_parts and text_parts[-1] == '<br>':
+        text_parts.pop()
+    
+    final_text = ''.join(text_parts).strip()
+    if hasattr(cell, '_id'):
+        cell_cache[getattr(cell, '_id')] = final_text
     return final_text
-
 
 def get_cell_style(cell):
     style = {
         'font-family': '方正仿宋_GBK, serif',
         'font-size': '10.5pt',
         'padding': '5px',
-        'text-align': 'center'
+        'text-align': 'left'  # 默认左对齐
     }
+    
     if cell.paragraphs:
         para = cell.paragraphs[0]
-        if para.alignment == WD_PARAGRAPH_ALIGNMENT.LEFT:
-            style['text-align'] = 'left'
-        elif para.alignment == WD_PARAGRAPH_ALIGNMENT.RIGHT:
-            style['text-align'] = 'right'
-        elif para.alignment == WD_PARAGRAPH_ALIGNMENT.CENTER:
-            style['text-align'] = 'center'
-        for run in para.runs:
-            if run.font.bold:
-                style['font-weight'] = 'bold'
-            if run.font.italic:
-                style['font-style'] = 'italic'
-            if run.font.subscript:
-                style['vertical-align'] = 'sub'
-            if run.font.superscript:
-                style['vertical-align'] = 'super'
+        # 单元格背景色 - 使用正确的命名空间查找
+        tc_pr = cell._tc.get_or_add_tcPr()
+        shading_elm = tc_pr.find('w:shd', namespaces=XML_NAMESPACES)
+        if shading_elm is not None:
+            color = shading_elm.get('w:fill')
+            if color:
+                style['background-color'] = f'#{color}'
+    
     return style
 
-
-def docx2html(docx: str | IO[bytes], images_dir: str = '', images_proxy: str = '', filename: str = '',
-              style_enable=False, image_enable_callback=lambda: False):
+def docx2html(docx: str | IO[bytes], images_dir: str = '', images_proxy: str='', filename: str = '', style_enable=False, image_enable_callback=lambda: False):
     if isinstance(docx, str):
         filename = os.path.basename(docx)
     doc = Document(docx)
     content = ['<meta charset="UTF-8">']
+    # 添加基础样式以确保更好的兼容性
+    content.append("""<style>
+        table { border-collapse: collapse; margin: 10px 0; }
+        td, th { border: 1px solid #000; padding: 5px; }
+        img { max-width: 100%; height: auto; }
+    </style>""")
 
     para_map = {p._element: p for p in doc.paragraphs}
     table_map = {t._element: t for t in doc.tables}
@@ -206,7 +278,7 @@ def docx2html(docx: str | IO[bytes], images_dir: str = '', images_proxy: str = '
         'image_index': 0,
         'image_enable': False,
     }
-    # 获取段落索引映射
+    
     para_index_map = {para: idx for idx, para in enumerate(doc.paragraphs)}
     for element in doc.element.body:
         if element.tag.endswith('p'):
@@ -219,25 +291,21 @@ def docx2html(docx: str | IO[bytes], images_dir: str = '', images_proxy: str = '
                 else:
                     content.append(f"<p{style_attr}>{para.text}</p>")
                 g_opts['image_enable'] = image_enable_callback(g_opts, content, '<p>')
-
+            
             if not g_opts['image_enable']:
                 continue
-            # 检查段落中是否包含图片
+            
             for run in para.runs:
                 if run._element.find('.//pic:pic',
-                                     {'pic': 'http://schemas.openxmlformats.org/drawingml/2006/picture'}) is not None:
-                    # 获取图片数据
-                    # 尝试获取图片下方的文字（下一段落）
+                                    {'pic': 'http://schemas.openxmlformats.org/drawingml/2006/picture'}) is not None:
                     image_caption = ""
                     cleaned_text = ""
-                    # 获取当前段落的索引
                     para_index = para_index_map.get(para, -1)
                     for rel in doc.part.rels.values():
                         if "image" in rel.reltype and rel.rId in run._element.xpath('.//a:blip/@r:embed'):
                             image_data = rel.target_part.blob
                             image = Image.open(io.BytesIO(image_data))
-                            # 使用获取到的段落索引para_index替代原来的i
-                            if para_index + 1 < len(doc.paragraphs):  # 确保不是最后一个段落
+                            if para_index + 1 < len(doc.paragraphs):
                                 next_para = doc.paragraphs[para_index + 1]
                                 image_caption = next_para.text.strip().split(" ")[-1]
                                 cleaned_text = re.sub(r'\${.*?}|～', '', image_caption)
@@ -245,12 +313,12 @@ def docx2html(docx: str | IO[bytes], images_dir: str = '', images_proxy: str = '
                                 g_opts['image_index'] += 1
                     image_style = f"width: {image.width / 2}px; height: {image.height / 2}px"
                     image_name = f'{cleaned_text}.png' if cleaned_text else f"survey_{g_opts['image_index']}_{str(uuid.uuid4())}.png"
-                    image_path = images_dir / image_name
+                    image_path = Path(images_dir)/image_name
                     image_url = f'{images_proxy}/{image_name}'
                     image.save(image_path, format='PNG')
                     image.close()
                     content.append(
-                        f"""<div style="text-align: center"><img style="{image_style}" src="{image_url}" alt="Image"></div>""")
+                            f"""<div style="text-align: center"><img style="{image_style}" src="{image_url}" alt="Image"></div>""")
                     g_opts['image_enable'] = image_enable_callback(g_opts, content, '<img>')
         elif element.tag.endswith('tbl'):
             table = table_map.get(element)
@@ -259,29 +327,37 @@ def docx2html(docx: str | IO[bytes], images_dir: str = '', images_proxy: str = '
 
             row_count = len(table.rows)
             col_count = max(len(row.cells) for row in table.rows) if row_count else 0
+            # 获取合并单元格信息
             merge_info = detect_merged_cells_fast(table, g_opts)
             table_style = ' style="width:100%; border-collapse:collapse; border:1px solid black; margin: 10px 0;"' if style_enable else ''
             g_opts['image_enable'] = image_enable_callback(g_opts, content, '<table>')
             html_table = f'<table border="1"{table_style}>'
+            
             for i in range(row_count):
                 html_table += "<tr>"
                 for j in range(col_count):
+                    # 如果是合并单元格的被合并部分，则跳过
                     if merge_info[i][j]['is_merged']:
                         continue
+                    
                     try:
                         cell = table.rows[i].cells[j]
                     except IndexError:
                         continue
-                    # 添加 _id 属性
+                    
                     if not hasattr(cell, '_id'):
                         setattr(cell, '_id', g_opts['cell_id'])
-                        g_opts['cell_id'] = g_opts['cell_id'] + 1
+                        g_opts['cell_id'] += 1
 
                     text = get_cell_text(cell, images_dir, images_proxy, cell_cache, doc, g_opts) or "&nbsp;"
                     rowspan = merge_info[i][j]['rowspan']
                     colspan = merge_info[i][j]['colspan']
+                    
+                    # 生成合并属性
                     rowspan_attr = f" rowspan='{rowspan}'" if rowspan > 1 else ""
                     colspan_attr = f" colspan='{colspan}'" if colspan > 1 else ""
+                    
+                    # 获取单元格样式
                     style_dict = get_cell_style(cell)
                     if i == 0:
                         style_dict.update({
@@ -291,6 +367,8 @@ def docx2html(docx: str | IO[bytes], images_dir: str = '', images_proxy: str = '
                         })
                     style_str = '; '.join(f"{k}: {v}" for k, v in style_dict.items())
                     style_attr = f' style="{style_str}"' if style_enable else ''
+                    
+                    # 确定单元格标签（表头或内容）
                     tag = "th" if i == 0 else "td"
                     html_table += f"<{tag}{style_attr}{rowspan_attr}{colspan_attr}>{text}</{tag}>"
                 html_table += "</tr>"
@@ -299,33 +377,13 @@ def docx2html(docx: str | IO[bytes], images_dir: str = '', images_proxy: str = '
             content.append(html_table)
     return ''.join(content)
 
-
-# 测试用例
 def docx2html_speed(docx_path, images_dir, images_proxy, image_enable_callback):
     start = time.time()
-    html = docx2html(docx_path, images_dir, images_proxy, style_enable=False,
-                     image_enable_callback=image_enable_callback)
+    html = docx2html(docx_path, images_dir, images_proxy, style_enable=True, image_enable_callback=image_enable_callback)
     end = time.time()
     print(f"Processed {docx_path} in {end - start:.3f} seconds.")
     return html
 
-
-# def docx2html_plugin (docx_files:str):
-#     out_dir = Path('app/static').resolve()
-#     docx_name_prefix = "现场勘察记录"
-#     images_dir = Path(out_dir, 'images', docx_name_prefix).resolve()
-#     images_proxy = f'/static/images/现场勘察记录'
-#     print(images_dir)
-#     # 创建该目录及其所有不存在的父目录（包括祖父文件夹）
-#     images_dir.mkdir(parents=True, exist_ok=True)
-#     def image_enable_callback(g_opts, contents, type):
-#         return True
-#
-#     html_content = docx2html_speed(str(docx_files), images_dir, images_proxy,
-#                                    image_enable_callback=image_enable_callback)
-#     return html_content
-
-# 如果你项目里已有 get_static_dir()，这里会优先用；没有就回退到 app/static
 def _get_static_dir_fallback() -> Path:
     try:
         from app.utils.path_util import get_static_dir  # noqa
@@ -333,29 +391,20 @@ def _get_static_dir_fallback() -> Path:
     except Exception:
         return Path("app/static").resolve()
 
-
 def _safe_prefix(prefix: str) -> str:
-    """把前缀做个简单清洗，避免出现路径分隔符等导致目录/URL异常。"""
     s = (prefix or "").strip().strip("/\\")
-    s = re.sub(r"[\\/]+", " ", s)  # 把斜杠换成空格
-    s = re.sub(r"\s+", "_", s)  # 连续空白压成单个下划线
+    s = re.sub(r"[\\/]+", " ", s)
+    s = re.sub(r"\s+", "_", s)
     return s or "docx"
 
-
 def docx2html_plugin(docx_files: str, docx_name_prefix: str = "现场勘察记录") -> str:
-    """
-    将 docx 转 html，图片输出到 app/static/images/{docx_name_prefix}，
-    html 内引用 /static/images/{docx_name_prefix}/xxx.png。
-    保持你现有的 main 调用方式不变。
-    """
     docx_path = Path(str(docx_files))
     if not docx_path.exists():
         raise FileNotFoundError(f"docx 文件不存在: {docx_path}")
 
     safe_prefix = _safe_prefix(docx_name_prefix)
 
-    # 基础静态目录（优先用项目内方法）
-    out_dir = _get_static_dir_fallback()  # 一般是 app/static
+    out_dir = _get_static_dir_fallback()
     images_dir = Path(out_dir / "images" / safe_prefix).resolve()
     images_proxy = f"/static/images/{safe_prefix}"
     images_dir.mkdir(parents=True, exist_ok=True)
@@ -372,31 +421,23 @@ def docx2html_plugin(docx_files: str, docx_name_prefix: str = "现场勘察记�
     return html_content
 
 
+
 if __name__ == "__main__":
-    # from app.utils.path_util import get_static_dir
-    # static_dir =  get_static_dir()
-    # print(f"static_dir:{static_dir}")
-    # 获取当前文件夹中所有.docx文件
     out_dir = Path('app/static').resolve()
     docx_name_prefix = "初勘-现场勘察记录"
     images_dir = Path(out_dir, 'images', docx_name_prefix).resolve()
     images_proxy = f'/static/images/现场勘察记录'
     print(images_dir)
-    # 创建该目录及其所有不存在的父目录（包括祖父文件夹）
     images_dir.mkdir(parents=True, exist_ok=True)
     docx_files = Path('templates', f'{docx_name_prefix}.docx').resolve()
-    # docx_files = r"E:\company\code\sk_backend\app\static\4c10f126-bee2-4df2-96a0-bdbab9a19b48_6.现场勘察记录模板及填写说明(跨越电力线模板).docx"
-    html_filen_path = os.path.join(Path('app/static').resolve(), f'{docx_name_prefix}.html')
-
-
+    html_filen_path = os.path.join(Path('app/static').resolve() , f'{docx_name_prefix}.html')
+    
     def image_enable_callback(g_opts, contents, type):
         return True
-
-
-    html_content = docx2html_speed(str(docx_files), images_dir, images_proxy,
-                                   image_enable_callback=image_enable_callback)
+        
+    html_content = docx2html_speed(str(docx_files), images_dir, images_proxy, image_enable_callback = image_enable_callback)
     print(f"html_content:{html_content}")
-
+        
     with open(html_filen_path, "w", encoding="utf-8") as f:
         f.write(html_content)
-
+    

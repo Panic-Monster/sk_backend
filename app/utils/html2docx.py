@@ -11,8 +11,8 @@ from urllib.parse import quote
 from PIL import Image
 from bs4 import BeautifulSoup
 from docx import Document
-from docx.shared import Pt, Inches, Cm, RGBColor
-from docx.enum.text import WD_PARAGRAPH_ALIGNMENT, WD_LINE_SPACING, WD_BREAK, WD_ALIGN_PARAGRAPH
+from docx.shared import Pt, Inches, Cm, RGBColor, Twips
+from docx.enum.text import WD_PARAGRAPH_ALIGNMENT, WD_LINE_SPACING, WD_BREAK, WD_ALIGN_PARAGRAPH, WD_TAB_ALIGNMENT
 from docx.enum.table import WD_TABLE_ALIGNMENT, WD_CELL_VERTICAL_ALIGNMENT
 from docx.oxml.shared import OxmlElement
 from docx.enum.section import WD_SECTION_START, WD_ORIENT
@@ -21,6 +21,9 @@ import requests
 from io import BytesIO
 from docx.opc.exceptions import PackageNotFoundError
 import platform
+
+# 全局变量用于跟踪需要特殊处理的表格
+risk_tables_info = []
 
 def set_fixed_line_spacing(paragraph, line_spacing_pt=28):
     """统一设置固定行间距为28磅，并清除段前段后间距"""
@@ -48,6 +51,26 @@ def download_remote_image(url):
 def insert_image_to_paragraph(paragraph, img_path, max_width, is_first_image=False):
     """将图片插入到指定段落中，并设置合适的尺寸"""
     try:
+        # 导入所需模块
+        from PIL import Image
+        from io import BytesIO
+        from docx.shared import Inches
+        import requests  # 用于下载远程图片
+        
+        # 设定最小尺寸阈值（英寸），可根据需求调整
+        MIN_WIDTH = Inches(2.0)   # 最小宽度
+        MIN_HEIGHT = Inches(1.5)  # 最小高度
+        
+        def download_remote_image(url):
+            """下载远程图片并返回Image对象"""
+            try:
+                response = requests.get(url, timeout=10)
+                response.raise_for_status()
+                return Image.open(BytesIO(response.content))
+            except Exception as e:
+                print(f"下载图片失败: {e}")
+                return None
+        
         if img_path.startswith('http'):
             img = download_remote_image(img_path)
             if img is None:
@@ -55,16 +78,42 @@ def insert_image_to_paragraph(paragraph, img_path, max_width, is_first_image=Fal
         else:
             img = Image.open(img_path)
         
-        # 计算图片尺寸
-        width_ratio = max_width / Inches(img.width / 62)
-        height_ratio = (Inches(6) * 0.4) / Inches(img.height / 62)  # 限制最大高度
+        # 计算图片原始尺寸（直接得到英寸数值）
+        orig_width_in = img.width / 62  # float类型
+        orig_height_in = img.height / 62  # float类型
+        
+        # 处理max_width的类型兼容（可能是int/float或Length对象）
+        if hasattr(max_width, 'inches'):
+            max_width_in = max_width.inches  # 如果是Length对象，取其英寸值
+        else:
+            max_width_in = float(max_width)  # 如果是int/float，直接转换为float
+        
+        # 计算缩小比例
+        width_ratio = max_width_in / orig_width_in
+        # 处理高度限制（确保使用数值计算）
+        max_height_in = Inches(6).inches * 0.6  # 转换为数值
+        height_ratio = max_height_in / orig_height_in
         scale_ratio = min(width_ratio, height_ratio)
         
+        # 计算放大比例
+        min_width_ratio = MIN_WIDTH.inches / orig_width_in
+        min_height_ratio = MIN_HEIGHT.inches / orig_height_in
+        min_scale_ratio = max(min_width_ratio, min_height_ratio)
+        
+        # 最终缩放比例
+        final_scale_ratio = max(scale_ratio, min_scale_ratio)
+        
+        # 新增逻辑：如果缩放比例超过0.6，固定为0.55
+        if final_scale_ratio > 0.6:
+            final_scale_ratio = 0.55
+        
+        # 首张图片特殊处理
         if is_first_image:
-            scale_ratio = scale_ratio / 2
-            
-        final_width = Inches(img.width / 62 * scale_ratio)
-        final_height = Inches(img.height / 62 * scale_ratio)
+            final_scale_ratio = final_scale_ratio / 2
+        
+        # 计算最终尺寸（转换回Length对象）
+        final_width = Inches(orig_width_in * final_scale_ratio)
+        final_height = Inches(orig_height_in * final_scale_ratio)
         
         # 插入图片
         run = paragraph.add_run()
@@ -75,8 +124,11 @@ def insert_image_to_paragraph(paragraph, img_path, max_width, is_first_image=Fal
             run.add_picture(img_byte_arr, width=final_width)
         else:
             run.add_picture(img_path, width=final_width)
-            
-        print(f"图片插入成功，尺寸: {final_width.inches:.2f} x {final_height.inches:.2f} 英寸")
+        
+        # 输出处理信息
+        print(f"图片处理完成 - 原始尺寸: {orig_width_in:.2f}x{orig_height_in:.2f}英寸, "
+              f"缩放比例: {final_scale_ratio:.2f}, "
+              f"最终尺寸: {final_width.inches:.2f}x{final_height.inches:.2f}英寸")
         return True
     except Exception as e:
         print(f"图片插入失败: {e}")
@@ -84,6 +136,9 @@ def insert_image_to_paragraph(paragraph, img_path, max_width, is_first_image=Fal
 
 def html_to_word(out_path, file_content, img_dict):
     """将HTML内容转换为Word文档（图片上下环绕+首行缩进28磅）"""
+    global risk_tables_info
+    risk_tables_info = []  # 重置全局变量
+    
     doc = Document()
     # 设置全局默认样式
     normal_style = doc.styles['Normal']
@@ -310,7 +365,8 @@ def html_to_word(out_path, file_content, img_dict):
                     set_font_style(run, level=None)
                     text_alignment_normal(tag.get('style', '').split(";"), paragraph)
                 
-                if "编审批页" in text or "目  录" in text or "目录" in text or "附件一：" in text or "附件二：" in text: 
+                # 处理特殊标题：编审批页、目录、附件一、附件二
+                if "编审批页" in text or "目  录" in text or "目录" in text:
                     new_paragraph = paragraph.insert_paragraph_before() 
                     new_paragraph.add_run().add_break(WD_BREAK.PAGE)
                     run.add_break(WD_BREAK.LINE)
@@ -318,6 +374,7 @@ def html_to_word(out_path, file_content, img_dict):
                     run.font.name = 'SimSun'
                     run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
                     run.font.size = Pt(16)  # 3号字
+                
                 if "目  录" in text or "目录" in text:
                     run.font.name = "SimSun"
                     run.font._element.rPr.rFonts.set(qn("w:eastAsia"), "宋体")
@@ -542,6 +599,9 @@ def html_to_word(out_path, file_content, img_dict):
             occupied = [[False]*num_cols for _ in range(num_rows)]
             cell_data = []
             
+            # 风险识别表的预控措施列索引
+            risk_prevention_col_index = -1
+            
             for row_idx, row in enumerate(rows):
                 col_idx = 0
                 for cell in row.find_all(['td', 'th']):
@@ -610,14 +670,87 @@ def html_to_word(out_path, file_content, img_dict):
                         'is_empty': len(cell_text.strip()) == 0
                     })
                     
+                    # 对于风险识别表，查找"预控措施"列
+                    if is_risk_table and row_idx == 0 and "预控措施" in cell_text:
+                        risk_prevention_col_index = col_idx
+                        # print(f"风险识别表中找到'预控措施'列，索引为: {risk_prevention_col_index}")
+                    
                     col_idx += colspan
+            
             # 统计每列最大内容长度（含表头和内容）
             col_max_lens = [0] * num_cols
             for data in cell_data:
                 for c in range(data['col'], data['col']+data['colspan']):
                     col_max_lens[c] = max(col_max_lens[c], len(data['text']))
 
-                # 按最大内容长度分配列宽
+            # 特殊处理风险识别表的列宽
+            # 增加调试信息
+            if is_risk_table and risk_prevention_col_index != -1:
+                # print(f"进入风险识别表列宽设置逻辑，预控措施列索引: {risk_prevention_col_index}")
+                # print(f"原始列宽: {col_widths}")
+                # print(f"页面宽度: {PAGE_WIDTH}")
+                
+                # 预控措施列占页面宽度的40%
+                prevention_width = int(PAGE_WIDTH * 0.4)
+                # 剩余宽度由其他列分配
+                remaining_width = PAGE_WIDTH - prevention_width
+                
+                # 计算其他列的总长度，用于按比例分配
+                other_cols_total_length = sum(col_max_lens[c] for c in range(num_cols) if c != risk_prevention_col_index)
+                # print(f"预控措施列宽度: {prevention_width}, 剩余宽度: {remaining_width}, 其他列总长度: {other_cols_total_length}")
+                
+                # 为每列设置宽度
+                for c in range(num_cols):
+                    if c == risk_prevention_col_index:
+                        # 预控措施列设置为固定宽度
+                        col_widths[c] = prevention_width
+                        # print(f"设置预控措施列({c})宽度为: {prevention_width}")
+                    else:
+                        # 其他列按比例分配剩余宽度
+                        if other_cols_total_length > 0:
+                            col_widths[c] = int(remaining_width * (col_max_lens[c] / other_cols_total_length))
+                        else:
+                            col_widths[c] = int(remaining_width / (num_cols - 1))
+                        
+                        # 确保不小于最小宽度
+                        col_widths[c] = max(col_widths[c], MIN_COLUMN_WIDTH)
+                        # print(f"设置列({c})宽度为: {col_widths[c]}")
+                
+                # 强制应用列宽（防止后续被覆盖）
+                for i, col in enumerate(table.columns):
+                    col.width = col_widths[i]
+                    # print(f"强制应用列({i})宽度: {col_widths[i]}")
+                    
+                # 额外添加表格布局锁定 - 增强版
+                tblPr = table._element.tblPr
+                
+                # 1. 移除可能存在的旧布局设置
+                for layout in tblPr.xpath('.//w:tblLayout'):
+                    tblPr.remove(layout)
+                
+                # 2. 添加固定布局设置
+                tblLayout = OxmlElement('w:tblLayout')
+                tblLayout.set(qn('w:type'), 'fixed')  # 固定布局，防止自动调整
+                tblPr.append(tblLayout)
+                
+                # 3. 锁定表格宽度
+                for tblW in tblPr.xpath('.//w:tblW'):
+                    tblPr.remove(tblW)
+                tblW = OxmlElement('w:tblW')
+                tblW.set(qn('w:w'), str(PAGE_WIDTH))
+                tblW.set(qn('w:type'), 'dxa')
+                tblPr.append(tblW)
+                
+                # 4. 记录表格信息，用于后续重新应用设置
+                risk_tables_info.append({
+                    'table_index': len(doc.tables) - 1,  # 当前表格索引
+                    'prevention_col_index': risk_prevention_col_index,
+                    'prevention_width': prevention_width,
+                    'col_widths': col_widths.copy()
+                })
+
+            else:
+                # 普通表格按最大内容长度分配列宽
                 total_len = sum(col_max_lens) if sum(col_max_lens) > 0 else 1
                 col_widths = [max(int(PAGE_WIDTH * (l / total_len)), MIN_COLUMN_WIDTH) for l in col_max_lens]
                 # 确保总宽度不超过页面宽度
@@ -625,9 +758,11 @@ def html_to_word(out_path, file_content, img_dict):
                 if total_width > PAGE_WIDTH:
                     scale = PAGE_WIDTH / total_width
                     col_widths = [int(w * scale) for w in col_widths]
+            
             # 应用列宽
             for i, col in enumerate(table.columns):
                 col.width = col_widths[i]
+            
             # 设置表格宽度为100%页面宽度
             tblPr = table._element.tblPr
             tblW = OxmlElement('w:tblW')
@@ -865,7 +1000,7 @@ def html_to_word(out_path, file_content, img_dict):
                 
                 cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
         
-            # 修改：查找表格下方的段落并设置样式
+            # 找到表格下方的段落并设置样式
             table_counter += 1
             next_tag = tag.find_next_sibling()
             if (
@@ -879,10 +1014,26 @@ def html_to_word(out_path, file_content, img_dict):
                 caption_paragraph = doc.add_paragraph()
                 caption_paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
                 run = caption_paragraph.add_run(caption_text)
+                # 表格标题设置为宋体五号
                 run.font.name = 'SimSun'
                 run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
-                run.font.size = Pt(10.5)
+                run.font.size = Pt(10.5)  # 五号字
                 processed_tables.add(next_tag)
+                
+                # 确保表格和标题在同一页 - 修复错误部分
+                table_parent = table._element.getparent()
+                if table_parent is not None:
+                    prev_element = table_parent.getprevious()
+                    # 检查前一个元素是否存在且是段落
+                    if prev_element is not None and hasattr(prev_element, 'paragraph_format'):
+                        prev_element.paragraph_format.keep_with_next = True
+                    else:
+                        # 备选方案：如果找不到前一个段落，直接设置表格所在段落
+                        table_paragraph = table._element.getparent()
+                        if hasattr(table_paragraph, 'paragraph_format'):
+                            table_paragraph.paragraph_format.keep_with_next = True
+                
+                caption_paragraph.paragraph_format.keep_with_previous = True
             
             # 如果是风险识别表，添加表格标题并恢复页面设置
             if is_risk_table:
@@ -926,147 +1077,259 @@ def html_to_word(out_path, file_content, img_dict):
     add_toc_with_libreoffice_final(out_path)
     update_toc_with_libreoffice_final(out_path)
     
+    # 目录更新后重新应用表格宽度设置
+    reapply_risk_table_settings(out_path)
+
+def reapply_risk_table_settings(docx_path):
+    """在目录更新后重新应用风险识别表的列宽设置"""
+    global risk_tables_info
+    if not risk_tables_info:
+        print("没有需要重新应用的风险识别表设置")
+        return
+        
+    try:
+        doc = Document(docx_path)
+        for table_info in risk_tables_info:
+            table_index = table_info['table_index']
+            prevention_col_index = table_info['prevention_col_index']
+            prevention_width = table_info['prevention_width']
+            col_widths = table_info['col_widths']
+            
+            if table_index < len(doc.tables):
+                table = doc.tables[table_index]
+                print(f"重新应用风险识别表 {table_index} 的列宽设置")
+                
+                # 重新锁定表格布局
+                tblPr = table._element.tblPr
+                
+                # 添加固定布局
+                tblLayout = OxmlElement('w:tblLayout')
+                tblLayout.set(qn('w:type'), 'fixed')
+                tblPr.append(tblLayout)
+                
+                # 重新应用列宽
+                for i, col in enumerate(table.columns):
+                    if i < len(col_widths):
+                        col.width = col_widths[i]
+                        if i == prevention_col_index:
+                            print(f"重新设置预控措施列宽度为: {prevention_width}")
+            
+        doc.save(docx_path)
+        print("风险识别表列宽设置已重新应用")
+        
+    except Exception as e:
+        print(f"重新应用风险识别表设置时出错: {e}")
+        traceback.print_exc()
+
 def set_page_header_from_page5(out_path, soup):
     doc = Document(out_path)
     
+    # 核心常量
+    MAX_INT32 = 2147483647  # 32位整数最大值
+    tab_index = None
+    # 辅助函数：严格控制换行，优先单行显示
+    def chinese_friendly_wrap(text, max_chars):
+        # 大幅提高换行阈值，优先在一行显示
+        if len(text) <= max_chars * 1.5:  # 允许超出字符限制50%再换行
+            return text
+            
+        lines = []
+        current_line = ""
+        
+        for char in text:
+            # 仅在接近最大字符数且遇到标点时才换行
+            if char in ['，', '。', '；', '、', '：'] and len(current_line) + 1 >= max_chars * 1.2:
+                lines.append(current_line + char)
+                current_line = ""
+                continue
+            
+            # 只有当字符数远超限制时才强制换行
+            if len(current_line) >= max_chars * 1.3:
+                lines.append(current_line)
+                current_line = char
+            else:
+                current_line += char
+        
+        if current_line:
+            lines.append(current_line)
+        
+        # 最多允许2行，但优先保持单行
+        return '\n'.join(lines[:2])
+    
     # 获取所有节
     sections = doc.sections
+    if not sections:
+        doc.save(out_path)
+        return
     
-    # 设置所有节的页边距（上、下、左、右）
+    # 设置页边距
     for section in sections:
-        section.top_margin = Cm(2)    # 上边距 2cm
-        section.bottom_margin = Cm(3) # 下边距 3cm
-        section.left_margin = Cm(2.8) # 左边距 2.8cm
-        section.right_margin = Cm(2.6) # 右边距 2.6cm
+        section.top_margin = Cm(2)
+        section.bottom_margin = Cm(3)
+        section.left_margin = Cm(2.8)
+        section.right_margin = Cm(2.6)
+        section.header_distance = Cm(0.8) # 新增：设置页眉上边距为 0.5cm
     
     # 处理第一节：无页眉页脚
-    if sections:
-        first_section = sections[0]
-        
-        # 断开第一节的页眉页脚链接
-        first_header = first_section.header
-        first_header.is_linked_to_previous = False
-        for paragraph in first_header.paragraphs:
-            paragraph.clear()
-        
-        first_footer = first_section.footer
-        first_footer.is_linked_to_previous = False
-        for paragraph in first_footer.paragraphs:
-            paragraph.clear()
+    first_section = sections[0]
+    first_header = first_section.header
+    first_header.is_linked_to_previous = False
+    for para in first_header.paragraphs:
+        para.clear()
     
-    # 处理从第二节开始的所有节：设置相同的页眉页脚
-    for i in range(1, len(sections)):
-        section = sections[i]
-        
-        # 断开与前一节的链接，确保页眉页脚独立
+    first_footer = first_section.footer
+    first_footer.is_linked_to_previous = False
+    for para in first_footer.paragraphs:
+        para.clear()
+    
+    # 处理第二节及以后的页眉页脚
+    for section in sections[1:]:
         header = section.header
         header.is_linked_to_previous = False
-        
         footer = section.footer
         footer.is_linked_to_previous = False
         
-        # 设置页眉内容
-        header.paragraphs[0].clear() if header.paragraphs else None
+        # 准备页眉段落
         header_paragraph = header.paragraphs[0] if header.paragraphs else header.add_paragraph()
+        header_paragraph.clear()
         
         # 获取页眉文本
         p_tags = soup.select('p:nth-of-type(1), p:nth-of-type(3)')
-        if p_tags and "方案" in p_tags[-1].text:
-            text1 = p_tags[-1].text
-        elif p_tags:
-            text1 = p_tags[-1].text
-        else:
-            text1 = "默认页眉"
-        text2 = p_tags[0].text
-
-        header_paragraph.text = text2 + " "*20 + text1
-        header_paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.CENTER
+        text1 = p_tags[-1].text if (p_tags and "方案" in p_tags[-1].text) else (p_tags[-1].text if p_tags else "默认页眉")
+        text2 = p_tags[0].text if p_tags else ""
+        font_size = Pt(10.5)
         
-        # 设置页眉字体
+        # 页面方向判断
+        is_landscape = section.orientation == 1
+        
+        # 关键调整：增大每行允许的最大字符数，减少换行概率
+        if is_landscape:
+            tab_index = '\t\t'
+            max_chars_text1 = 35  # 横向页面进一步放宽
+            default_tab_pos = Inches(6.5)  # 制表位右移，增加右侧空间
+        else:
+            tab_index = '\t'
+            max_chars_text1 = 15  # 纵向页面大幅增加允许字符数
+            default_tab_pos = Inches(6.0)  # 制表位右移
+        
+        # 中文换行处理（严格控制换行）
+        text1 = chinese_friendly_wrap(text1, max_chars_text1)
+        
+        # 设置制表位（确保右侧有足够空间）
+        tab_stops = header_paragraph.paragraph_format.tab_stops
+        # 清除旧制表位
+        for tab in list(tab_stops):
+            tab_stops.remove(tab)
+        
+        try:
+            # 使用更靠右的制表位位置
+            tab_pos_twips = default_tab_pos.twips
+            # 确保数值在安全范围内
+            if tab_pos_twips < 0 or tab_pos_twips > MAX_INT32:
+                tab_pos_twips = Inches(6.0).twips if not is_landscape else Inches(6.5).twips
+            
+            tab_stops.add_tab_stop(Twips(tab_pos_twips), WD_TAB_ALIGNMENT.RIGHT)
+        
+        except Exception as e:
+            # 终极安全值，更靠右
+            safe_tab_twips = 8000 if is_landscape else 6000
+            tab_stops.add_tab_stop(Twips(safe_tab_twips), WD_TAB_ALIGNMENT.RIGHT)
+            print(f"制表位设置异常：{e}，使用安全值")
+        
+        # 设置页眉文本（减少间隔符）
+        header_paragraph.text = f"{text2}{tab_index}{text1}"  # 仅使用1个制表符
+        
+        # 段落格式优化：禁止自动分页和不必要的换行
+        header_paragraph.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+        header_paragraph.paragraph_format.wrap_text = True
+        header_paragraph.paragraph_format.allow_auto_hyphenation = False  # 禁止自动断字
+        header_paragraph.paragraph_format.line_spacing = 1.0
+        
+        # 设置字体
         for run in header_paragraph.runs:
             run.font.name = 'SimSun'
             run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
-            run.font.size = Pt(10.5)
+            run.font.size = font_size
+            # 强制横向显示
+            rPr = run._element.get_or_add_rPr()
+            text_dir = OxmlElement('w:textDirection')
+            text_dir.set(qn('w:val'), 'lrTb')
+            rPr.append(text_dir)
         
-        # 添加页眉下方分割线
+        # 添加页眉分割线
         pPr = header_paragraph._element.get_or_add_pPr()
         pBdr = OxmlElement('w:pBdr')
+        bottom_bdr = OxmlElement('w:bottom')
+        bottom_bdr.set(qn('w:val'), 'single')
+        bottom_bdr.set(qn('w:sz'), '4')
+        bottom_bdr.set(qn('w:space'), '1')
+        bottom_bdr.set(qn('w:color'), '000000')
+        pBdr.append(bottom_bdr)
         pPr.append(pBdr)
-        bottom = OxmlElement('w:bottom')
-        bottom.set(qn('w:val'), 'single')
-        bottom.set(qn('w:sz'), '4')
-        bottom.set(qn('w:space'), '1')
-        bottom.set(qn('w:color'), '000000')
-        pBdr.append(bottom)
         
-        # 设置页脚（格式：第X页 / 共Y页）
-        footer.paragraphs[0].clear() if footer.paragraphs else None
+        # 页脚设置（保持不变）
         footer_paragraph = footer.paragraphs[0] if footer.paragraphs else footer.add_paragraph()
-        footer_paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.CENTER
+        footer_paragraph.clear()
+        footer_paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
         
-        # 添加页脚上方分割线
-        pPr_footer = footer_paragraph._element.get_or_add_pPr()
-        pBdr_footer = OxmlElement('w:pBdr')
-        pPr_footer.append(pBdr_footer)
-        top = OxmlElement('w:top')
-        top.set(qn('w:val'), 'single')
-        top.set(qn('w:sz'), '4')
-        top.set(qn('w:space'), '1')
-        top.set(qn('w:color'), '000000')
-        pBdr_footer.append(top)
+        # 页脚分割线
+        footer_pPr = footer_paragraph._element.get_or_add_pPr()
+        footer_pBdr = OxmlElement('w:pBdr')
+        top_bdr = OxmlElement('w:top')
+        top_bdr.set(qn('w:val'), 'single')
+        top_bdr.set(qn('w:sz'), '4')
+        top_bdr.set(qn('w:space'), '1')
+        top_bdr.set(qn('w:color'), '000000')
+        footer_pBdr.append(top_bdr)
+        footer_pPr.append(footer_pBdr)
         
-        # 添加页码字段（当前页）
-        run = footer_paragraph.add_run("第")
-        run = footer_paragraph.add_run()
-        fldChar = OxmlElement('w:fldChar')
-        fldChar.set(qn('w:fldCharType'), 'begin')
-        run._element.append(fldChar)
-        instrText = OxmlElement('w:instrText')
-        instrText.set(qn('xml:space'), 'preserve')
-        instrText.text = 'PAGE'
-        run._element.append(instrText)
-        fldChar = OxmlElement('w:fldChar')
-        fldChar.set(qn('w:fldCharType'), 'end')
-        run._element.append(fldChar)
+        # 页码设置
+        footer_paragraph.add_run("第")
+        page_run = footer_paragraph.add_run()
+        page_fld = OxmlElement('w:fldChar')
+        page_fld.set(qn('w:fldCharType'), 'begin')
+        page_run._element.append(page_fld)
+        page_instr = OxmlElement('w:instrText')
+        page_instr.set(qn('xml:space'), 'preserve')
+        page_instr.text = 'PAGE'
+        page_run._element.append(page_instr)
+        page_fld_end = OxmlElement('w:fldChar')
+        page_fld_end.set(qn('w:fldCharType'), 'end')
+        page_run._element.append(page_fld_end)
         
-        run = footer_paragraph.add_run("页 / 共")
+        footer_paragraph.add_run("页 / 共")
+        total_run = footer_paragraph.add_run()
+        total_fld = OxmlElement('w:fldChar')
+        total_fld.set(qn('w:fldCharType'), 'begin')
+        total_run._element.append(total_fld)
+        total_instr = OxmlElement('w:instrText')
+        total_instr.set(qn('xml:space'), 'preserve')
+        total_instr.text = 'NUMPAGES'
+        total_run._element.append(total_instr)
+        total_fld_end = OxmlElement('w:fldChar')
+        total_fld_end.set(qn('w:fldCharType'), 'end')
+        total_run._element.append(total_fld_end)
+        footer_paragraph.add_run("页")
         
-        # 添加总页数字段
-        run = footer_paragraph.add_run()
-        fldChar = OxmlElement('w:fldChar')
-        fldChar.set(qn('w:fldCharType'), 'begin')
-        run._element.append(fldChar)
-        instrText = OxmlElement('w:instrText')
-        instrText.set(qn('xml:space'), 'preserve')
-        instrText.text = 'NUMPAGES'
-        run._element.append(instrText)
-        fldChar = OxmlElement('w:fldChar')
-        fldChar.set(qn('w:fldCharType'), 'end')
-        run._element.append(fldChar)
-        run = footer_paragraph.add_run("页")
-        
-        # 设置页脚字体
+        # 页脚字体
         for run in footer_paragraph.runs:
             run.font.name = 'SimSun'
             run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
             run.font.size = Pt(10.5)
         
-        # 设置页脚距离
         section.footer_distance = Inches(0.9)
-        
-        # 设置页码从1开始（第二节）
-        if i == 1:
+        if section == sections[1]:
             sectPr = section._sectPr
             pgNumType = OxmlElement('w:pgNumType')
-            pgNumType.set(qn('w:start'), '1')  # 页码从1开始
+            pgNumType.set(qn('w:start'), '1')
             sectPr.append(pgNumType)
     
-    # 检查并删除最后一个空白段落（如果有）
+    # 清理最后空白段落
     if doc.paragraphs and not doc.paragraphs[-1].text.strip():
         doc.paragraphs[-1]._element.getparent().remove(doc.paragraphs[-1]._element)
-
-    doc.save(out_path)
     
+    doc.save(out_path)
+
 def text_alignment_normal(style_list, paragraph):
     """设置段落对齐方式，确保正文两端对齐"""
     if "text-align: center" in style_list:
@@ -1080,13 +1343,28 @@ def text_alignment_normal(style_list, paragraph):
 
 def text_title(doc, tag, level):
     """设置标题样式（固定28磅行距+首行缩进）"""
+    paragraph = doc.add_paragraph()
     title = doc.add_heading(level=int(level))
     set_fixed_line_spacing(title)
+    run = title.add_run(tag.get_text().strip())
+    if "附件一：" in tag.get_text() or "附件二：" in tag.get_text():
+        # 在附件标题前添加分页符
+        page_break_para = paragraph.insert_paragraph_before()
+        page_break_para.add_run().add_break(WD_BREAK.PAGE)
+        
+        # 设置附件标题样式
+        run.font.bold = True
+        run.font.name = 'SimSun'
+        run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
+        run.font.size = Pt(16)  # 3号字
+        paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.LEFT  # 附件标题左对齐
+        
+        # 添加适当的段后间距
+        paragraph.paragraph_format.space_after = Pt(12)
     title.paragraph_format.first_line_indent = Pt(28)
     # 关键修改：确保标题后没有额外间距
     title.paragraph_format.space_after = Pt(0)
-    run = title.add_run(tag.get_text().strip())
-    
+
     set_font_style(run, level=str(level))
 
 
@@ -1121,7 +1399,7 @@ def remove_existing_text_toc(docx_path):
         toc_start_idx = None
         first_heading_idx = None  # 第一个一级标题的位置
         
-        # 目录标题模式（匹配"目录"或"目 录"）
+        # 目录标题模式（匹配"目录"或"目  录"）
         toc_title_pattern = r"^目\s*录$"
         
         # 第一步：找到目录起始位置和第一个一级标题位置
@@ -1276,8 +1554,8 @@ def add_toc_with_libreoffice_final(docx_path):
                     for toc in doc.TablesOfContents:
                         toc.Update()
                     
-                    # 强制更新所有域（包括页码）
-                    print("更新所有文档域...")
+                    # 强制更新所有字段（包括页码）
+                    print("更新所有文档字段...")
                     doc.Fields.Update()
                     
                     # 保存更改
@@ -1461,6 +1739,8 @@ def add_table_of_contents(doc_path):
                 style = styles.getByName(style_name)
                 style.CharFontName = "SimSun"
                 style.CharHeight = 14
+                style.CharFontNameAsian = "SimSun"
+                style.CharHeightAsian = 14
 
         # 递归设置内容字体
         def set_font_recursively(element):
@@ -1854,17 +2134,12 @@ if __name__ == "__main__":
           "跨越架正面示意图_小号侧": "<img src=\"/data/draw/out10_f9b0e19d-0b14-4557-b939-9a8d0ef1bc23.png\" />",
           "跨越高速公路侧面示意图": "<img src=\"/data/draw/out9_358f70ac-6f5c-4616-bfc4-7505b293939c.png\" />"
       }
-    docx_name_prefix = '1.跨越高速公路模版（参数标注版）0922 - 副本'
+    docx_name_prefix = '输电线路“三跨”施工方案辅助生成及智能审查'
     html_path = Path('static/test1/', f'{docx_name_prefix}.html').resolve()
     images_dir = Path(f"app/static/images/",docx_name_prefix).resolve()
     img_dir = "http://120.26.193.92:90/data/draw/"
     img_dict = {"static":images_dir,"draw":img_dir}
     docx_path = Path(f'static/test1/', f'{docx_name_prefix}_{str(uuid.uuid4())}.docx').resolve()
-    # html_path = Path(f'{docx_name_prefix}.html').resolve()
-    # images_dir = Path('images').resolve()
-    # img_dir = "http://120.26.193.92:90/data/draw/"
-    # img_dict = {"static":images_dir,"draw":img_dir}
-    # docx_path = Path(f'{docx_name_prefix}_{str(uuid.uuid4())}.docx').resolve()
     
     # 打开并读取HTML文件
     with open(html_path, 'r', encoding='utf-8') as file:
