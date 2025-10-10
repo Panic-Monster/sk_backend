@@ -3,7 +3,7 @@ flask:
   debug: false
   testing: true
   CORS_ORIGINS: '*'
-  SQLALCHEMY_DATABASE_URI: 'mysql+pymysql://root:qwer123@sk_mysql/db_sk'
+  SQLALCHEMY_DATABASE_URI: 'mysql+pymysql://root:Skxt123!@sk_mysql/db_sk'
   SQLALCHEMY_TRACK_MODIFICATIONS: true
   SQLALCHEMY_ECHO: false
   SQLALCHEMY_POOL_SIZE: 5
