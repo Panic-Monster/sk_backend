@@ -67,6 +67,24 @@ _HEADER_CAND_SEQ = {"序号","编号","No.","no","序"}
 # 分段“开始-结束”提取
 _CODE_RANGE = re.compile(r"([A-Za-z]*\d+[A-Za-z]*#?)\s*(?:-|—|–|～|至|到)\s*([A-Za-z]*\d+[A-Za-z]*#?)")
 
+def smart_clean(text):
+    # 如果文本中包含中文字符
+    if any('\u4e00' <= char <= '\u9fff' for char in text):
+        text = text.replace('\u3000', ' ')
+
+        # 核心思路：识别所有中文字符序列，删除它们内部的所有空格
+        def remove_chinese_spaces(match):
+            chinese_text = match.group(0)
+            # 删除中文字符序列中的所有空格
+            return chinese_text.replace(' ', '')
+
+        # 匹配连续的中文字符（可能包含空格）
+        # 这个模式会匹配包含中文字符的序列，包括中间的空格
+        text = re.sub(r'[\u4e00-\u9fff ]+', remove_chinese_spaces, text)
+
+        return text
+
+    return text
 
 def _norm(s: str) -> str:
     return (s or "").translate(_FULL2HALF).strip()
@@ -204,7 +222,8 @@ def _detect_overview_from_paras(paras: List[str], include_heading: bool = False)
     slice_start = start if include_heading else min(start + 1, end)
     if slice_start >= end:
         return None
-    text = "\n".join(paras[slice_start:end]).strip()
+    # 在每个段落前后添加HTML的p标签
+    text = "\n".join([f"<p>{para}</p>" for para in paras[slice_start:end]]).strip()
     return text or None
 
 
@@ -250,7 +269,7 @@ def extract_line_sections_and_meta(docx_path: str) -> Tuple[List[Dict], Dict[str
             })
 
     # 2) 同次解析里顺带提取“分裂数”和“工程概况”
-    paras = [ _norm(p.text) for p in doc.paragraphs if _norm(p.text) ]
+    paras = [smart_clean(_norm(p.text)) for p in doc.paragraphs if smart_clean(_norm(p.text))]
 
     table_texts: List[str] = []
     for tb in doc.tables:
