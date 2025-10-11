@@ -1,221 +1,26 @@
-# -*- coding: utf-8 -*-
-# @Author  : shaw-lee
-
-from ctypes.wintypes import PINT
-import logging
 import os
-import json
-import time
 import uuid
 from pathlib import Path
-import platform  # 导入platform模块
-import tempfile
-import subprocess
 from typing import List
 from typing import Optional, Annotated
-from owl_admin.ext import redis_cache
-from datetime import datetime
-from werkzeug.utils import secure_filename
-from flask import request, send_from_directory
+import time
+from flask import send_from_directory, request
 from pydantic import Field
-from typing_extensions import Annotated
 from werkzeug.datastructures import FileStorage
-from werkzeug.exceptions import NotFound
+from owl_admin.ext import redis_cache
+from app.utils.zip_tools import handle_zip_upload, process_one_file
+from owl_common.base.model import AjaxResponse
 from owl_common.config import OWLConfig
-from owl_common.constant import Constants
 from owl_common.descriptor.serializer import JsonSerializer
-from owl_common.descriptor.validator import FileValidator, QueryValidator, FileUploadValidator
-from owl_common.base.model import AjaxResponse, MultiFile
-from owl_common.utils import FileUploadUtil, FileUtil, StringUtil
+from owl_common.descriptor.validator import FileUploadValidator, BodyValidator
+from owl_common.utils import FileUploadUtil
+from .docx_converter import process_upload_file
 from ... import reg
 
-if platform.system() == "Windows":
-    import pythoncom
-    import win32com.client
 
-def get_operating_system():
-    """获取操作系统类型"""
-    return platform.system()
+# 附件下载和上传方法
 
-
-def is_windows():
-    """判断是否为Windows系统"""
-    return get_operating_system() == "Windows"
-
-
-def is_linux():
-    """判断是否为Linux系统"""
-    return get_operating_system() == "Linux"
-
-
-def get_libreoffice_path():
-    """获取LibreOffice可执行文件路径（Linux）"""
-    possible_paths = [
-        "soffice",
-        "/usr/bin/soffice",
-        "/usr/local/bin/soffice",
-        "/opt/libreoffice/program/soffice"
-    ]
-    for path in possible_paths:
-        try:
-            # 检查命令是否存在
-            subprocess.run(
-                [path, "--version"],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE
-            )
-            return path
-        except FileNotFoundError:
-            continue
-    raise Exception("未找到LibreOffice，请确保已安装（Linux需要）")
-
-
-def convert_doc_to_docx_windows(input_path):
-    """Windows平台：使用Word COM接口将doc转换为docx"""
-    pythoncom.CoInitialize()
-    word = None
-    try:
-        word = win32com.client.Dispatch("Word.Application")
-        word.Visible = False
-        word.DisplayAlerts = 0
-        
-        doc = word.Documents.Open(os.path.abspath(input_path))
-        output_dir = tempfile.mkdtemp()
-        input_filename = os.path.basename(input_path)
-        input_basename = os.path.splitext(input_filename)[0]
-        output_path = os.path.join(output_dir, f"{input_basename}.docx")
-        
-        doc.SaveAs2(os.path.abspath(output_path), FileFormat=16)  # 16对应docx格式
-        doc.Close()
-        return output_path
-    except Exception as e:
-        raise Exception(f"Word转换失败: {str(e)}")
-    finally:
-        if word:
-            word.Quit()
-        pythoncom.CoUninitialize()
-
-
-def convert_xls_to_xlsx_windows(input_path):
-    """Windows平台：使用Excel COM接口将xls转换为xlsx"""
-    pythoncom.CoInitialize()
-    excel = None
-    try:
-        excel = win32com.client.Dispatch("Excel.Application")
-        excel.Visible = False
-        excel.DisplayAlerts = False
-        
-        workbook = excel.Workbooks.Open(os.path.abspath(input_path))
-        output_dir = tempfile.mkdtemp()
-        input_filename = os.path.basename(input_path)
-        input_basename = os.path.splitext(input_filename)[0]
-        output_path = os.path.join(output_dir, f"{input_basename}.xlsx")
-        
-        workbook.SaveAs(os.path.abspath(output_path), FileFormat=51)  # 51对应xlsx格式
-        workbook.Close()
-        return output_path
-    except Exception as e:
-        raise Exception(f"Excel转换失败: {str(e)}")
-    finally:
-        if excel:
-            excel.Quit()
-        pythoncom.CoUninitialize()
-
-
-def convert_document_linux(input_path, output_ext):
-    """Linux平台：使用libreoffice转换文档格式"""
-    soffice_path = get_libreoffice_path()
-    output_dir = tempfile.mkdtemp()
-    
-    try:
-        cmd = [
-            soffice_path,
-            "--headless",
-            "--convert-to", output_ext,
-            "--outdir", output_dir,
-            input_path
-        ]
-        
-        result = subprocess.run(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True
-        )
-        
-        if result.returncode != 0:
-            raise Exception(f"转换失败: {result.stderr}")
-        
-        input_filename = os.path.basename(input_path)
-        input_basename = os.path.splitext(input_filename)[0]
-        output_filename = f"{input_basename}.{output_ext}"
-        output_path = os.path.join(output_dir, output_filename)
-        
-        if not os.path.exists(output_path):
-            raise Exception("转换后文件未生成")
-            
-        return output_path
-    except Exception as e:
-        raise Exception(f"文档转换错误: {str(e)}")
-
-
-def process_upload_file(file: FileStorage):
-    """处理上传文件，根据操作系统选择合适的转换方式"""
-    filename = file.filename
-    ext = os.path.splitext(filename)[1].lower()
-    
-    # 不需要转换的格式直接返回原文件
-    if ext not in ['.doc', '.xls']:
-        return file, filename
-    
-    # 创建临时文件保存原文件
-    with tempfile.NamedTemporaryFile(delete=False, suffix=ext) as temp_file:
-        file.save(temp_file)
-        temp_path = temp_file.name
-    
-    try:
-        # 根据操作系统和文件类型进行转换
-        if is_windows():
-            if ext == '.doc':
-                converted_path = convert_doc_to_docx_windows(temp_path)
-                new_ext = '.docx'
-            else:  # .xls
-                converted_path = convert_xls_to_xlsx_windows(temp_path)
-                new_ext = '.xlsx'
-        elif is_linux():  # 使用更精确的Linux判断
-            if ext == '.doc':
-                converted_path = convert_document_linux(temp_path, 'docx')
-                new_ext = '.docx'
-            else:  # .xls
-                converted_path = convert_document_linux(temp_path, 'xlsx')
-                new_ext = '.xlsx'
-        else:
-            raise Exception(f"不支持的操作系统: {get_operating_system()}")
-        
-        # 创建新的FileStorage对象
-        converted_file = FileStorage(
-            stream=open(converted_path, 'rb'),
-            filename=os.path.splitext(filename)[0] + new_ext
-        )
-        return converted_file, converted_file.filename
-    finally:
-        # 清理临时文件
-        if os.path.exists(temp_path):
-            os.remove(temp_path)
-        if 'converted_path' in locals() and os.path.exists(converted_path):
-            os.remove(converted_path)
-            # 清理临时目录
-            try:
-                os.rmdir(os.path.dirname(converted_path))
-            except OSError:
-                # 目录可能不为空，忽略错误
-                pass
-from owl_common.descriptor.validator import BodyValidator, QueryValidator,PathValidator
-from owl_framework.descriptor.permission import HasPerm, PreAuthorize
-# @reg.api.route('/common/upload')
-# @FileValidator()
-# @JsonSerializer()
-@reg.api.route("/common/upload", methods=["POST"])
+@reg.api.route('/v7/common/upload', methods=['POST', 'OPTIONS'])
 @JsonSerializer()
 @FileUploadValidator()
 def common_upload(file: List[FileStorage],):
@@ -223,7 +28,6 @@ def common_upload(file: List[FileStorage],):
         return AjaxResponse.from_success()
 
     fs: FileStorage = file[0]
-    print(1111111111)
     try:
         pro_path = OWLConfig.profile
         processed_file, processed_filename = process_upload_file(fs)
@@ -249,36 +53,103 @@ def common_upload(file: List[FileStorage],):
         return AjaxResponse.from_error(f"文件上传失败: {str(e)}")
 
 
-@reg.api.route('/common/uploads')
-@FileValidator()
+@reg.api.route('/v7/common/uploads', methods=['POST', 'OPTIONS'])
 @JsonSerializer()
-def common_uploads(files: MultiFile):
-    file_names = []
-    urls = []
-    new_file_names = []
-    original_filenames = []
-    try:
-        for _, file in files.items():
-            # 处理文件转换
-            processed_file, processed_filename = process_upload_file(file)
-            # 上传处理后的文件
-            file_name = FileUploadUtil.upload(processed_file, OWLConfig.upload_path)
-            file_names.append(file_name)
-            url = request.host_url[:-1] + file_name
-            urls.append(url)
-            new_file_name = FileUploadUtil.get_filename(file_name)
-            new_file_names.append(new_file_name)
-            original_filenames.append(file.filename)  # 保持原始文件名
-        
-        ajax_response = AjaxResponse.from_success()
-        setattr(ajax_response, "urls", ",".join(urls))
-        setattr(ajax_response, "file_names", ",".join(file_names))
-        setattr(ajax_response, "new_file_names", ",".join(new_file_names))
-        setattr(ajax_response, "original_filenames", ",".join(original_filenames))
-        
-        return ajax_response
-    except Exception as e:
-        return AjaxResponse.from_error(f"多文件上传失败: {str(e)}")
+@FileUploadValidator()
+def common_uploads(file: List[FileStorage]):
+    if request.method == 'OPTIONS':
+        return AjaxResponse.from_success()
+
+    if not file:
+        return AjaxResponse.from_error("未找到文件（期望 form-data: file 或 files[]）")
+
+    pro_path = OWLConfig.profile
+    results: List[dict] = []
+    partial_errors: List[dict] = []
+
+    for idx, fs in enumerate(file):
+        try:
+            # 文件转换 doc转docx
+            processed_file, processed_filename = process_upload_file(fs)
+            resource_path = FileUploadUtil.upload_v2(processed_file, pro_path)
+            basename = resource_path.rsplit("/", 1)[-1]
+            desc = basename.rsplit(".", 1)[0]
+            _id = uuid.uuid4()
+            ext = Path(basename).suffix.lstrip(".").lower()
+
+            result_item = {
+                "url": resource_path,
+                "name": fs.filename,
+                "desc": desc,
+                "id": _id,
+                "ext": ext,
+                "type": (fs.content_type or ""),
+                "size": getattr(fs, "content_length", None) or FileUploadUtil._stream_size(fs.stream),
+            }
+            results.append(result_item)
+        except Exception as e:
+            partial_errors.append({
+                "index": idx,
+                "name": getattr(fs, "filename", ""),
+                "error": str(e)
+            })
+    # 全失败
+    if not results:
+        return AjaxResponse.from_error("文件上传失败: 全部文件处理失败")
+    # 全成功
+    if not partial_errors:
+        return AjaxResponse.from_success(data=results)
+
+    # 部分成功：保持 data = 列表；同时附带一个 partial_errors 字段，前端可选展示
+    resp = AjaxResponse.from_success(data=results)
+    setattr(resp, "partial_errors", partial_errors)
+    return resp
+
+
+@reg.api.route('/common/upload/zip', methods=['POST', 'OPTIONS'])
+@JsonSerializer()
+@FileUploadValidator()
+def common_upload_zip(file: List[FileStorage],):
+    if request.method == 'OPTIONS':
+        return AjaxResponse.from_success()
+
+    if not file:
+        return AjaxResponse.from_error("未找到文件（期望 form-data: file 或 files[]）")
+
+    pro_path = OWLConfig.profile
+    results: List[dict] = []
+    partial_errors: List[dict] = []
+
+    for idx, fs in enumerate(file):
+        try:
+            filename_lower = (fs.filename or "").lower()
+            ctype_lower = (fs.content_type or "").lower()
+            is_zip = filename_lower.endswith(".zip") or "zip" in ctype_lower
+
+            if is_zip:
+                # 处理ZIP压缩方法
+                items = handle_zip_upload(fs, pro_path)
+                results.extend(items)
+            else:
+                results.append(process_one_file(fs, pro_path))
+
+        except Exception as e:
+            partial_errors.append({
+                "index": idx,
+                "name": getattr(fs, "filename", ""),
+                "error": str(e),
+            })
+
+    if not results:
+        return AjaxResponse.from_error("文件上传失败: 全部文件处理失败")
+
+    if not partial_errors:
+        return AjaxResponse.from_success(data=results)
+
+    resp = AjaxResponse.from_success(data=results)
+    setattr(resp, "partial_errors", partial_errors)
+    return resp
+
 
 # 模板文件在Redis中的存储键前缀
 TEMPLATE_KEY_PREFIX = "template:file:"
@@ -435,51 +306,62 @@ def delete_template(
     except Exception as e:
         return AjaxResponse.from_error(f"删除模板文件失败: {str(e)}")
 
-@reg.api.route('/common/download')
-@QueryValidator()
+@reg.api.route('/v7/common/download', methods=['POST', 'OPTIONS'])
 @JsonSerializer()
+@BodyValidator()
 def common_download(
-    file_name:Annotated[str,Field(min_length=1,max_length=100)],
-    delete:Annotated[bool,Field(annotations=bool,default=False)],
+    # 仅接受“相对 profile 根目录”的路径；允许前端传入形如 "/2025/09/07/xxx.docx"
+    path: Annotated[str, Field(min_length=1, max_length=512)],
+    name: Annotated[Optional[str], Field(default=None, max_length=255)] = None,
 ):
-    # 使用os.path.join确保跨平台路径兼容性
-    file_path = os.path.join(OWLConfig.download_path, file_name)
-    download_name = f"{int(time.time() * 1000)}{file_name[file_name.index('_') + 1:]}"
+    if request.method == 'OPTIONS':
+        return AjaxResponse.from_success()
     try:
-        response = send_from_directory(
-            directory=OWLConfig.download_path,
-            path=file_name,
+        # base_dir 例如：
+        #   Windows: D:/owl/uploadPath
+        #   Linux  : /home/files
+        base_dir = os.path.abspath(OWLConfig.profile)
+
+        raw = (path or "").strip()
+        if not raw:
+            return AjaxResponse.from_error("非法路径参数")
+
+        # 1) 统一分隔符，删除前置斜杠，强制当作“相对路径”
+        #    "/2025/.." -> "2025/.."
+        rel = raw.replace("\\", "/").lstrip("/")
+
+        # 2) 简单防御：拒绝包含冒号（避免误把 "E:/..." 拼接导致忽略 base_dir）
+        if ":" in rel:
+            return AjaxResponse.from_error("非法路径参数")
+
+        # 3) 规范化，防目录穿越
+        rel = os.path.normpath(rel)          # "2025/../a" -> "a"
+        if rel in ("", ".", "/"):
+            return AjaxResponse.from_error("非法路径参数")
+        # 仍阻止以 ".." 开头的相对路径
+        if rel.startswith(".."):
+            return AjaxResponse.from_error("非法路径参数")
+
+        # 4) 拼接到 base_dir 并再次防护（避免前缀碰撞）
+        abs_path = os.path.abspath(os.path.join(base_dir, rel))
+        if os.path.commonpath([abs_path, base_dir]) != base_dir:
+            return AjaxResponse.from_error("非法路径参数")
+
+        # 5) 校验存在性
+        if not (os.path.exists(abs_path) and os.path.isfile(abs_path)):
+            return AjaxResponse.from_error("文件不存在")
+
+        # 6) 下载名
+        download_name = (name or os.path.basename(abs_path)).strip() or os.path.basename(abs_path)
+
+        # 7) 返回文件
+        return send_from_directory(
+            directory=base_dir,
+            path=rel.replace("\\", "/"),
             as_attachment=True,
             download_name=download_name,
         )
-        if delete and os.path.exists(file_path):
-            FileUtil.delete_file(file_path)
-    except NotFound as e:
-        return AjaxResponse.from_error("文件不存在")
-    except Exception as e:
-        return AjaxResponse.from_error("下载失败")
-    return response
 
-
-@reg.api.route('/common/download/resource')
-@QueryValidator()
-@JsonSerializer()
-def common_download_resource(
-    resource:Annotated[str,Field(annotation=str,min_length=1,max_length=100)]
-):
-    relative_path = StringUtil.substring_after(resource, Constants.RESOURCE_PREFIX)
-    # 使用os.path.join确保跨平台路径兼容性
-    download_path = os.path.join(OWLConfig.download_path, relative_path)
-    download_name = os.path.basename(download_path)
-    try:
-        response = send_from_directory(
-            directory=OWLConfig.download_path,
-            path=relative_path,
-            as_attachment=True,
-            download_name=download_name,
-        )
-    except NotFound as e:
-        return AjaxResponse.from_error("文件不存在")
     except Exception as e:
-        return AjaxResponse.from_error("下载失败")
-    return response
+        return AjaxResponse.from_error(f"下载失败: {e}")
+
