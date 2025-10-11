@@ -933,22 +933,64 @@ def docx2html_speed(docx_path, images_dir, image_enable_callback):
     print(f"Processed {docx_path} in {end - start:.3f} seconds.")
     return html
 
+
+def ensure_dir(p: Path):
+    if not p.exists():
+        p.mkdir(parents=True, exist_ok=True)
+
 if __name__ == "__main__":
-    docx_name_prefix = '带电跨越110kV牌林线专项施工方案（ai提取图片） 副本'
-    # 设置文件路径
+    # 1) 项目根路径与目录定位
+    # 优先用相对运行目录；若你的项目结构固定，也可以改成固定写法
+    # base_dir = Path(__file__).resolve().parents[2] if (Path(__file__).resolve().parents[2] / "templates").exists() else Path.cwd()
+    # templates_dir = (base_dir / "templates").resolve()
+    # out_dir = (base_dir / "app" / "static").resolve()
+
+    templates_dir = Path('templates').resolve()
     out_dir = Path('app/static').resolve()
-    print(out_dir)
-    docx_path = Path('templates', f'{docx_name_prefix}.docx').resolve()
-    out_path = os.path.join(out_dir , f'{docx_name_prefix}.html')
-    images_dir = Path(out_dir, 'images', docx_name_prefix).resolve()
-    tables_dir = Path(out_dir, 'tables', docx_name_prefix).resolve()
-    images_proxy = f'/static/images/{docx_name_prefix}'
-    if not os.path.exists(out_dir):
-        os.makedirs(out_dir)
-    # 处理docx文件
-    time1 = time.time()
-    content = word_to_html(docx_path, images_dir, images_proxy,tables_dir)
-    # 将内容写入txt文件
-    with open(out_path, 'w', encoding='utf-8') as f:
-        f.write(content)
-    print("处理完成！", time.time() - time1)
+    print(f"[INFO] templates_dir = {templates_dir}")
+    print(f"[INFO] out_dir       = {out_dir}")
+
+    ensure_dir(out_dir)
+
+    # 2) 批量遍历所有 .docx
+    docx_files = sorted(templates_dir.glob("*.docx"))
+    if not docx_files:
+        print("[WARN] 未找到任何 .docx 文件")
+        raise SystemExit(0)
+
+    total = len(docx_files)
+    ok = 0
+    fail = []
+
+    t0 = time.time()
+    for i, docx_path in enumerate(docx_files, 1):
+        docx_name_prefix = docx_path.stem  # 不带扩展名的文件名
+        print(f"\n[{i}/{total}] ▶ 处理：{docx_name_prefix}.docx")
+
+        # 3) 针对每个 docx 设置输出路径
+        out_path = out_dir / f"{docx_name_prefix}.html"
+        images_dir = out_dir / "images" / docx_name_prefix
+        tables_dir = out_dir / "tables" / docx_name_prefix
+        images_proxy = f"/static/images/{docx_name_prefix}"
+
+        ensure_dir(images_dir)
+        ensure_dir(tables_dir)
+
+        t1 = time.time()
+        try:
+            content = word_to_html(docx_path, images_dir, images_proxy, tables_dir)
+            with open(out_path, "w", encoding="utf-8") as f:
+                f.write(content)
+            ok += 1
+            print(f"[OK] 生成：{out_path}  耗时：{time.time() - t1:.2f}s")
+        except Exception as e:
+            fail.append((docx_path.name, str(e)))
+            print(f"[ERR] 失败：{docx_path.name}  -> {e}")
+
+    # 4) 汇总
+    print("\n====== 总结 ======")
+    print(f"总计：{total}，成功：{ok}，失败：{len(fail)}，总耗时：{time.time() - t0:.2f}s")
+    if fail:
+        print("失败列表：")
+        for name, msg in fail:
+            print(f" - {name}: {msg}")
