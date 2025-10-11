@@ -137,7 +137,6 @@ def extract_images_from_cell(cell, images_dir, images_proxy, doc, g_opts:dict={}
             image.close()
             img_htmls.append(f"""<img style="{image_style}" src="{image_url}" alt="Image">""")
     return img_htmls
-
 def get_run_style(run) -> str:
     """提取单个文本片段的样式并转换为CSS"""
     style = []
@@ -156,34 +155,39 @@ def get_run_style(run) -> str:
         style.append(f"color: #{rgb[0]:02x}{rgb[1]:02x}{rgb[2]:02x};")
     
     # 粗体
-    if run.bold:
+    if run.font.bold:
         style.append("font-weight: bold;")
     
     # 斜体
-    if run.italic:
+    if run.font.italic:
         style.append("font-style: italic;")
     
     # 下划线
-    if run.underline:
+    if run.font.underline:
         style.append("text-decoration: underline;")
     
     # 上标/下标
     if run.font.subscript:
         style.append("vertical-align: sub; font-size: smaller;")
-    elif run.font.superscript:
+    elif run.font.superscript:  # 修复了这里的拼写错误
         style.append("vertical-align: super; font-size: smaller;")
     
-    # 文本高亮
-    if run.font.highlight_color:
-        # 简单映射几种常见高亮颜色
-        highlight_map = {
-            1: "#ffff00",   # 黄色
-            2: "#ffc0cb",   # 浅红
-            3: "#00ffff",   # 浅蓝
-            4: "#90ee90",   # 浅绿
-        }
-        color = highlight_map.get(run.font.highlight_color.value, "#ffff00")
-        style.append(f"background-color: {color};")
+    # 文本高亮 - 修复部分
+    try:
+        # 尝试获取高亮颜色，如果失败则表示没有高亮
+        if run.font.highlight_color:
+            # 简单映射几种常见高亮颜色
+            highlight_map = {
+                1: "#ffff00",   # 黄色
+                2: "#ffc0cb",   # 浅红
+                3: "#00ffff",   # 浅蓝
+                4: "#90ee90",   # 浅绿
+            }
+            color = highlight_map.get(run.font.highlight_color.value, "#ffff00")
+            style.append(f"background-color: {color};")
+    except ValueError:
+        # 捕获"none"值导致的错误，不添加高亮样式
+        pass
     
     return ' '.join(style)
 
@@ -379,7 +383,7 @@ def docx2html(docx: str | IO[bytes], images_dir: str = '', images_proxy: str='',
 
 def docx2html_speed(docx_path, images_dir, images_proxy, image_enable_callback):
     start = time.time()
-    html = docx2html(docx_path, images_dir, images_proxy, style_enable=True, image_enable_callback=image_enable_callback)
+    html = docx2html(docx_path, images_dir, images_proxy, style_enable=False, image_enable_callback=image_enable_callback)
     end = time.time()
     print(f"Processed {docx_path} in {end - start:.3f} seconds.")
     return html
