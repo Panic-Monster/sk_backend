@@ -1,5 +1,7 @@
-FROM python:3.12.9-slim
+#FROM python:3.12.9-slim
 # FROM python:3.12.9
+ARG TARGETPLATFORM=linux/amd64
+FROM --platform=$TARGETPLATFORM python:3.12.9-slim
 
 # 设置清华源
 RUN echo "deb https://mirrors.tuna.tsinghua.edu.cn/debian/ bookworm main contrib non-free" > /etc/apt/sources.list && \
@@ -54,6 +56,10 @@ WORKDIR /app
 
 # 先单独拷贝requirements文件（利用Docker缓存层）
 COPY requirements.txt .
+
+RUN mkdir -p /usr/local/share/fonts/simsun/
+COPY ./simsun.ttc /usr/local/share/fonts/simsun/
+RUN fc-cache -f -v
 
 # 升级 pip 并安装依赖 + 卸载错误的 pathlib、fitz 包
 RUN pip install --upgrade pip -i https://pypi.tuna.tsinghua.edu.cn/simple \
