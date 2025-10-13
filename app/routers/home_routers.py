@@ -109,7 +109,7 @@ def v7_yitu():
 @bp.route('/v7/tiqu', methods=['POST'])
 def tongyi_tiqu_v7():
     files, intention_data, scheme_type,metadata = get_request_data_v8(request)
-    filename = f'%s参数_提取_%s_%s.xlsx' % (scheme_type, datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'), str(uuid.uuid4()))
+    filename = f'%s参数_提取_%s_%s.xlsx' % (scheme_type, datetime.datetime.now().strftime('%Y-%m-%d_%H-%M-%S'), str(uuid.uuid4()))
     app = current_app._get_current_object()
     def background_task():
         with app.app_context():
@@ -161,7 +161,7 @@ def tongyi_tiqu_v7():
 @bp.route('/v8/tiqu', methods=['POST'])
 def tongyi_tiqu_v8():
     files, intention_data, scheme_type,metadata = get_request_data_v8(request)
-    filename = f'%s参数_提取_%s_%s.xlsx' % (scheme_type, datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'), str(uuid.uuid4()))
+    filename = f'%s参数_提取_%s_%s.xlsx' % (scheme_type, datetime.datetime.now().strftime('%Y-%m-%d_%H-%M-%S'), str(uuid.uuid4()))
     # 设置参数
     opts = {
         "scheme_type": scheme_type,  # "跨输电线"/"跨高速"/"跨铁路"
@@ -205,7 +205,7 @@ def tongyi_tiqu_v8():
 @bp.route('/v7/tuili', methods=['POST'])
 def tongyi_tuili_v7():
     files, intention_data, scheme_type,metadata = get_request_data_v8(request)
-    filename = f'%s参数_推理_%s_%s.xlsx' % (scheme_type, datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'), str(uuid.uuid4()))
+    filename = f'%s参数_推理_%s_%s.xlsx' % (scheme_type, datetime.datetime.now().strftime('%Y-%m-%d_%H-%M-%S'), str(uuid.uuid4()))
     app = current_app._get_current_object()
     opts = {
         'scheme_type': scheme_type
@@ -247,7 +247,7 @@ def tongyi_tuili_v7():
 @bp.route('/v8/tuili', methods=['POST'])
 def tongyi_tuili_v8():
     files, intention_data, scheme_type,metadata = get_request_data_v8(request)
-    filename = f'%s参数_推理_%s_%s.xlsx' % (scheme_type, datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'), str(uuid.uuid4()))
+    filename = f'%s参数_推理_%s_%s.xlsx' % (scheme_type, datetime.datetime.now().strftime('%Y-%m-%d_%H-%M-%S'), str(uuid.uuid4()))
     app = current_app._get_current_object()
     opts = {
         'scheme_type': scheme_type
@@ -315,7 +315,7 @@ def xlsx2markdown_v7():
             origin_keys = key_map.get(k)
             for origin_key in origin_keys:
                 tpl_content = tpl_content.replace(origin_key, str(v))
-        filename = f'%s施工方案_推理_%s_%s.md' % (scheme_type, datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'), str(uuid.uuid4()))
+        filename = f'%s施工方案_推理_%s_%s.md' % (scheme_type, datetime.datetime.now().strftime('%Y-%m-%d_%H-%M-%S'), str(uuid.uuid4()))
         res = upload_markdown(filename, tpl_content)
     return jsonify({ 'output': res })
 
