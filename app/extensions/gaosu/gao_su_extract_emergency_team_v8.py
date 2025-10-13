@@ -109,6 +109,10 @@ def parse_paragraph_fallback(blocks, prefer_last_leader=False):
       - 其他岗位（安全专责/总监/监理工程师/安全员/技术/质检/材料等）一律当组员
     """
     leader = ""; vice = ""; members = []; phones = {}; emergency = {}
+    emergency_driver = ""
+    emergency_driver_phone = ""
+    emergency_vehicle_plate = ""
+    hospitals = []
 
     LEADER_KEYS = ("组长","总指挥","指挥长","现场总指挥","应急领导小组组长","项目负责人","项目经理")
     VICE_KEYS   = ("副组长","副总指挥","副指挥长","副现场总指挥","项目副经理","副项目经理","副负责人")
@@ -196,7 +200,50 @@ def parse_paragraph_fallback(blocks, prefer_last_leader=False):
                 put_member(n)
                 if phone: phones.setdefault(n, phone)
 
-    return {"leader": leader, "vice": vice, "members": members, "phones": phones, "emergency": emergency}
+    # 遍历所有段落，专门提取应急车辆及司机信息
+    for blk in blocks:
+        if blk["type"] != "p": continue
+        raw = blk["text"]
+
+        hospital_matches = re.finditer(r"(.+医院).*?(\d{3,4}-\d{7,8})", raw)
+        for match in hospital_matches:
+            hospital_name = match.group(1).strip()
+            hospital_phone = match.group(2).strip()
+
+            # 确保医院名称有效（至少包含"医院"和一个汉字）
+            if hospital_name and "医院" in hospital_name and any(
+                    '\u4e00' <= char <= '\u9fff' for char in hospital_name):
+                # 检查是否已存在相同的医院信息，避免重复添加
+                is_duplicate = False
+                for h in hospitals:
+                    if h[0] == hospital_name or h[1] == hospital_phone:
+                        is_duplicate = True
+                        break
+
+                if not is_duplicate:
+                    hospitals.append([hospital_name, hospital_phone])
+
+        license_plate_match = re.search(
+            r"(?:应急车辆车牌|车牌号码|车牌号|应急车辆)[：:]\s*([京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼使领A-Z]{1}[A-Z]{1}[A-Z0-9]{4}[A-Z0-9挂学警港澳]{1})", raw)
+        if license_plate_match:
+            emergency_vehicle_plate = license_plate_match.group(1)
+
+        driver_match = re.search(r"(?:应急司机姓名|司机姓名|驾驶员)[：:]\s*([一-龥·]{2,8})", raw)
+        if driver_match:
+            emergency_driver = driver_match.group(1)
+
+        driver_phone_match = re.search(
+            r"(?:应急司机联系电话|司机联系电话|驾驶员电话|司机电话)[：:]\s*((?:\+?86[- ]?)?(?:1[3-9]\d{9}|0\d{2,3}-?\d{7,8}|(?<!\d)\d{7,12}(?!\d)))", raw)
+        if driver_phone_match:
+            emergency_driver_phone = driver_phone_match.group(1)
+    
+    # 修改返回值，添加应急司机信息
+    return {"leader": leader, "vice": vice, "members": members, 
+            "phones": phones, "emergency": emergency,
+            "emergency_driver": emergency_driver, 
+            "emergency_driver_phone": emergency_driver_phone,
+            "emergency_vehicle_plate": emergency_vehicle_plate,
+            "hospitals": hospitals}
 
 # ========== 主提取（表格优先） ==========
 def extract_from_docx(docx_path, vice_mode="drop_rest", max_members=10, prefer_last_leader=False):
@@ -285,9 +332,9 @@ def extract_from_docx(docx_path, vice_mode="drop_rest", max_members=10, prefer_l
                 bump(cand["members_other"], name, 4)
                 if phone: cand["phones"].setdefault(name, phone)
 
+    fb = parse_paragraph_fallback(blocks, prefer_last_leader=prefer_last_leader)
     # 若表格完全没抓到人员，再走段落兜底
     if not (cand["leader"] or cand["vice"] or cand["members_core"] or cand["members_other"]):
-        fb = parse_paragraph_fallback(blocks, prefer_last_leader=prefer_last_leader)
         if fb["leader"]:
             cand["leader"][fb["leader"]] = 3
         if fb["vice"]:
@@ -299,6 +346,12 @@ def extract_from_docx(docx_path, vice_mode="drop_rest", max_members=10, prefer_l
         extras_emergency = fb["emergency"]
     else:
         extras_emergency = {}
+
+    # 获取应急司机信息
+    emergency_driver = fb.get("emergency_driver", "")
+    emergency_driver_phone = fb.get("emergency_driver_phone", "")
+    emergency_vehicle_plate = fb.get("emergency_vehicle_plate", "")
+    hospitals = fb.get("hospitals", "")
 
     # 汇总
     def _sort_bucket(d):
@@ -324,24 +377,36 @@ def extract_from_docx(docx_path, vice_mode="drop_rest", max_members=10, prefer_l
         if n and n not in seen and n not in (leader, vice_first):
             seen.add(n); members.append(n)
 
-    mapping = {"组长": leader, "副组长": vice_first}
-    for i in range(1, max_members+1):
-        mapping[f"组员{i}"] = members[i-1] if i-1 < len(members) else ""
+    mapping = {"组长": leader, "副组长": vice_first, "应急司机姓名": emergency_driver, }
+    for i in range(1, max_members + 1):
+        mapping[f"组员{i}"] = members[i - 1] if i - 1 < len(members) else ""
 
     phones = {}
     if mapping["组长"]:
         phones["组长联系电话"] = cand["phones"].get(mapping["组长"], "")
     if mapping["副组长"]:
         phones["副组长联系电话"] = cand["phones"].get(mapping["副组长"], "")
-    for i in range(1, max_members+1):
+    if mapping["应急司机姓名"]:
+        phones["应急司机联系电话"] = emergency_driver_phone
+    for i in range(1, max_members + 1):
         nm = mapping[f"组员{i}"]
         phones[f"组员{i}联系电话"] = cand["phones"].get(nm, "") if nm else ""
 
+    # 从hospitals中任选一个医院信息（选择第一个）
+    if hospitals and isinstance(hospitals, list) and len(hospitals) > 0:
+        # 取第一个医院信息，格式为[医院名称, 医院电话]
+        selected_hospital = hospitals[0]
+        # 将医院名称放入mapping
+        mapping["医院名称"] = selected_hospital[0] if len(selected_hospital) > 0 else ""
+        # 将医院电话放入phones
+        phones["医院联系电话"] = selected_hospital[1] if len(selected_hospital) > 1 else ""
+
+    # 修改返回值，添加应急司机信息到extras中
     return {"file": os.path.basename(docx_path),
             "mapping": mapping,
             "phones": phones,
             "raw": cand,
-            "extras": {"emergency_numbers": extras_emergency}}
+            "extras": {"emergency_numbers": extras_emergency, "应急车辆车牌": emergency_vehicle_plate}}
 
 # ========== 目录批量与 CLI ==========
 def run(input_dir, max_members=10, vice_mode="drop_rest", prefer_last_leader=False):

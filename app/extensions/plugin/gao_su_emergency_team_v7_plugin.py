@@ -88,27 +88,27 @@ def run_emergency_team(file_info: dict, _ctx: dict) -> Dict[str, Any]:
     data = extract_from_docx(path, vice_mode="drop_rest", max_members=MAX_MEMBERS) or {}
     mapping: Dict[str, Any] = data.get("mapping") or {}
     phones:  Dict[str, Any] = data.get("phones") or {}
-    extra:   Dict[str, Any] = data.get("extra") or {}
+    extras:   Dict[str, Any] = data.get("extras") or {}
 
     out: Dict[str, Any] = {}
 
     # 组长 / 副组长
-    out["应急小组组长姓名"]     = _first_hit([mapping, extra], "组长", "组长姓名")
-    out["应急小组组长联系电话"] = _first_hit([phones, mapping, extra], "组长联系电话", "组长电话", "组长联系方式")
+    out["应急小组组长姓名"]     = _first_hit([mapping, extras], "组长", "组长姓名")
+    out["应急小组组长联系电话"] = _first_hit([phones, mapping, extras], "组长联系电话", "组长电话", "组长联系方式")
 
-    out["应急小组副组长姓名"]     = _first_hit([mapping, extra], "副组长", "副组长姓名")
-    out["应急小组副组长联系电话"] = _first_hit([phones, mapping, extra], "副组长联系电话", "副组长电话", "副组长联系方式")
+    out["应急小组副组长姓名"]     = _first_hit([mapping, extras], "副组长", "副组长姓名")
+    out["应急小组副组长联系电话"] = _first_hit([phones, mapping, extras], "副组长联系电话", "副组长电话", "副组长联系方式")
 
     # 组员 1..N
     for i in range(1, MAX_MEMBERS + 1):
-        out[f"应急小组组员{i}姓名"]     = _first_hit([mapping, extra], f"组员{i}", f"成员{i}", f"队员{i}")
-        out[f"应急小组组员{i}联系电话"] = _first_hit([phones,  mapping, extra], f"组员{i}联系电话", f"成员{i}联系电话", f"队员{i}联系电话")
+        out[f"应急小组组员{i}姓名"]     = _first_hit([mapping, extras], f"组员{i}", f"成员{i}", f"队员{i}")
+        out[f"应急小组组员{i}联系电话"] = _first_hit([phones,  mapping, extras], f"组员{i}联系电话", f"成员{i}联系电话", f"队员{i}联系电话")
 
     # 医院 / 车辆 / 司机
-    out["医院名称"]          = _first_hit([mapping, phones, extra], "医院名称", "就近医院", "附近医院", "医院")
-    out["医院电话"]          = _first_hit([phones,  mapping, extra], "医院电话", "医院联系电话", "急救电话", "120电话")
-    out["应急车辆车牌"]      = _first_hit([mapping, phones, extra], "应急车辆车牌", "车辆车牌", "车牌号", "应急车辆")
-    out["应急司机姓名"]      = _first_hit([mapping, phones, extra], "应急司机姓名", "司机姓名", "驾驶员")
-    out["应急司机联系电话"]   = _first_hit([phones,  mapping, extra], "应急司机联系电话", "司机联系电话", "驾驶员电话", "司机电话")
+    out["医院名称"]          = _first_hit([mapping, phones, extras], "医院名称", "就近医院", "附近医院", "医院")
+    out["医院电话"]          = _first_hit([phones,  mapping, extras], "医院电话", "医院联系电话", "急救电话", "120电话")
+    out["应急车辆车牌"]      = _first_hit([mapping, phones, extras], "应急车辆车牌", "车辆车牌", "车牌号", "应急车辆")
+    out["应急司机姓名"]      = _first_hit([mapping, phones, extras], "应急司机姓名", "司机姓名", "驾驶员")
+    out["应急司机联系电话"]   = _first_hit([phones,  mapping, extras], "应急司机联系电话", "司机联系电话", "驾驶员电话", "司机电话")
 
     return out
