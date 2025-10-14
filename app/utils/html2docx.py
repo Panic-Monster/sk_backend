@@ -1,3 +1,4 @@
+
 import os
 from pathlib import Path
 import uuid
@@ -9,38 +10,37 @@ import tempfile
 import re
 from urllib.parse import quote
 from PIL import Image
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, NavigableString
 from docx import Document
 from docx.shared import Pt, Inches, Cm, RGBColor, Twips
 from docx.enum.text import WD_PARAGRAPH_ALIGNMENT, WD_LINE_SPACING, WD_BREAK, WD_ALIGN_PARAGRAPH, WD_TAB_ALIGNMENT
 from docx.enum.table import WD_TABLE_ALIGNMENT, WD_CELL_VERTICAL_ALIGNMENT
 from docx.oxml.shared import OxmlElement
+from docx.enum.style import WD_STYLE_TYPE
 from docx.enum.section import WD_SECTION_START, WD_ORIENT
 from docx.oxml.ns import qn
-import requests
+from docx.oxml import parse_xml
 from io import BytesIO
 from docx.opc.exceptions import PackageNotFoundError
 import platform
 
-# 全局变量用于跟踪需要特殊处理的表格
+# 全局变量用于存储特殊表格信息
 risk_tables_info = []
+construction_tables_info = []
 
-def set_fixed_line_spacing(paragraph, line_spacing_pt=28):
-    """统一设置固定行间距为28磅，并清除段前段后间距"""
+# 图片尺寸常量
+MIN_WIDTH = Inches(2.0)  # 最小图片宽度
+MIN_HEIGHT = Inches(1.5)  # 最小图片高度
+
+def set_fixed_line_spacing(paragraph):
+    """设置固定行距为28磅"""
     paragraph.paragraph_format.line_spacing_rule = WD_LINE_SPACING.EXACTLY
-    paragraph.paragraph_format.line_spacing = Pt(line_spacing_pt)
-    paragraph.paragraph_format.space_before = Pt(0)
-    paragraph.paragraph_format.space_after = Pt(0)
-    
-    # 添加首行缩进28磅
-    paragraph.paragraph_format.first_line_indent = Pt(28)
-    # 清除其他缩进
-    paragraph.paragraph_format.left_indent = Pt(0)
-    paragraph.paragraph_format.right_indent = Pt(0)
+    paragraph.paragraph_format.line_spacing = Pt(28)
 
 def download_remote_image(url):
     """下载远程图片并返回PIL Image对象"""
     try:
+        import requests
         response = requests.get(url, timeout=10)
         response.raise_for_status()
         return Image.open(BytesIO(response.content))
@@ -49,17 +49,13 @@ def download_remote_image(url):
         return None
 
 def insert_image_to_paragraph(paragraph, img_path, max_width, is_first_image=False):
-    """将图片插入到指定段落中，并设置合适的尺寸"""
+    """将图片插入到指定段落中，固定宽度为6.0英寸，高度自适应"""
     try:
         # 导入所需模块
         from PIL import Image
         from io import BytesIO
         from docx.shared import Inches
         import requests  # 用于下载远程图片
-        
-        # 设定最小尺寸阈值（英寸），可根据需求调整
-        MIN_WIDTH = Inches(2.0)   # 最小宽度
-        MIN_HEIGHT = Inches(1.5)  # 最小高度
         
         def download_remote_image(url):
             """下载远程图片并返回Image对象"""
@@ -78,42 +74,21 @@ def insert_image_to_paragraph(paragraph, img_path, max_width, is_first_image=Fal
         else:
             img = Image.open(img_path)
         
-        # 计算图片原始尺寸（直接得到英寸数值）
-        orig_width_in = img.width / 62  # float类型
-        orig_height_in = img.height / 62  # float类型
+        # 计算图片原始宽高比
+        orig_width = img.width
+        orig_height = img.height
+        aspect_ratio = orig_height / orig_width  # 高/宽比例
+        # 固定最终宽度为6.0英寸
+        final_width = Inches(6.0)
         
-        # 处理max_width的类型兼容（可能是int/float或Length对象）
-        if hasattr(max_width, 'inches'):
-            max_width_in = max_width.inches  # 如果是Length对象，取其英寸值
-        else:
-            max_width_in = float(max_width)  # 如果是int/float，直接转换为float
-        
-        # 计算缩小比例
-        width_ratio = max_width_in / orig_width_in
-        # 处理高度限制（确保使用数值计算）
-        max_height_in = Inches(6).inches * 0.6  # 转换为数值
-        height_ratio = max_height_in / orig_height_in
-        scale_ratio = min(width_ratio, height_ratio)
-        
-        # 计算放大比例
-        min_width_ratio = MIN_WIDTH.inches / orig_width_in
-        min_height_ratio = MIN_HEIGHT.inches / orig_height_in
-        min_scale_ratio = max(min_width_ratio, min_height_ratio)
-        
-        # 最终缩放比例
-        final_scale_ratio = max(scale_ratio, min_scale_ratio)
-        
-        # 新增逻辑：如果缩放比例超过0.6，固定为0.55
-        if final_scale_ratio > 0.6:
-            final_scale_ratio = 0.55
-        
-        # 首张图片特殊处理
+        # 根据宽高比计算自适应高度
+        final_height = Inches(final_width.inches * aspect_ratio)
+        if final_height.inches > 7:
+            final_height = Inches(5.0)
+        # 首张图片特殊处理（宽度仍保持6.0英寸，按比例缩小）
         if is_first_image:
-            final_scale_ratio = final_scale_ratio / 2
-        
-        # 计算最终尺寸（转换回Length对象）
-        final_width = Inches(orig_width_in * final_scale_ratio)
-        final_height = Inches(orig_height_in * final_scale_ratio)
+            final_width = Inches(6.0 / 1.5)
+            final_height = Inches(final_width.inches * aspect_ratio)
         
         # 插入图片
         run = paragraph.add_run()
@@ -121,13 +96,12 @@ def insert_image_to_paragraph(paragraph, img_path, max_width, is_first_image=Fal
             img_byte_arr = BytesIO()
             img.save(img_byte_arr, format=img.format)
             img_byte_arr.seek(0)
-            run.add_picture(img_byte_arr, width=final_width)
+            run.add_picture(img_byte_arr, width=final_width, height=final_height)
         else:
-            run.add_picture(img_path, width=final_width)
+            run.add_picture(img_path, width=final_width, height=final_height)
         
         # 输出处理信息
-        print(f"图片处理完成 - 原始尺寸: {orig_width_in:.2f}x{orig_height_in:.2f}英寸, "
-              f"缩放比例: {final_scale_ratio:.2f}, "
+        print(f"图片处理完成 - 原始尺寸: {orig_width}x{orig_height}像素, "
               f"最终尺寸: {final_width.inches:.2f}x{final_height.inches:.2f}英寸")
         return True
     except Exception as e:
@@ -136,8 +110,9 @@ def insert_image_to_paragraph(paragraph, img_path, max_width, is_first_image=Fal
 
 def html_to_word(out_path, file_content, img_dict):
     """将HTML内容转换为Word文档（图片上下环绕+首行缩进28磅）"""
-    global risk_tables_info
+    global risk_tables_info, construction_tables_info
     risk_tables_info = []  # 重置全局变量
+    construction_tables_info = []  # 重置施工计划表信息
     
     doc = Document()
     # 设置全局默认样式
@@ -147,6 +122,28 @@ def html_to_word(out_path, file_content, img_dict):
     normal_style.paragraph_format.first_line_indent = Pt(28)
 
     soup = BeautifulSoup(file_content, 'html.parser')
+
+    # 查找所有的p标签
+    p_tags = soup.find_all('p')
+    
+    # 逐个检查并删除空的p标签
+    for tag in p_tags:
+        # 检查标签是否真的为空
+        is_empty = False
+        
+        # 情况1：没有任何内容
+        if len(tag.contents) == 0:
+            is_empty = True
+        # 情况2：只有一个内容节点且是空白字符串
+        elif len(tag.contents) == 1:
+            content = tag.contents[0]
+            # 检查是否是字符串类型且去除空白后为空
+            if isinstance(content, NavigableString) and str(content).strip() == '':
+                is_empty = True
+        
+        if is_empty:
+            tag.decompose()
+            
     doc_title_name = "default_filename"
     first_p_processed = False  # 添加标志位来跟踪是否已处理第一个p标签
     print("=============开始处理html=============")
@@ -161,6 +158,9 @@ def html_to_word(out_path, file_content, img_dict):
     original_page_width = None
     original_page_height = None
     
+    # 新增：跟踪是否为现场勘察记录下方的表格
+    is_following_kcjl = False
+
     for tag in soup.find_all():
       # 新增：处理图片容器（并排显示的图片）
         if tag.name == 'div' and tag.get('class') == ['image-container']:
@@ -238,7 +238,6 @@ def html_to_word(out_path, file_content, img_dict):
         if tag.name == 'title':
             doc_title_name = tag.text.strip()
             continue
-
         # 处理段落（p、div等非表格/标题内容）
         if tag.name in ['p', 'div'] and not tag.find('img'):
             # 检查是否已被作为图片说明处理过
@@ -247,13 +246,25 @@ def html_to_word(out_path, file_content, img_dict):
             # 检查是否已被作为图片说明处理过
             if tag in processed_tables:
                 continue
-            text = tag.get_text().strip()
+            text = tag.get_text().replace(" ", "").strip().replace("\n", "").strip()
             if text:
                 last_text = text  # 记录上一个非空文本段落内容
+                # 新增：检查是否是"现场勘察记录"段落
+                if "现场勘察记录" in text:
+                    is_following_kcjl = True  # 下一个表格将被标记为现场勘察记录表
+                else:
+                    # 如果不是勘察记录相关段落，且距离上一个勘察记录段落已经过了一定内容
+                    # 则重置标志（避免后续所有表格都被视为勘察记录表）
+                    if is_following_kcjl:
+                        # 检查当前段落是否距离勘察记录段落已经有一定距离
+                        # 简单判断：如果当前段落不包含"勘察"相关词汇，则重置标志
+                        if "勘察" not in text and "记录" not in text:
+                            is_following_kcjl = False
             if not text:
                 continue  # 跳过空内容
             paragraph = doc.add_paragraph()
             set_fixed_line_spacing(paragraph)
+
             # 检查是否是标题后的第一个段落
             if len(doc.paragraphs) > 1 and doc.paragraphs[-2].style.name.startswith("Heading"):
                 paragraph.paragraph_format.space_before = Pt(0)
@@ -270,15 +281,15 @@ def html_to_word(out_path, file_content, img_dict):
                     run.font.bold = False   # 不加粗
                     paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.CENTER  # 居中
                     first_p_processed = True  # 标记已处理
-                    [run.add_break(WD_BREAK.LINE) for _ in range(5)]
+                    [run.add_break(WD_BREAK.LINE) for _ in range(6)]
                 elif p_counter == 2:
                     run = paragraph.add_run(text)
                     set_font_style(run, level=None)
                     text_alignment_normal(tag.get('style', '').split(";"), paragraph)
                     run.font.name = "SimSun"
                     run._element.rPr.rFonts.set(qn("w:eastAsia"), "宋体")
-                    run.font.size = Pt(22)
-                    run.font.bold = True
+                    run.font.size = Pt(18)  # 二号字对应22磅
+                    run.font.bold = False   # 不加粗
                 elif p_counter == 3:
                     run = paragraph.add_run(text)
                     set_font_style(run, level=None)
@@ -305,9 +316,9 @@ def html_to_word(out_path, file_content, img_dict):
                     run.font.size = Pt(18)  # 二号字对应22磅
                     run.font.bold = False   # 不加粗
                     # 添加连续分节符
-                    section = doc.add_section(WD_SECTION_START.CONTINUOUS)
+                    # section = doc.add_section(WD_SECTION_START.CONTINUOUS)
                 elif "日期" in text and "年" in text and "月" in text:
-                    run = paragraph.add_run(text.replace("_", "_").strip())
+                    run = paragraph.add_run(text.replace(" ", "").strip().replace("\n", "").strip().replace("_", "_").strip())
                     # 固定段落格式
                     paragraph.paragraph_format.keep_together = True
                     paragraph.paragraph_format.keep_with_next = True
@@ -360,8 +371,9 @@ def html_to_word(out_path, file_content, img_dict):
                     paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.CENTER  # 居中
                     [new_paragraph := paragraph.insert_paragraph_before() for _ in range(3)]
                 else:
-                    run = paragraph.add_run(text)
-                    
+                    if text == "":
+                        continue  # 跳过空内容
+                    run = paragraph.add_run(text.replace("\n", "").strip())
                     set_font_style(run, level=None)
                     text_alignment_normal(tag.get('style', '').split(";"), paragraph)
                 
@@ -374,7 +386,7 @@ def html_to_word(out_path, file_content, img_dict):
                     run.font.name = 'SimSun'
                     run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
                     run.font.size = Pt(16)  # 3号字
-                
+
                 if "目  录" in text or "目录" in text:
                     run.font.name = "SimSun"
                     run.font._element.rPr.rFonts.set(qn("w:eastAsia"), "宋体")
@@ -383,7 +395,7 @@ def html_to_word(out_path, file_content, img_dict):
                     paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.CENTER  # 居中
                     # 插入唯一标识的空段落，便于后续插入分页符
                     toc_break_paragraph = doc.add_paragraph("__TOC_BREAK__")
-            
+                
         # 处理图片（div下有img）
         elif (tag.name == 'div' or tag.name == 'p') and tag.find('img'):
             # 检查是否是图片容器内的图片（已处理）
@@ -465,13 +477,20 @@ def html_to_word(out_path, file_content, img_dict):
             img_counter += 1
             # 查找下一个标签
             next_tag = tag.find_next_sibling()
+            # 循环跳过空行标签
+            while next_tag is not None:
+                # 检查是否为空行（仅包含空白字符）
+                if not next_tag.get_text().strip():  # 如果是空行
+                    next_tag = next_tag.find_next_sibling()  # 继续查找下一个标签
+                else:
+                    break  # 找到非空标签，退出循环
             if (
                 next_tag is not None and
                 next_tag.name in ['p', 'div'] and
                 next_tag.get_text().strip().startswith('图') and
                 img_counter > 1
             ):
-                caption_text = next_tag.get_text().strip()
+                caption_text = next_tag.get_text().replace(" ", "").strip().replace("\n", "").strip()
                 caption_paragraph = doc.add_paragraph()
                 caption_paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
                 run = caption_paragraph.add_run(caption_text)
@@ -507,24 +526,45 @@ def html_to_word(out_path, file_content, img_dict):
             risk_caption_paragraph = None
             risk_caption_text = ""
             
+            # 新增：检查是否是施工计划表
+            is_construction_table = False
+            construction_caption_paragraph = None
+            construction_caption_text = ""
+            
             # 查找表格前面的标题
             prev_tag = tag.find_previous_sibling()
             if prev_tag and prev_tag.name in ['p', 'div']:
                 prev_text = prev_tag.get_text().strip()
+                # 检查是否是风险识别表
                 if "风险识别" in prev_text and prev_text.startswith('表'):
                     is_risk_table = True
                     risk_caption_text = prev_text
                     risk_caption_paragraph = prev_tag
                     processed_tables.add(prev_tag)
+                
+                # 新增：检查是否是施工计划表
+                if ("施工计划" in prev_text or "进度计划" in prev_text) and prev_text.startswith('表'):
+                    is_construction_table = True
+                    construction_caption_text = prev_text
+                    construction_caption_paragraph = prev_tag
+                    processed_tables.add(prev_tag)
             
             # 如果前面没有找到，检查后面的标题
-            if not is_risk_table:
+            if not is_risk_table or not is_construction_table:
                 next_tag = tag.find_next_sibling()
                 if next_tag and next_tag.name in ['p', 'div']:
                     next_text = next_tag.get_text().strip()
-                    if "风险识别" in next_text and next_text.startswith('表'):
+                    if not is_risk_table and "风险识别" in next_text and next_text.startswith('表'):
                         is_risk_table = True
                         risk_caption_text = next_text
+                    
+                    # 新增：检查是否是施工计划表
+                    if not is_construction_table and ("施工计划" in next_text or "进度计划" in next_text) and next_text.startswith('表'):
+                        is_construction_table = True
+                        construction_caption_text = next_text
+            
+            # 判断是否为“勘察记录”下的表格（使用新增的标志）
+            is_kcjl_table = is_following_kcjl
             
             # 处理风险识别表的页面设置
             original_section = None
@@ -568,16 +608,14 @@ def html_to_word(out_path, file_content, img_dict):
             table.autofit = True  # 启用自动适应
             table.allow_autofit = True  # 允许自动适应
 
-            # 判断是否为“勘察记录”下的表格
-            is_kcjl_table = (last_text is not None and '勘察日期' in last_text)
-
-            # 设置表头样式 - 只设置第一行
-            for cell in table.rows[0].cells:
-                tcPr = cell._element.tcPr
-                # 先移除所有已有的背景色
-                for shd in tcPr.xpath('.//w:shd'):
-                    tcPr.remove(shd)
-                if not is_kcjl_table:
+            # 对于现场勘察记录表格，不设置表头样式，保留原始样式
+            if not is_kcjl_table:
+                # 设置表头样式 - 只设置第一行（非勘察记录表）
+                for cell in table.rows[0].cells:
+                    tcPr = cell._element.tcPr
+                    # 先移除所有已有的背景色
+                    for shd in tcPr.xpath('.//w:shd'):
+                        tcPr.remove(shd)
                     # 设置背景色
                     shd = OxmlElement('w:shd')
                     shd.set(qn('w:fill'), 'CCFFFF')  # RGB: 204,255,255
@@ -601,6 +639,9 @@ def html_to_word(out_path, file_content, img_dict):
             
             # 风险识别表的预控措施列索引
             risk_prevention_col_index = -1
+            
+            # 新增：施工计划表的备注列索引
+            construction_remark_col_index = -1
             
             for row_idx, row in enumerate(rows):
                 col_idx = 0
@@ -667,13 +708,21 @@ def html_to_word(out_path, file_content, img_dict):
                         'is_number': is_number,
                         'images': cell_images,  # 存储单元格内的图片信息
                         'original_cell': cell,  # 保存原始单元格对象以便后续处理
-                        'is_empty': len(cell_text.strip()) == 0
+                        'is_empty': len(cell_text.strip()) == 0,
+                        # 新增：保存原始HTML样式
+                        'style': cell.get('style', ''),
+                        'class': cell.get('class', '')
                     })
                     
                     # 对于风险识别表，查找"预控措施"列
                     if is_risk_table and row_idx == 0 and "预控措施" in cell_text:
                         risk_prevention_col_index = col_idx
                         # print(f"风险识别表中找到'预控措施'列，索引为: {risk_prevention_col_index}")
+                    
+                    # 新增：对于施工计划表，查找"备注"列
+                    if is_construction_table and row_idx == 0 and "备注" in cell_text:
+                        construction_remark_col_index = col_idx
+                        print(f"施工计划表中找到'备注'列，索引为: {construction_remark_col_index}")
                     
                     col_idx += colspan
             
@@ -684,11 +733,7 @@ def html_to_word(out_path, file_content, img_dict):
                     col_max_lens[c] = max(col_max_lens[c], len(data['text']))
 
             # 特殊处理风险识别表的列宽
-            # 增加调试信息
             if is_risk_table and risk_prevention_col_index != -1:
-                # print(f"进入风险识别表列宽设置逻辑，预控措施列索引: {risk_prevention_col_index}")
-                # print(f"原始列宽: {col_widths}")
-                # print(f"页面宽度: {PAGE_WIDTH}")
                 
                 # 预控措施列占页面宽度的40%
                 prevention_width = int(PAGE_WIDTH * 0.4)
@@ -697,7 +742,6 @@ def html_to_word(out_path, file_content, img_dict):
                 
                 # 计算其他列的总长度，用于按比例分配
                 other_cols_total_length = sum(col_max_lens[c] for c in range(num_cols) if c != risk_prevention_col_index)
-                # print(f"预控措施列宽度: {prevention_width}, 剩余宽度: {remaining_width}, 其他列总长度: {other_cols_total_length}")
                 
                 # 为每列设置宽度
                 for c in range(num_cols):
@@ -748,7 +792,60 @@ def html_to_word(out_path, file_content, img_dict):
                     'prevention_width': prevention_width,
                     'col_widths': col_widths.copy()
                 })
-
+        
+            # 新增：特殊处理施工计划表的备注列宽
+            elif is_construction_table and construction_remark_col_index != -1:
+                # 备注列占页面宽度的30%
+                remark_width = int(PAGE_WIDTH * 0.3)
+                # 剩余宽度由其他列分配
+                remaining_width = PAGE_WIDTH - remark_width
+                # 计算其他列的总长度，用于按比例分配
+                other_cols_total_length = sum(col_max_lens[c] for c in range(num_cols) if c != construction_remark_col_index)
+                
+                # 为每列设置宽度
+                for c in range(num_cols):
+                    if c == construction_remark_col_index:
+                        # 备注列设置为固定宽度
+                        col_widths[c] = remark_width
+                    else:
+                        # 其他列按比例分配剩余宽度
+                        if other_cols_total_length > 0:
+                            col_widths[c] = int(remaining_width * (col_max_lens[c] / other_cols_total_length))
+                        else:
+                            col_widths[c] = int(remaining_width / (num_cols - 1))
+                        # 确保不小于最小宽度
+                        col_widths[c] = max(col_widths[c], MIN_COLUMN_WIDTH)
+                
+                # 强制应用列宽（防止后续被覆盖）
+                for i, col in enumerate(table.columns):
+                    col.width = col_widths[i]
+                # 添加表格布局锁定
+                tblPr = table._element.tblPr
+                # 移除可能存在的旧布局设置
+                for layout in tblPr.xpath('.//w:tblLayout'):
+                    tblPr.remove(layout)
+                
+                # 添加固定布局设置
+                tblLayout = OxmlElement('w:tblLayout')
+                tblLayout.set(qn('w:type'), 'fixed')  # 固定布局，防止自动调整
+                tblPr.append(tblLayout)
+                
+                # 锁定表格宽度
+                for tblW in tblPr.xpath('.//w:tblW'):
+                    tblPr.remove(tblW)
+                tblW = OxmlElement('w:tblW')
+                tblW.set(qn('w:w'), str(PAGE_WIDTH))
+                tblW.set(qn('w:type'), 'dxa')
+                tblPr.append(tblW)
+                
+                # 记录表格信息，用于后续重新应用设置
+                construction_tables_info.append({
+                    'table_index': len(doc.tables) - 1,  # 当前表格索引
+                    'remark_col_index': construction_remark_col_index,
+                    'remark_width': remark_width,
+                    'col_widths': col_widths.copy()
+                })
+            
             else:
                 # 普通表格按最大内容长度分配列宽
                 total_len = sum(col_max_lens) if sum(col_max_lens) > 0 else 1
@@ -799,11 +896,107 @@ def html_to_word(out_path, file_content, img_dict):
                 tcPr.append(OxmlElement('w:vAlign'))
                 tcPr.vAlign.set(qn('w:val'), 'center')
                 
-                # 处理文本内容
-                text = data['text']
-                max_lines = col_max_lines[data['col']]
-                lines = text.split('\n')
-                
+                # 现场勘察记录表格保留原格式
+                if is_kcjl_table:
+                    # 清除单元格现有内容
+                    cell.text = ''
+                    # 获取原始HTML单元格中的所有子元素
+                    original_cell = data['original_cell']
+                    cell_elements = original_cell.contents
+                    # 处理单元格内的所有元素（文本和标签）
+                    current_paragraph = cell.add_paragraph()
+
+                    for element in cell_elements:
+                        # 处理文本节点
+                        if isinstance(element, NavigableString):
+                            text = str(element).strip()
+                            if text:
+                                run = current_paragraph.add_run(text)
+                                # 应用默认样式
+                                if data['is_header']:
+                                    run.font.bold = True
+                                    run.font.size = Pt(12)
+                                else:
+                                    run.font.bold = False
+                                    run.font.size = Pt(10.5)
+                                run.font.name = 'SimSun'
+                                run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
+                        # 处理HTML标签元素
+                        elif hasattr(element, 'name'):
+                            tag_name = element.name
+                            # 处理换行
+                            if tag_name in ['br', 'p']:
+                                current_paragraph = cell.add_paragraph()
+                            # 处理加粗
+                            elif tag_name == 'strong' or tag_name == 'b':
+                                text = element.get_text().strip()
+                                if text:
+                                    run = current_paragraph.add_run(text)
+                                    run.font.bold = True
+                                    # 继承父元素样式
+                                    if data['is_header']:
+                                        run.font.size = Pt(12)
+                                    else:
+                                        run.font.size = Pt(10.5)
+                                    run.font.name = 'SimSun'
+                                    run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
+                            # 处理带有样式的span标签
+                            elif tag_name == 'span':
+                                text = element.get_text().strip()
+                                if text:
+                                    run = current_paragraph.add_run(text)
+                                    # 解析style属性
+                                    style_attr = element.get('style', '')
+                                    styles = {}
+                                    for style in style_attr.split(';'):
+                                        if ':' in style:
+                                            key, value = style.split(':', 1)
+                                            styles[key.strip()] = value.strip()
+                                    
+                                    # 应用字体大小
+                                    if 'font-size' in styles:
+                                        size_str = styles['font-size']
+                                        if 'px' in size_str:
+                                            size_px = float(size_str.replace('px', ''))
+                                            # 转换px到pt (1px ≈ 0.75pt)
+                                            run.font.size = Pt(size_px * 0.75)
+                                        elif 'pt' in size_str:
+                                            run.font.size = Pt(float(size_str.replace('pt', '')))
+                                    else:
+                                        # 继承父元素样式
+                                        if data['is_header']:
+                                            run.font.size = Pt(12)
+                                        else:
+                                            run.font.size = Pt(10.5)
+                                    # 应用字体样式（斜体）
+                                    if 'font-style' in styles:
+                                        run.font.italic = styles['font-style'] == 'italic'
+                                    else:
+                                        run.font.italic = False
+                                    # 设置字体
+                                    run.font.name = 'SimSun'
+                                    run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
+                            # 处理其他标签，仅提取文本
+                            else:
+                                text = element.get_text().strip()
+                                if text:
+                                    run = current_paragraph.add_run(text)
+                                    # 继承父元素样式
+                                    if data['is_header']:
+                                        run.font.bold = True
+                                        run.font.size = Pt(12)
+                                    else:
+                                        run.font.bold = False
+                                        run.font.size = Pt(10.5)
+                                    run.font.name = 'SimSun'
+                                    run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
+                else:  
+                    # 处理文本内容
+                    text = data['text']
+                    max_lines = col_max_lines[data['col']]
+                    lines = text.split('\n')
+                    # 不再截断内容，而是通过设置固定行高来控制显示
+                    cell.text = '\n'.join(lines)
                 # 合并单元格
                 if data['rowspan'] > 1 or data['colspan'] > 1:
                     end_cell = table.cell(
@@ -811,10 +1004,7 @@ def html_to_word(out_path, file_content, img_dict):
                         data['col']+data['colspan']-1
                     )
                     cell.merge(end_cell)
-                
-                # 不再截断内容，而是通过设置固定行高来控制显示
-                cell.text = '\n'.join(lines)
-                
+
                 # 处理单元格内的图片
                 if data['images']:
                     # 清除之前设置的文本内容，重新处理
@@ -824,17 +1014,18 @@ def html_to_word(out_path, file_content, img_dict):
                     if data['text']:
                         paragraph = cell.paragraphs[0] if cell.paragraphs else cell.add_paragraph()
                         run = paragraph.add_run(data['text'])
-                        # 设置文本样式
-                        if data['is_header']:
-                            run.font.name = 'SimSun'
-                            run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
-                            run.font.size = Pt(12)
-                            run.font.bold = True
-                        else:
-                            run.font.name = 'SimSun'
-                            run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
-                            run.font.size = Pt(10.5)
-                            run.font.bold = False
+                        # 设置文本样式（非勘察记录表）
+                        if not is_kcjl_table:
+                            if data['is_header']:
+                                run.font.name = 'SimSun'
+                                run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
+                                run.font.size = Pt(12)
+                                run.font.bold = True
+                            else:
+                                run.font.name = 'SimSun'
+                                run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
+                                run.font.size = Pt(10.5)
+                                run.font.bold = False
                     
                     # 处理图片
                     for img_info in data['images']:
@@ -846,7 +1037,7 @@ def html_to_word(out_path, file_content, img_dict):
                                     img_path = src_url
                                 else:
                                     print(value,src_url)
-                                    img_path = os.path.join(value, src_url.split("/")[-1])
+                                    img_path = os.path.join("/app/app", src_url.lstrip("/"))
                                 break
                         if img_path:
                             try:
@@ -857,21 +1048,21 @@ def html_to_word(out_path, file_content, img_dict):
                                     if os.path.exists(img_path):
                                         original_img = Image.open(img_path)
                                 if original_img:
-                                    # 计算图片最大宽度（英寸）
-                                    max_width_inch = min(col_widths[data['col']] / 914400, 2.0)  # 1英寸=914400 EMU，2英寸最大
-                                    img_width_px, img_height_px = original_img.width, original_img.height
-                                    # 计算原始宽高（英寸）
-                                    orig_width_inch = img_width_px / 96 if img_width_px else 1.0
-                                    orig_height_inch = img_height_px / 96 if img_height_px else 1.0
-                                    # 缩放比例
-                                    width_ratio = max_width_inch / orig_width_inch if orig_width_inch else 1.0
-                                    # 计算目标宽高（英寸）
-                                    target_width_inch = orig_width_inch * width_ratio
-                                    target_height_inch = orig_height_inch * width_ratio
-                                    # 最小高度1.5英寸
-                                    min_height_inch = 1.5
-                                    final_height_inch = max(target_height_inch, min_height_inch)
-                                    print(f"图片尺寸计算: 宽度={target_width_inch:.2f}英寸, 高度={final_height_inch:.2f}英寸")
+                                    # # 计算图片最大宽度（英寸）
+                                    # max_width_inch = min(col_widths[data['col']] / 914400, 4.0)  # 1英寸=914400 EMU，2英寸最大
+                                    # img_width_px, img_height_px = original_img.width, original_img.height
+                                    # # 计算原始宽高（英寸）
+                                    # orig_width_inch = img_width_px / 96 if img_width_px else 1.0
+                                    # orig_height_inch = img_height_px / 96 if img_height_px else 1.0
+                                    # # 缩放比例
+                                    # width_ratio = max_width_inch / orig_width_inch if orig_width_inch else 1.0
+                                    # # 计算目标宽高（英寸）
+                                    # target_width_inch = orig_width_inch * width_ratio
+                                    # target_height_inch = orig_height_inch * width_ratio
+                                    # # 最小高度1.5英寸
+                                    # min_height_inch = 1.5
+                                    # final_height_inch = max(target_height_inch, min_height_inch)
+                                    # print(f"图片尺寸计算: 宽度={target_width_inch:.2f}英寸, 高度={final_height_inch:.2f}英寸")
                                     # 插入图片
                                     img_paragraph = cell.add_paragraph()
                                     img_paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.CENTER
@@ -882,21 +1073,21 @@ def html_to_word(out_path, file_content, img_dict):
                                         img_byte_arr = BytesIO()
                                         original_img.save(img_byte_arr, format=original_img.format or 'PNG')
                                         img_byte_arr.seek(0)
-                                        run.add_picture(img_byte_arr, width=Inches(target_width_inch))
+                                        run.add_picture(img_byte_arr, width=Inches(4.0))
                                     else:
-                                        run.add_picture(img_path, width=Inches(target_width_inch))
-                                    print(f"表格内图片插入成功: {img_path}, 尺寸: {target_width_inch:.2f} x {final_height_inch:.2f} 英寸")
+                                        run.add_picture(img_path, width=Inches(4.0))
+                                    print(f"表格内图片插入成功: {img_path}")
                                     # 设置段落行高
                                     img_paragraph.paragraph_format.line_spacing_rule = WD_LINE_SPACING.SINGLE
                                     # 设置表格行高
-                                    table_row = cell._element.getparent()
-                                    if table_row is not None:
-                                        trPr = table_row.get_or_add_trPr()
-                                        trHeight = OxmlElement('w:trHeight')
-                                        row_height_twips = int(max(final_height_inch * 1440 + 120, 360))  # 1英寸=1440twips，+120twips边距，最小360
-                                        trHeight.set(qn('w:val'), str(row_height_twips))
-                                        trHeight.set(qn('w:hRule'), 'atLeast')  # 关键：改为 atLeast
-                                        trPr.append(trHeight)
+                                    # table_row = cell._element.getparent()
+                                    # if table_row is not None:
+                                    #     trPr = table_row.get_or_add_trPr()
+                                    #     trHeight = OxmlElement('w:trHeight')
+                                    #     row_height_twips = int(max(final_height_inch * 1440 + 120, 360))  # 1英寸=1440twips，+120twips边距，最小360
+                                    #     trHeight.set(qn('w:val'), str(row_height_twips))
+                                    #     trHeight.set(qn('w:hRule'), 'atLeast')  # 关键：改为 atLeast
+                                    #     trPr.append(trHeight)
                                 else:
                                     print(f"无法获取图片: {img_path}")
                             except Exception as e:
@@ -980,40 +1171,97 @@ def html_to_word(out_path, file_content, img_dict):
                                 else:
                                     paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.LEFT
                 
-                for run in paragraph.runs:
-                    if data['is_header']:
-                        run.font.name = 'SimSun'
-                        run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')  
-                        run.font.size = Pt(12)  # 小四
-                        run.font.bold = True
-                        paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.CENTER
-                    else:
-                        run.font.name = 'SimSun'
-                        run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')   
-                        run.font.size = Pt(10.5)  # 五号
-                        run.font.bold = False
-                        # 第一个表格设置为左对齐
-                        if table_counter == 1:
-                            paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.LEFT
-                        else:
+                # 对于现场勘察记录表格，尝试保留原始样式
+                if is_kcjl_table:
+                    # 从原始HTML样式中提取并应用样式
+                    style = data['style']
+                    if style:
+                        # 处理文本对齐
+                        if 'text-align: center' in style:
+                            for para in cell.paragraphs:
+                                para.alignment = WD_PARAGRAPH_ALIGNMENT.CENTER
+                        elif 'text-align: right' in style:
+                            for para in cell.paragraphs:
+                                para.alignment = WD_PARAGRAPH_ALIGNMENT.RIGHT
+                        elif 'text-align: left' in style:
+                            for para in cell.paragraphs:
+                                para.alignment = WD_PARAGRAPH_ALIGNMENT.LEFT
+                        
+                        # 处理字体粗细
+                        if 'font-weight: bold' in style:
+                            for para in cell.paragraphs:
+                                for run in para.runs:
+                                    run.font.bold = True
+                        
+                        # 处理背景色
+                        bg_match = re.search(r'background-color:\s*([^;]+)', style)
+                        if bg_match:
+                            color_code = bg_match.group(1).strip()
+                            # 简单转换常见颜色代码为RGB
+                            if color_code.startswith('#'):
+                                # 处理#RGB格式
+                                if len(color_code) == 4:
+                                    r = int(color_code[1] * 2, 16)
+                                    g = int(color_code[2] * 2, 16)
+                                    b = int(color_code[3] * 2, 16)
+                                # 处理#RRGGBB格式
+                                elif len(color_code) == 7:
+                                    r = int(color_code[1:3], 16)
+                                    g = int(color_code[3:5], 16)
+                                    b = int(color_code[5:7], 16)
+                                else:
+                                    r, g, b = 255, 255, 255  # 默认白色
+                                
+                                # 应用背景色
+                                shd = OxmlElement('w:shd')
+                                shd.set(qn('w:fill'), f"{r:02X}{g:02X}{b:02X}")
+                                tcPr = cell._element.tcPr
+                                tcPr.append(shd)
+                
+                # 设置单元格文本样式（仅对非勘察记录表生效）
+                elif not is_kcjl_table:
+                    for run in paragraph.runs:
+                        if data['is_header']:
+                            run.font.name = 'SimSun'
+                            run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')  
+                            run.font.size = Pt(12)  # 小四
+                            run.font.bold = True
                             paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.CENTER
+                        else:
+                            run.font.name = 'SimSun'
+                            run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')   
+                            run.font.size = Pt(10.5)  # 五号
+                            run.font.bold = False
+                            # 第一个表格设置为左对齐
+                            if table_counter == 1:
+                                paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.LEFT
+                            else:
+                                paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.CENTER
                 
                 cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
         
             # 找到表格下方的段落并设置样式
             table_counter += 1
             next_tag = tag.find_next_sibling()
+            # 循环跳过空行标签
+            while next_tag is not None:
+                # 检查是否为空行（仅包含空白字符）
+                if not next_tag.get_text().strip() or next_tag.get_text().strip() == "":  # 如果是空行
+                    next_tag = next_tag.find_next_sibling()  # 继续查找下一个标签
+                else:
+                    break  # 找到非空标签，退出循环
             if (
                 next_tag is not None and
                 next_tag.name in ['p', 'div'] and
                 next_tag.get_text().strip().startswith('表') and
-                img_counter > 1 and
-                not (is_risk_table and "风险识别" in next_tag.get_text().strip())
+                table_counter > 1 and
+                not (is_risk_table and "风险识别" in next_tag.get_text().strip()) and
+                not (is_construction_table and ("施工计划" in next_tag.get_text().strip() or "进度计划" in next_tag.get_text().strip()))
             ):
                 caption_text = next_tag.get_text().strip()
                 caption_paragraph = doc.add_paragraph()
                 caption_paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                run = caption_paragraph.add_run(caption_text)
+                run = caption_paragraph.add_run(caption_text.replace(" ", "").strip().replace("\n", "").strip())
                 # 表格标题设置为宋体五号
                 run.font.name = 'SimSun'
                 run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
@@ -1063,6 +1311,18 @@ def html_to_word(out_path, file_content, img_dict):
                     new_section.bottom_margin = original_section.bottom_margin
                 else:
                     new_section.orientation = WD_ORIENT.PORTRAIT
+            
+            # 新增：如果是施工计划表，添加表格标题
+            if is_construction_table:
+                # 如果标题在表格后面，添加它
+                if construction_caption_paragraph is None and construction_caption_text:
+                    caption_para = doc.add_paragraph()
+                    caption_para.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                    # run = caption_para.add_run(construction_caption_text)
+                    run.font.name = 'SimSun'
+                    run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
+                    run.font.size = Pt(10.5)
+                    processed_tables.add(next_tag)
         
         # 处理标题（h1-h3）
         elif tag.name in ['h1', 'h2', 'h3']:
@@ -1072,58 +1332,368 @@ def html_to_word(out_path, file_content, img_dict):
     print("=============处理html完成=============")
     doc.save(out_path)
     print(f"Word文档已保存为: {out_path}")
-    
+    # # 先删除已有的纯文本书目录
+    # remove_existing_text_toc(out_path)
+    # 添加节
+    add_sections(out_path)
     set_page_header_from_page5(out_path, soup)
     add_toc_with_libreoffice_final(out_path)
+    # update_pages(out_path)
     update_toc_with_libreoffice_final(out_path)
     
+    set_pages_margin(out_path)
+    update_toc_with_libreoffice_final(out_path)
     # 目录更新后重新应用表格宽度设置
-    reapply_risk_table_settings(out_path)
+    # reapply_special_table_settings(out_path)
+    
+def add_sections(out_path):
 
-def reapply_risk_table_settings(docx_path):
-    """在目录更新后重新应用风险识别表的列宽设置"""
-    global risk_tables_info
-    if not risk_tables_info:
-        print("没有需要重新应用的风险识别表设置")
+    insert_section_before_text(out_path, out_path, '目录')
+    insert_section_before_text(out_path, out_path, '编审批页')
+    insert_section_before_text(out_path, out_path, '编制说明')
+
+def insert_section_before_text(doc_path, output_path, target_text):
+    """
+    在包含特定文本的段落前插入连续分节符
+    """
+    doc = Document(doc_path)
+    # 获取所有标题样式（Heading 1到3）
+    heading_styles = []
+    for style in doc.styles:
+        if style.type == WD_STYLE_TYPE.PARAGRAPH and style.name in ['Heading 1', 'Heading 2']:
+            heading_styles.append(style)
+
+    if not heading_styles:
+        print("未找到标题样式，可能文档中没有使用指定标题样式")
         return
-        
+
+    # 收集所有段落并移除标题前后的空行
+    paragraphs = list(doc.paragraphs)
+    paragraphs_to_remove = []
+
+    for i, para in enumerate(paragraphs):
+        if para.style in heading_styles:  # 检查是否属于任一标题样式
+            if "附件一" in para.text or "附件二" in para.text:
+                continue
+            # 检查前面的段落是否为空行
+            if i > 0 and is_empty_paragraph(paragraphs[i-1]):
+                paragraphs_to_remove.append(i-1)
+            
+            # 检查后面的段落是否为空行
+            if i < len(paragraphs) - 1 and is_empty_paragraph(paragraphs[i+1]):
+                paragraphs_to_remove.append(i+1)
+
+    # 按逆序删除空行
+    for index in sorted(set(paragraphs_to_remove), reverse=True):
+        if 0 <= index < len(paragraphs):
+            p_element = paragraphs[index]._element
+            p_element.getparent().remove(p_element)
+            
+    found = False
+    for i, paragraph in enumerate(doc.paragraphs):
+        if target_text == "编制说明" and paragraph.style.name == "Heading 1":
+            new_paragraph = paragraph.insert_paragraph_before() 
+            new_paragraph.add_run().add_break(WD_BREAK.PAGE)
+            # clean_empty_lines(doc_path, output_path)
+        if paragraph.text.replace(" ", "").strip().endswith(target_text):
+            # 创建连续分节符
+            section_break_xml = '''
+                <w:p xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+                    <w:pPr>
+                        <w:sectPr>
+                            <w:type w:val="continuous"/>
+                        </w:sectPr>
+                    </w:pPr>
+                </w:p>
+            '''
+            section_element = parse_xml(section_break_xml)
+            paragraph._p.addprevious(section_element)
+
+            print(f"连续分节符已插入在 '{target_text}' 前（第 {i} 段）")
+            found = True
+            break
+    
+    if not found:
+        print(f"未找到文本 '{target_text}'")
+    
+    doc.save(output_path)
+
+def reapply_special_table_settings(docx_path):
+    """在目录更新后重新应用特殊表格（风险识别表和施工计划表）的列宽设置"""
+    global risk_tables_info, construction_tables_info
+    
     try:
         doc = Document(docx_path)
-        for table_info in risk_tables_info:
-            table_index = table_info['table_index']
-            prevention_col_index = table_info['prevention_col_index']
-            prevention_width = table_info['prevention_width']
-            col_widths = table_info['col_widths']
-            
-            if table_index < len(doc.tables):
-                table = doc.tables[table_index]
-                print(f"重新应用风险识别表 {table_index} 的列宽设置")
+    
+        # 重新应用风险识别表设置
+        if risk_tables_info:
+            for table_info in risk_tables_info:
+                table_index = table_info['table_index']
+                prevention_col_index = table_info['prevention_col_index']
+                prevention_width = table_info['prevention_width']
+                col_widths = table_info['col_widths']
                 
-                # 重新锁定表格布局
-                tblPr = table._element.tblPr
+                if table_index < len(doc.tables):
+                    table = doc.tables[table_index]
+                    # 重新锁定表格布局
+                    tblPr = table._element.tblPr
+                    # 添加固定布局
+                    tblLayout = OxmlElement('w:tblLayout')
+                    tblLayout.set(qn('w:type'), 'fixed')
+                    tblPr.append(tblLayout)
+                    
+                    # 重新应用列宽
+                    for i, col in enumerate(table.columns):
+                        if i < len(col_widths):
+                            col.width = col_widths[i]
+            print("风险识别表列宽设置已重新应用")
+        
+        # 新增：重新应用施工计划表设置
+        if construction_tables_info:
+            for table_info in construction_tables_info:
+                table_index = table_info['table_index']
+                remark_col_index = table_info['remark_col_index']
+                remark_width = table_info['remark_width']
+                col_widths = table_info['col_widths']
                 
-                # 添加固定布局
-                tblLayout = OxmlElement('w:tblLayout')
-                tblLayout.set(qn('w:type'), 'fixed')
-                tblPr.append(tblLayout)
-                
-                # 重新应用列宽
-                for i, col in enumerate(table.columns):
-                    if i < len(col_widths):
-                        col.width = col_widths[i]
-                        if i == prevention_col_index:
-                            print(f"重新设置预控措施列宽度为: {prevention_width}")
-            
+                if table_index < len(doc.tables):
+                    table = doc.tables[table_index]
+                    # 重新锁定表格布局
+                    tblPr = table._element.tblPr
+                    # 添加固定布局
+                    tblLayout = OxmlElement('w:tblLayout')
+                    tblLayout.set(qn('w:type'), 'fixed')
+                    tblPr.append(tblLayout)
+                    
+                    # 重新应用列宽
+                    for i, col in enumerate(table.columns):
+                        if i < len(col_widths):
+                            col.width = col_widths[i]
+            print("施工计划表备注列宽设置已重新应用")
+        
         doc.save(docx_path)
-        print("风险识别表列宽设置已重新应用")
         
     except Exception as e:
-        print(f"重新应用风险识别表设置时出错: {e}")
+        print(f"重新应用特殊表格设置时出错: {e}")
         traceback.print_exc()
+    
+def find_last_with_page_service(doc, search_text):
+    """
+    使用页面编号服务获取准确的页码
+    """
+    search_desc = doc.createSearchDescriptor()
+    search_desc.setSearchString(search_text)
+    
+    found = doc.findFirst(search_desc)
+    last_found = None
+    
+    while found:
+        last_found = found
+        found = doc.findNext(found.getEnd(), search_desc)
+    
+    if not last_found:
+        return 0
+    
+    try:
+        # 获取页面编号服务
+        page_numbering = doc.getCurrentController().getFrame().getContainerWindow().getAccessibleContext()
+        
+        # 备选方案：通过视图光标但使用更稳定的方法
+        controller = doc.getCurrentController()
+        view_cursor = controller.getViewCursor()
+        
+        # 先移动到文档开头，然后逐步定位
+        view_cursor.gotoStart(False)
+        
+        # 创建一个文本光标在目标位置
+        text = last_found.getText()
+        target_cursor = text.createTextCursorByRange(last_found.getStart())
+        
+        # 通过比较位置来估算页码
+        view_cursor.gotoRange(target_cursor.getStart(), False)
+        
+        # 执行页面计算
+        doc.calculateLayout()  # 强制重新计算布局
+        
+        # 获取页码
+        page_num = view_cursor.getPage()
+        
+        return page_num
+        
+    except Exception as e:
+        print(f"使用页面服务时出错: {e}")
+        # 回退到基本方法
+        controller = doc.getCurrentController()
+        view_cursor = controller.getViewCursor()
+        view_cursor.gotoRange(last_found.getStart(), False)
+        return view_cursor.getPage()
+
+def insert_book_marks(doc_path):
+    try:
+        import uno
+        from com.sun.star.beans import PropertyValue
+        
+        # 检查端口是否可用
+        def is_port_available(port):
+            try:
+                with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                    s.settimeout(2)
+                    result = s.connect_ex(('localhost', port))
+                    return result != 0  # 端口未被占用则返回True
+            except Exception:
+                return False
+        
+        # 连接到LibreOffice服务
+        localContext = uno.getComponentContext()
+        resolver = localContext.ServiceManager.createInstanceWithContext(
+            "com.sun.star.bridge.UnoUrlResolver", localContext)
+        
+        # 尝试连接到可用端口，扩展端口范围
+        ports = [2002, 2003, 2004, 2005, 2006]
+        context = None
+        connected_port = None
+        
+        for port in ports:
+            try:
+                if not is_port_available(port):
+                    print(f"端口 {port} 已被占用，尝试下一个端口")
+                    continue
+                    
+                context = resolver.resolve(f"uno:socket,host=localhost,port={port};urp;StarOffice.ComponentContext")
+                connected_port = port
+                print(f"成功连接到端口 {port}")
+                break
+            except Exception as e:
+                print(f"端口 {port} 连接失败: {str(e)}")
+                continue
+        
+        # 如果没有找到可用连接，尝试启动新实例
+        if not context:
+            print("无法连接到现有LibreOffice服务，尝试启动新实例")
+            
+            # 找到第一个可用端口
+            available_port = None
+            for port in ports:
+                if is_port_available(port):
+                    available_port = port
+                    break
+                    
+            if not available_port:
+                print("所有端口都被占用，无法启动LibreOffice服务")
+                return False
+                
+            # 先确保没有残留的LibreOffice进程
+            try:
+                if subprocess.run(["pgrep", "soffice"], capture_output=True, text=True).returncode == 0:
+                    print("检测到残留的LibreOffice进程，尝试终止它们")
+                    subprocess.run(["pkill", "soffice"], timeout=10)
+                    time.sleep(5)
+            except Exception as e:
+                print(f"终止残留进程时出错: {e}")
+            
+            # 启动新的LibreOffice实例
+            try:
+                subprocess.Popen([
+                    'soffice', 
+                    '--headless', 
+                    f'--accept=socket,host=localhost,port={available_port};urp;StarOffice.ComponentContext',
+                    '--nofirststartwizard',
+                    '--norestore',  # 不恢复上次会话
+                    '--nologo'     # 不显示启动logo
+                ])
+                
+                # 等待服务启动
+                max_attempts = 10
+                attempt = 0
+                while attempt < max_attempts:
+                    time.sleep(2)
+                    attempt += 1
+                    try:
+                        context = resolver.resolve(f"uno:socket,host=localhost,port={available_port};urp;StarOffice.ComponentContext")
+                        connected_port = available_port
+                        print(f"成功启动并连接到端口 {available_port}")
+                        break
+                    except:
+                        print(f"等待服务启动... ({attempt}/{max_attempts})")
+                
+                if not context:
+                    print("启动LibreOffice服务失败")
+                    return False
+                    
+            except Exception as e:
+                print(f"启动LibreOffice服务时出错: {e}")
+                return False
+        
+        desktop = context.ServiceManager.createInstanceWithContext("com.sun.star.frame.Desktop", context)
+        print(f"成功连接到LibreOffice (端口 {connected_port})，开始更新目录")
+        
+        # 准备文件URL
+        url = uno.systemPathToFileUrl(str(doc_path))
+        
+        # 设置打开文档的属性
+        props = []
+        prop = PropertyValue()
+        prop.Name = "Hidden"
+        prop.Value = True
+        props.append(prop)
+        
+        # 打开文档
+        doc = desktop.loadComponentFromURL(url, "_blank", 0, tuple(props))
+        # 结尾插入标签
+        text = doc.getText()
+        cursor = text.createTextCursor()
+        cursor.gotoEnd(False)
+        new_bookmark = doc.createInstance("com.sun.star.text.Bookmark")
+        new_bookmark.setName("EndSign")
+        text.insertTextContent(cursor, new_bookmark, False)
+        doc.store()
+        doc.close(True)
+        
+        # 尝试优雅地关闭LibreOffice服务
+        try:
+            if connected_port:
+                print(f"尝试关闭端口 {connected_port} 上的LibreOffice服务")
+                ctx = resolver.resolve(f"uno:socket,host=localhost,port={connected_port};urp;StarOffice.ComponentContext")
+                manager = ctx.ServiceManager
+                desktop = manager.createInstanceWithContext("com.sun.star.frame.Desktop", ctx)
+                desktop.terminate()
+        except Exception as e:
+            print(f"关闭服务时出错: {e}")
+            
+    except Exception as e:
+        traceback.print_exc()
+        return 0
+
+def update_pages(out_path):
+    """使用书签的方式更新页码"""
+    insert_book_marks(out_path)
+    print("尾部书签已插入")
+
+def is_empty_paragraph(paragraph):
+    """判断段落是否为空行"""
+    # 检查段落文本是否为空且没有复杂内容
+    return len(paragraph.text.strip()) == 0 and not paragraph._element.xpath(".//w:drawing")
+
+def set_pages_margin(out_path):
+    # 确保正确创建或打开文档
+    doc = Document(out_path)
+
+    # 设置所有节的页边距
+    for section in doc.sections:
+        # 明确设置节的起始类型（可选，但有时能解决问题）
+        section.start_type = 2  # 2 表示连续分节
+        
+        # 设置页边距
+        section.top_margin = Cm(2)
+        section.bottom_margin = Cm(3)
+        section.left_margin = Cm(2.8)
+        section.right_margin = Cm(2.6)
+        section.header_distance = Cm(0.8) # 新增：设置页眉上边距为 0.8cm
+    # 关键：确保正确保存文档
+    doc.save(out_path)
 
 def set_page_header_from_page5(out_path, soup):
     doc = Document(out_path)
-    
     # 核心常量
     MAX_INT32 = 2147483647  # 32位整数最大值
     tab_index = None
@@ -1144,7 +1714,7 @@ def set_page_header_from_page5(out_path, soup):
                 continue
             
             # 只有当字符数远超限制时才强制换行
-            if len(current_line) >= max_chars * 1.3:
+            if len(current_line) >= max_chars * 1.2:
                 lines.append(current_line)
                 current_line = char
             else:
@@ -1155,62 +1725,63 @@ def set_page_header_from_page5(out_path, soup):
         
         # 最多允许2行，但优先保持单行
         return '\n'.join(lines[:2])
-    
-    # 获取所有节
+    # 处理文档节的页眉页脚
     sections = doc.sections
-    if not sections:
-        doc.save(out_path)
-        return
-    
-    # 设置页边距
-    for section in sections:
-        section.top_margin = Cm(2)
-        section.bottom_margin = Cm(3)
-        section.left_margin = Cm(2.8)
-        section.right_margin = Cm(2.6)
-        section.header_distance = Cm(0.8) # 新增：设置页眉上边距为 0.5cm
-    
-    # 处理第一节：无页眉页脚
-    first_section = sections[0]
-    first_header = first_section.header
-    first_header.is_linked_to_previous = False
-    for para in first_header.paragraphs:
-        para.clear()
-    
-    first_footer = first_section.footer
-    first_footer.is_linked_to_previous = False
-    for para in first_footer.paragraphs:
-        para.clear()
-    
-    # 处理第二节及以后的页眉页脚
-    for section in sections[1:]:
+
+    # 第一节：无页眉页脚
+    if sections:
+        first_section = sections[0]
+        first_header = first_section.header
+        first_header.is_linked_to_previous = False
+        for paragraph in first_header.paragraphs:
+            paragraph.clear()
+        
+        first_footer = first_section.footer
+        first_footer.is_linked_to_previous = False
+        for paragraph in first_footer.paragraphs:
+            paragraph.clear()
+
+    for i in range(1, len(sections)):
+        section = sections[i]
         header = section.header
         header.is_linked_to_previous = False
+        
         footer = section.footer
         footer.is_linked_to_previous = False
         
-        # 准备页眉段落
+        # 设置页眉内容
+        header.paragraphs[0].clear() if header.paragraphs else None
         header_paragraph = header.paragraphs[0] if header.paragraphs else header.add_paragraph()
-        header_paragraph.clear()
         
         # 获取页眉文本
         p_tags = soup.select('p:nth-of-type(1), p:nth-of-type(3)')
-        text1 = p_tags[-1].text if (p_tags and "方案" in p_tags[-1].text) else (p_tags[-1].text if p_tags else "默认页眉")
-        text2 = p_tags[0].text if p_tags else ""
-        font_size = Pt(10.5)
-        
+        if p_tags and "方案" in p_tags[-1].text:
+            text1 = p_tags[-1].text.replace("\n", "").strip().replace(" ", "").strip()
+        elif p_tags:
+            text1 = p_tags[-1].text.replace("\n", "").strip().replace(" ", "").strip()
+        else:
+            text1 = "默认页眉"
+        text2 = p_tags[0].text.replace("\n", "").strip().replace(" ", "").strip() if p_tags else ""
+
+        # # 清除段落原有内容
+        # header_paragraph.clear()
+
+        # # 分别添加三个run
+        # run1 = header_paragraph.add_run(text2)
+        # run2 = header_paragraph.add_run(" " * 20)  # 空格run
+        # run3 = header_paragraph.add_run(text1)
         # 页面方向判断
         is_landscape = section.orientation == 1
         
         # 关键调整：增大每行允许的最大字符数，减少换行概率
         if is_landscape:
             tab_index = '\t\t'
-            max_chars_text1 = 35  # 横向页面进一步放宽
+            max_chars_text1 = 25  # 横向页面进一步放宽
             default_tab_pos = Inches(6.5)  # 制表位右移，增加右侧空间
         else:
             tab_index = '\t'
-            max_chars_text1 = 15  # 纵向页面大幅增加允许字符数
-            default_tab_pos = Inches(6.0)  # 制表位右移
+            max_chars_text1 = 10  # 纵向页面大幅增加允许字符数
+            default_tab_pos = Inches(6.3)  # 制表位右移
         
         # 中文换行处理（严格控制换行）
         text1 = chinese_friendly_wrap(text1, max_chars_text1)
@@ -1226,7 +1797,7 @@ def set_page_header_from_page5(out_path, soup):
             tab_pos_twips = default_tab_pos.twips
             # 确保数值在安全范围内
             if tab_pos_twips < 0 or tab_pos_twips > MAX_INT32:
-                tab_pos_twips = Inches(6.0).twips if not is_landscape else Inches(6.5).twips
+                tab_pos_twips = Inches(6.0).twips if not is_landscape else Inches(6.3).twips
             
             tab_stops.add_tab_stop(Twips(tab_pos_twips), WD_TAB_ALIGNMENT.RIGHT)
         
@@ -1244,12 +1815,11 @@ def set_page_header_from_page5(out_path, soup):
         header_paragraph.paragraph_format.wrap_text = True
         header_paragraph.paragraph_format.allow_auto_hyphenation = False  # 禁止自动断字
         header_paragraph.paragraph_format.line_spacing = 1.0
-        
         # 设置字体
         for run in header_paragraph.runs:
             run.font.name = 'SimSun'
             run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
-            run.font.size = font_size
+            run.font.size = Pt(10.5)
             # 强制横向显示
             rPr = run._element.get_or_add_rPr()
             text_dir = OxmlElement('w:textDirection')
@@ -1267,67 +1837,241 @@ def set_page_header_from_page5(out_path, soup):
         pBdr.append(bottom_bdr)
         pPr.append(pBdr)
         
-        # 页脚设置（保持不变）
-        footer_paragraph = footer.paragraphs[0] if footer.paragraphs else footer.add_paragraph()
-        footer_paragraph.clear()
-        footer_paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        # 前两节不设置页脚
+        if i < 3:
+            continue
         
-        # 页脚分割线
-        footer_pPr = footer_paragraph._element.get_or_add_pPr()
-        footer_pBdr = OxmlElement('w:pBdr')
-        top_bdr = OxmlElement('w:top')
-        top_bdr.set(qn('w:val'), 'single')
-        top_bdr.set(qn('w:sz'), '4')
-        top_bdr.set(qn('w:space'), '1')
-        top_bdr.set(qn('w:color'), '000000')
-        footer_pBdr.append(top_bdr)
-        footer_pPr.append(footer_pBdr)
+        # 设置页脚（第X页 / 共Y页）
+        if footer.paragraphs:
+            footer_paragraph = footer.paragraphs[0]
+            footer_paragraph.clear()
+        else:
+            footer_paragraph = footer.add_paragraph()
+        footer_paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.CENTER
         
-        # 页码设置
+        # 添加页脚上方分割线
+        pPr_footer = footer_paragraph._element.get_or_add_pPr()
+        pBdr_footer = OxmlElement('w:pBdr')
+        top = OxmlElement('w:top')
+        top.set(qn('w:val'), 'single')
+        top.set(qn('w:sz'), '4')
+        top.set(qn('w:space'), '1')
+        top.set(qn('w:color'), '000000')
+        pBdr_footer.append(top)
+        pPr_footer.append(pBdr_footer)
+        
+        # 添加页码字段（当前页）
         footer_paragraph.add_run("第")
-        page_run = footer_paragraph.add_run()
-        page_fld = OxmlElement('w:fldChar')
-        page_fld.set(qn('w:fldCharType'), 'begin')
-        page_run._element.append(page_fld)
-        page_instr = OxmlElement('w:instrText')
-        page_instr.set(qn('xml:space'), 'preserve')
-        page_instr.text = 'PAGE'
-        page_run._element.append(page_instr)
-        page_fld_end = OxmlElement('w:fldChar')
-        page_fld_end.set(qn('w:fldCharType'), 'end')
-        page_run._element.append(page_fld_end)
+        run = footer_paragraph.add_run()
+        fldChar = OxmlElement('w:fldChar')
+        fldChar.set(qn('w:fldCharType'), 'begin')
+        run._element.append(fldChar)
+        instrText = OxmlElement('w:instrText')
+        instrText.set(qn('xml:space'), 'preserve')
+        instrText.text = 'PAGE'
+        run._element.append(instrText)
+        fldChar = OxmlElement('w:fldChar')
+        fldChar.set(qn('w:fldCharType'), 'end')
+        run._element.append(fldChar)
         
         footer_paragraph.add_run("页 / 共")
-        total_run = footer_paragraph.add_run()
-        total_fld = OxmlElement('w:fldChar')
-        total_fld.set(qn('w:fldCharType'), 'begin')
-        total_run._element.append(total_fld)
-        total_instr = OxmlElement('w:instrText')
-        total_instr.set(qn('xml:space'), 'preserve')
-        total_instr.text = 'NUMPAGES'
-        total_run._element.append(total_instr)
-        total_fld_end = OxmlElement('w:fldChar')
-        total_fld_end.set(qn('w:fldCharType'), 'end')
-        total_run._element.append(total_fld_end)
+        
+        # 添加总页数字段
+        run = footer_paragraph.add_run()
+        fldChar = OxmlElement('w:fldChar')
+        fldChar.set(qn('w:fldCharType'), 'begin')
+        run._element.append(fldChar)
+        instrText = OxmlElement('w:instrText')
+        instrText.set(qn('xml:space'), 'preserve')
+        instrText.text = ' PAGEREF EndSign '
+        run._element.append(instrText)
+        fldChar = OxmlElement('w:fldChar')
+        fldChar.set(qn('w:fldCharType'), 'end')
+        run._element.append(fldChar)
         footer_paragraph.add_run("页")
         
-        # 页脚字体
+        # 设置页脚字体
         for run in footer_paragraph.runs:
             run.font.name = 'SimSun'
             run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
             run.font.size = Pt(10.5)
         
+        # 设置页脚距离
         section.footer_distance = Inches(0.9)
-        if section == sections[1]:
+        
+        # 第四节开始页码从1计数
+        if i == 3:
             sectPr = section._sectPr
             pgNumType = OxmlElement('w:pgNumType')
             pgNumType.set(qn('w:start'), '1')
             sectPr.append(pgNumType)
     
-    # 清理最后空白段落
+    # 清理最后一个空白段落
     if doc.paragraphs and not doc.paragraphs[-1].text.strip():
         doc.paragraphs[-1]._element.getparent().remove(doc.paragraphs[-1]._element)
+
+    doc.save(out_path)
+
+def set_page_header_from_page15(out_path, soup):
+    doc = Document(out_path)
     
+    # 处理文档节的页眉页脚
+    sections = doc.sections
+
+    # 第一节：无页眉页脚
+    if sections:
+        first_section = sections[0]
+        # 断开页眉链接并清空
+        first_header = first_section.header
+        first_header.is_linked_to_previous = False
+        for paragraph in first_header.paragraphs:
+            paragraph.clear()
+        
+        # 断开页脚链接并清空
+        first_footer = first_section.footer
+        first_footer.is_linked_to_previous = False
+        for paragraph in first_footer.paragraphs:
+            paragraph.clear()
+
+    # 处理从第二节开始的所有节
+    for i in range(1, len(sections)):
+        section = sections[i]
+        # 断开页眉与前一节的链接
+        header = section.header
+        header.is_linked_to_previous = False
+        
+        # 断开页脚与前一节的链接
+        footer = section.footer
+        footer.is_linked_to_previous = False
+        
+        # 设置页眉内容
+        header.paragraphs[0].clear() if header.paragraphs else None
+        header_paragraph = header.paragraphs[0] if header.paragraphs else header.add_paragraph()
+        
+        # 获取页眉文本
+        p_tags = soup.select('p:nth-of-type(1), p:nth-of-type(3)')
+        if p_tags and "方案" in p_tags[-1].text:
+            text1 = p_tags[-1].text
+        elif p_tags:
+            text1 = p_tags[-1].text
+        else:
+            text1 = "默认页眉"
+        text2 = p_tags[0].text
+
+        # 清除段落原有内容
+        header_paragraph.clear()
+        
+        # 添加text2（靠左）
+        run_left = header_paragraph.add_run(text2)
+        
+        # 添加制表符实现text1靠右
+        header_paragraph.add_run("\t")
+        
+        # 添加text1（靠右）
+        run_right = header_paragraph.add_run(text1)
+        
+        # 设置制表位
+        pPr = header_paragraph._element.get_or_add_pPr()
+        tabs = OxmlElement('w:tabs')
+        tab = OxmlElement('w:tab')
+        tab.set(qn('w:val'), 'right')  # 右对齐制表位
+        tab.set(qn('w:pos'), '9020')   # 约15.8cm，接近页眉右边界
+        tabs.append(tab)
+        pPr.append(tabs)
+        
+        # 设置段落对齐方式
+        header_paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.LEFT
+        
+        # 设置页眉字体
+        for run in header_paragraph.runs:
+            run.font.name = 'SimSun'
+            run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
+            run.font.size = Pt(10.5)  # 五号字
+        
+        # 添加页眉下方分割线
+        pPr = header_paragraph._element.get_or_add_pPr()
+        pBdr = OxmlElement('w:pBdr')
+        pPr.append(pBdr)
+        bottom = OxmlElement('w:bottom')
+        bottom.set(qn('w:val'), 'single')
+        bottom.set(qn('w:sz'), '4')
+        bottom.set(qn('w:space'), '1')
+        bottom.set(qn('w:color'), '000000')
+        pBdr.append(bottom)
+        
+        # 前两节不设置页脚
+        if i < 3:
+            continue
+        
+        # 设置页脚（第X页 / 共Y页）
+        if footer.paragraphs:
+            footer_paragraph = footer.paragraphs[0]
+            footer_paragraph.clear()
+        else:
+            footer_paragraph = footer.add_paragraph()
+        footer_paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.CENTER
+        
+        # 添加页脚上方分割线
+        pPr_footer = footer_paragraph._element.get_or_add_pPr()
+        pBdr_footer = OxmlElement('w:pBdr')
+        pPr_footer.append(pBdr_footer)
+        top = OxmlElement('w:top')
+        top.set(qn('w:val'), 'single')
+        top.set(qn('w:sz'), '4')
+        top.set(qn('w:space'), '1')
+        top.set(qn('w:color'), '000000')
+        pBdr_footer.append(top)
+        
+        # 添加页码字段（当前页）
+        footer_paragraph.add_run("第")
+        run = footer_paragraph.add_run()
+        fldChar = OxmlElement('w:fldChar')
+        fldChar.set(qn('w:fldCharType'), 'begin')
+        run._element.append(fldChar)
+        instrText = OxmlElement('w:instrText')
+        instrText.set(qn('xml:space'), 'preserve')
+        instrText.text = 'PAGE'
+        run._element.append(instrText)
+        fldChar = OxmlElement('w:fldChar')
+        fldChar.set(qn('w:fldCharType'), 'end')
+        run._element.append(fldChar)
+        
+        footer_paragraph.add_run("页 / 共")
+        
+        # 添加总页数字段
+        run = footer_paragraph.add_run()
+        fldChar = OxmlElement('w:fldChar')
+        fldChar.set(qn('w:fldCharType'), 'begin')
+        run._element.append(fldChar)
+        instrText = OxmlElement('w:instrText')
+        instrText.set(qn('xml:space'), 'preserve')
+        instrText.text = ' PAGEREF EndSign '
+        run._element.append(instrText)
+        fldChar = OxmlElement('w:fldChar')
+        fldChar.set(qn('w:fldCharType'), 'end')
+        run._element.append(fldChar)
+        footer_paragraph.add_run("页")
+        
+        # 设置页脚字体
+        for run in footer_paragraph.runs:
+            run.font.name = 'SimSun'
+            run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
+            run.font.size = Pt(10.5)
+        
+        # 设置页脚距离
+        section.footer_distance = Inches(0.9)
+        
+        # 第四节开始页码从1计数
+        if i == 3:
+            sectPr = section._sectPr
+            pgNumType = OxmlElement('w:pgNumType')
+            pgNumType.set(qn('w:start'), '1')
+            sectPr.append(pgNumType)
+    
+    # 清理最后一个空白段落
+    if doc.paragraphs and not doc.paragraphs[-1].text.strip():
+        doc.paragraphs[-1]._element.getparent().remove(doc.paragraphs[-1]._element)
+
     doc.save(out_path)
 
 def text_alignment_normal(style_list, paragraph):
@@ -1346,7 +2090,7 @@ def text_title(doc, tag, level):
     paragraph = doc.add_paragraph()
     title = doc.add_heading(level=int(level))
     set_fixed_line_spacing(title)
-    run = title.add_run(tag.get_text().strip())
+    run = title.add_run(tag.get_text().replace("\n", "").strip())
     if "附件一：" in tag.get_text() or "附件二：" in tag.get_text():
         # 在附件标题前添加分页符
         page_break_para = paragraph.insert_paragraph_before()
@@ -1409,7 +2153,7 @@ def remove_existing_text_toc(docx_path):
             # 查找目录标题
             if toc_start_idx is None and re.match(toc_title_pattern, para_text):
                 toc_start_idx = i
-                # print(f"找到目录标题: 第{i+1}段 - {para_text}")
+                print(f"找到目录标题: 第{i+1}段 - {para_text}")
                 continue
             
             # 查找第一个一级标题（在目录之后才开始查找）
@@ -1417,7 +2161,7 @@ def remove_existing_text_toc(docx_path):
                 # 优先通过样式识别（最可靠的方式）
                 if para.style.name.startswith("Heading"):
                     first_heading_idx = i
-                    # print(f"通过样式找到一级标题: 第{i+1}段 - {para_text}")
+                    print(f"通过样式找到一级标题: 第{i+1}段 - {para_text}")
                     break
         
         # 第二步：执行删除操作
@@ -1425,7 +2169,7 @@ def remove_existing_text_toc(docx_path):
             # 确保一级标题在目录之后
             if first_heading_idx > toc_start_idx:
                 # 计算要删除的范围（目录开始到一级标题之前）
-                start = toc_start_idx + 2
+                start = toc_start_idx + 1
                 end = first_heading_idx - 1
                 
                 # print(f"删除目录范围: 第{start + 1}段到第{end + 1}段")
@@ -1585,10 +2329,8 @@ def add_toc_with_libreoffice_final(docx_path):
                 
         elif "Linux" in pf:
             print("正在使用LibreOffice处理目录...")
-            
             # 先删除已有的纯文本书目录
             remove_existing_text_toc(docx_path)
-            
             # 添加新目录
             add_table_of_contents(docx_path)
             
@@ -1960,6 +2702,13 @@ def update_table_of_contents(doc_path):
             doc.close(True)
             return False
         
+        text = doc.getText()
+        cursor = text.createTextCursor()
+        cursor.gotoEnd(False)
+        new_bookmark = doc.createInstance("com.sun.star.text.Bookmark")
+        new_bookmark.setName("EndSign")
+        text.insertTextContent(cursor, new_bookmark, False)
+
         # 尝试多种方式更新目录
         success = False
         retry_count = 3
@@ -1983,6 +2732,8 @@ def update_table_of_contents(doc_path):
                     while enum.hasMoreElements():
                         field = enum.nextElement()
                         field.update()
+                        if hasattr(field, "refresh"):
+                            field.refresh()
                     print("已更新所有文档字段")
                 
                 # 方法3：刷新整个文档
@@ -2103,6 +2854,7 @@ def insert_page_break_after_toc_break(docx_path):
     from docx import Document
     from docx.enum.text import WD_BREAK
     doc = Document(docx_path)
+
     paragraphs = doc.paragraphs
     idx = None
     for i, p in enumerate(paragraphs):
@@ -2121,7 +2873,24 @@ def insert_page_break_after_toc_break(docx_path):
         # 删除该标识段落
         p = paragraphs[idx]
         p._element.getparent().remove(p._element)
-        doc.save(docx_path)
+        # 若分节也被删除,再新增一个分节符
+    if len(doc.sections) < 6:
+        for i, paragraph in enumerate(doc.paragraphs):
+            if "编制说明" in paragraph.text:
+                print(f"分节变少，插入新的分节符2")
+                # 创建连续分节符
+                section_break_xml = '''
+                    <w:p xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+                        <w:pPr>
+                            <w:sectPr>
+                                <w:type w:val="continuous"/>
+                            </w:sectPr>
+                        </w:pPr>
+                    </w:p>
+                '''
+                section_element = parse_xml(section_break_xml)
+                paragraph._p.addprevious(section_element)
+    doc.save(docx_path)
 
 if __name__ == "__main__":
     data = {
@@ -2134,7 +2903,7 @@ if __name__ == "__main__":
           "跨越架正面示意图_小号侧": "<img src=\"/data/draw/out10_f9b0e19d-0b14-4557-b939-9a8d0ef1bc23.png\" />",
           "跨越高速公路侧面示意图": "<img src=\"/data/draw/out9_358f70ac-6f5c-4616-bfc4-7505b293939c.png\" />"
       }
-    docx_name_prefix = '输电线路“三跨”施工方案辅助生成及智能审查'
+    docx_name_prefix = '1111'
     html_path = Path('static/test1/', f'{docx_name_prefix}.html').resolve()
     images_dir = Path(f"app/static/images/",docx_name_prefix).resolve()
     img_dir = "http://120.26.193.92:90/data/draw/"
@@ -2150,4 +2919,4 @@ if __name__ == "__main__":
     html_to_word(docx_path, content, img_dict)
 
     # 确保目录已更新
-    # add_toc_with_libreoffice_final(docx_path)     
+    # add_toc_with_libreoffice_final(docx_path)  
