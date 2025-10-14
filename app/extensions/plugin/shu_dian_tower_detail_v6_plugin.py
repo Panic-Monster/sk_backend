@@ -171,10 +171,13 @@ def run_tower_detail(file_info: dict, ctx: dict) -> Dict[str, Any]:
     """
     start_raw = (ctx or {}).get("跨越线路起始桩号")
     end_raw   = (ctx or {}).get("跨越线路终止桩号")
-    if not start_raw or not end_raw:
+    pulling_start_raw = (ctx or {}).get("牵张段起始桩号")
+    pulling_end_raw = (ctx or {}).get("牵张段终止桩号")
+    if not start_raw or not end_raw or not pulling_start_raw or not pulling_end_raw:
         return {}  # 确保“现场勘察”先执行
 
     print(f"杆塔明细表----跨越线路起始桩号:{start_raw},跨越线路终止桩号:{end_raw}")
+    print(f"杆塔明细表----牵张段起始桩号:{pulling_start_raw},牵张段终止桩号:{pulling_end_raw}")
 
     path = resolve_local_docx_path(file_info)
     if not path:
@@ -186,7 +189,7 @@ def run_tower_detail(file_info: dict, ctx: dict) -> Dict[str, Any]:
         return {}
 
     # 2) 文档顺序上扩展边界（J + 有角）
-    s_edge, e_edge = _expand_range_by_J_edges_ordered(towers, order, start_raw, end_raw)
+    s_edge, e_edge = _expand_range_by_J_edges_ordered(towers, order, pulling_start_raw, pulling_end_raw)
 
     # 3) 生成错位表（新版实现：基于文档顺序；区间末行不跨下一档）
     table = build_misaligned_table(path, s_edge, e_edge)  # {"headers": [...], "rows": [...]}
@@ -195,6 +198,12 @@ def run_tower_detail(file_info: dict, ctx: dict) -> Dict[str, Any]:
 
     # 4) 渲染 HTML
     html = build_stagger_table_html({"headers": headers, "rows": rows})
+
+    # 5）重新生成，计算耐张段相关数据
+    s_edge, e_edge = _expand_range_by_J_edges_ordered(towers, order, start_raw, end_raw)
+    table = build_misaligned_table(path, s_edge, e_edge)  # {"headers": [...], "rows": [...]}
+    rows = table.get("rows") or []
+    headers = table.get("headers") or ["塔号", "杆塔型式及呼高", "转角度数", "档距(m)", "交叉跨越"]
 
     # ==== B. “跨越档档距”：优先在 rows 里找“塔号==起始桩号”的那一行，取“档距(m)” ====
     cross_span_val: Optional[float] = None
