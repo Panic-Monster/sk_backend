@@ -128,10 +128,10 @@ def word_to_html(docx_path, images_dir, images_proxy,tables_dir):
 
     # 用于存储处理后的内容
     content = ['<meta charset="UTF-8">', 
-               '<style>',
-               '.image-container { display: flex; justify-content: center; align-items: center; gap: 10px; margin: 10px 0; }',
-               '.image-item { text-align: center; }',
-               '</style>']
+                '<style>',
+                '.image-container { display: flex; justify-content: center; align-items: center; gap: 10px; margin: 10px 0; }',
+                '.image-item { text-align: center; }',
+                '</style>']
     image_index = 0
     image__logo_index = 0
     found_calculation_book = False  # 是否遇到现场勘察记录标题
@@ -199,7 +199,7 @@ def word_to_html(docx_path, images_dir, images_proxy,tables_dir):
                             else:
                                 cleaned_text = "${"+img_info['caption']+"}"
                                 content.append(
-                                    f"""<div class="image-item"><img style="{img_info['style']}" src="{img_info['url']}" alt="Image"><br>{cleaned_text}</div>""")
+                                    f"""<div class="image-item"><img style="{img_info['style']}" src="{img_info['url']}" alt="Image"></div>""")
                         content.append('</div>')
                     # 单个图片，保持原有样式
                     else:
@@ -212,34 +212,34 @@ def word_to_html(docx_path, images_dir, images_proxy,tables_dir):
                         else:
                             cleaned_text = "${"+img_info['caption']+"}"
                             content.append(
-                                f"""<div style="text-align: center;">{cleaned_text}<br><img style="{img_info['style']}" src="{img_info['url']}" alt="Image"></div>""")
+                                f"""<div style="text-align: center;"><img style="{img_info['style']}" src="{img_info['url']}" alt="Image"></div>""")
                 
                 # 处理段落文本（如果不是空的）
                 if para.text.strip():
-                    # 检查是否是标题且包含"计算书"
-                    if para.style.name.startswith("Heading") and "现场勘察记录" in para.text:
-                        found_calculation_book = True
+                    # 先检查是否是"计算书"标题（调整检测顺序，确保优先处理）
+                    if para.style.name.startswith("Heading") and "计算书" in para.text:
+                        found_calculation_book = True  # 修正变量名
+                        text_alignment_normal_style = text_alignment_normal(para, 'Heading')
+                        text_alignment_title_style = text_alignment_title(para, text_alignment_normal_style)
+                        text = text_alignment_title_style
+                        content.append(text)
+                        # 插入计算书占位符
+                        content.append('<p style="text-align: center;">${计算书}</p>')
+                        after_calculation_placeholder_added = True  # 修正变量名
+                        # 不应该在这里break，否则会跳过后续内容
+                        
+                    # 再检查是否是"现场勘察记录"标题
+                    elif para.style.name.startswith("Heading") and "现场勘察记录" in para.text:
+                        found_survey_record = True  # 修正变量名
                         text_alignment_normal_style = text_alignment_normal(para, 'Heading')
                         text_alignment_title_style = text_alignment_title(para, text_alignment_normal_style)
                         text = text_alignment_title_style
                         content.append(text)
                         content.append('<p style="text-align: center;">${现场勘察记录}</p>')
                         between_titles_placeholder_added = False  # 重置
-                        continue  # 跳过后续处理
-                    # 检查是否是标题且包含"现场勘察记录"
-                    if para.style.name.startswith("Heading") and "计算书" in para.text:
-                        found_survey_record = True
-                        text_alignment_normal_style = text_alignment_normal(para, 'Heading')
-                        text_alignment_title_style = text_alignment_title(para, text_alignment_normal_style)
-                        text = text_alignment_title_style
-                        content.append(text)
-                        # 插入现场勘察记录标题
-                        content.append('<p style="text-align: center;">${计算书}</p>')
-                        # 插入占位符并跳出循环
-                        after_survey_placeholder_added = True
-                        break
+                        
                     # 只保留计算书前的内容
-                    if not found_calculation_book:
+                    elif not found_calculation_book and not found_survey_record:
                         # 原有逻辑
                         if para.style.name == "Normal":  # 正文
                             text_alignment_normal_style = text_alignment_normal(para, 'Normal')
@@ -261,7 +261,7 @@ def word_to_html(docx_path, images_dir, images_proxy,tables_dir):
                         # 计算书和现场勘察记录之间的内容全部跳过
                         continue
         # 处理表格（只在计算书前内容处理表格）
-        elif element.tag.endswith('tbl') and not found_calculation_book:
+        elif element.tag.endswith('tbl') and not found_calculation_book  and not found_survey_record:
             # 使用表格的XML元素来查找对应的表格对象
             table_index = 0
             for i, table in enumerate(doc.tables):
