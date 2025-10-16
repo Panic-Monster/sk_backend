@@ -54,12 +54,12 @@ BL_CONT = []
 # 提取导线展放方式
 def extract_line_lay_way(text):
     # 第一步：提取完整段落
-    full_pattern = r'(?:采用|使用|应用|选取|选择)[^，。]*?(?:张力架线|架线)[^，。]*?(?:施工方案|方案)'
+    full_pattern = r'(?:采用|使用|应用|选取|选择)[^，。]*?(?:张力架线|架线)[^，。]*?(?:施工方案|方案|方式)'
     full_matches = re.findall(full_pattern, text)
     print("完整段落:", full_matches)
 
     # 第二步：从每个段落中提取具体方案
-    scheme_pattern = r'[“"](\d\s*[×xX*·]?\s*[一二三四五六七八九十\d]牵\s*[一二三四五六七八九十\d]\s*)[”"]'
+    scheme_pattern = r'[“"](\d\s*[×xX*·]?\s*[（(]?\s*[一二三四五六七八九十\d]牵\s*[一二三四五六七八九十\d][）)]?\s*)[”"]'
     for paragraph in full_matches:
         scheme = re.search(scheme_pattern, paragraph)
         if scheme:
@@ -101,7 +101,7 @@ def _as_km(length_val) -> Optional[float]:
     except Exception:
         return None
     # >1000 基本是米；否则按 km 处理
-    if v >= 1000.0:
+    if v >= 500.0:
         return round(v / 1000.0, 3)
     return round(v, 3)
 
@@ -318,14 +318,16 @@ def run_line_sections(file_info: dict, ctx: dict) -> Dict[str, Any]:
     # 概况优先级：hit > sections任意一条 > extras
     overview = _pick_overview(hit, sections, extras)
 
+    if overview:
+        out["工程简介"] = overview
+        short = overview[:80] + ("..." if len(overview) > 80 else "")
+        print(f"工程简介：{short}")
+    if "落网分裂导线数量" in extras and extras["落网分裂导线数量"] is not None:
+        out["落网分裂导线数量"] = extras["落网分裂导线数量"]
+        out["同时展放的分裂导线数量"] = out["落网分裂导线数量"]
+
     # 命不中也允许只回填概况/分裂数
     if not hit:
-        if overview:
-            out["工程简介"] = overview
-            short = overview[:80] + ("..." if len(overview) > 80 else "")
-            print(f"工程简介：{short}")
-        if "落网分裂导线数量" in extras and extras["落网分裂导线数量"] is not None:
-            out["落网分裂导线数量"] = extras["落网分裂导线数量"]
         return out or {}
 
     # 命中后回填四个字段
@@ -344,19 +346,6 @@ def run_line_sections(file_info: dict, ctx: dict) -> Dict[str, Any]:
             "放线段含铁塔数量": tower_cnt,
         }
     )
-    # out = {
-    #     "牵张段起始桩号": line_start,
-    #     "牵张段终止桩号": line_end,
-    #     "牵张段长度": _as_km(hit.get("长度")),   # km，保留 3 位
-    #     "放线段含铁塔数量": tower_cnt,
-    # }
-    if overview:
-        out["工程简介"] = overview
-        short = overview[:80] + ("..." if len(overview) > 80 else "")
-        print(f"工程简介：{short}")
-    if "落网分裂导线数量" in extras and extras["落网分裂导线数量"] is not None:
-        out["落网分裂导线数量"] = extras["落网分裂导线数量"]
 
-    out["同时展放的分裂导线数量"] = out["落网分裂导线数量"]
     # 清理空值
     return {k: v for k, v in out.items() if v not in (None, "", [], {})}

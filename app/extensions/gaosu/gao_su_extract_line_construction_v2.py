@@ -138,7 +138,7 @@ def pick_header_row(table) -> Optional[Dict[str, Any]]:
                 idx_seq = i
         # 最少要有 区段 + 长度
         if idx_sec is not None and idx_len is not None:
-            return {"row": r_idx, "seq": idx_seq, "section": idx_sec, "length": idx_len}
+            return {"row": r_idx, "seq": idx_seq, "section": idx_sec, "length": idx_len, "total_length": len(cells)}
     return None
 
 
@@ -222,8 +222,15 @@ def _detect_overview_from_paras(paras: List[str], include_heading: bool = False)
     slice_start = start if include_heading else min(start + 1, end)
     if slice_start >= end:
         return None
+
+    # 定义需要排除的关键词列表
     # 在每个段落前后添加HTML的p标签
-    text = "\n".join([f"<p>{para}</p>" for para in paras[slice_start:end]]).strip()
+    exclude_keywords = ["如图所示", "如下表所示", "见下表", "如图", "见下图", "见下表"]
+
+    text = "\n".join([
+        f"<p>{para}</p>" for para in paras[slice_start:end]
+        if not (len(para) <= 20 and any(keyword in para for keyword in exclude_keywords))
+    ]).strip()
     return text or None
 
 
@@ -237,11 +244,28 @@ def extract_line_sections_and_meta(docx_path: str) -> Tuple[List[Dict], Dict[str
     doc = Document(docx_path)
     rows_out: List[Dict] = []
 
+    # 添加变量来保存已找到的表头信息，用于处理跨页表格
+    saved_header = None
+    had_table = False
+
     # 1) 表格解析（保持简单通用，兼容不同表头叫法）
     for t in doc.tables:
         header = pick_header_row(t)
-        if not header:
+        # 如果当前表格是放线分段表（header不为None），更新保存的表头
+        if header is not None:
+            saved_header = header
+            had_table = True
+        # 如果当前表格不是放线分段表，但有保存的表头信息，且表格列数一致
+        # 则认为这是跨页的放线分段表，使用保存的表头
+        elif saved_header is not None and len(t.rows) > 0 and len(t.rows[0].cells) == saved_header['total_length']:
+            header = saved_header
+        # 如果既不是放线分段表，也没有可用的保存表头，则跳过该表格
+        else:
+            if had_table:
+                # 如果已找到表格，并且已经遍历到跟已找到表格列数不一致的表格，可认定非放线段区间表格，直接结束遍历
+                break
             continue
+
         r0 = header["row"]
         ci_seq = header["seq"]
         ci_sec = header["section"]
