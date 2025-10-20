@@ -16,22 +16,17 @@ tower_detail_v6 插件
 from __future__ import annotations
 
 import logging
-import re
-from typing import Dict, Any, Optional, Tuple, List
-from app.extensions.registry_plugin import (register_plugin, MatchResult, resolve_local_docx_path)
+from typing import Dict, Any, Optional
 
 # === 结构化抽取与工具（v6：支持“文档顺序”） ===
 from app.extensions.gaosu.gao_su_extract_tower_design_v6 import (
-    parse_docx_to_towers_with_order,   # -> (towers: Dict[str, TowerRow], order: List[str])
-    build_extracted_table,            # 使用文档顺序生成表
+    parse_docx_to_towers_with_order,  # -> (towers: Dict[str, TowerRow], order: List[str])
+    # 使用文档顺序生成表
     TowerRow,
-    parse_docx_to_tower_structures_with_order,
-    build_extracted_structure_table,
-    TowerStructureRow
+    parse_docx_to_tower_structures_with_order
 )
-# HTML 生成器（错位表）
+from app.extensions.registry_plugin import (register_plugin, MatchResult, resolve_local_docx_path)
 from app.utils.content_matcher import match_score_v2
-from app.utils.unit_normalization import merge_context
 
 logger=logging.getLogger(__name__)
 

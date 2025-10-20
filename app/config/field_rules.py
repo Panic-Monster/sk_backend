@@ -583,7 +583,7 @@ FIELD_RULES = {
         },
         {
             "raw_key": "吊装钢丝绳规格",
-            "display_key": "钢丝绳套__NA__规格",
+            "display_key": "钢丝绳套__临时横梁悬吊__规格",
             "formula": "fmt_pick(value,'left')"
         },
         {
