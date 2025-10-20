@@ -549,6 +549,57 @@ FIELD_RULES = {
             "raw_key": "地锚规格",
             "display_key": "地锚__承载索锚固__规格",
             "formula": "fmt_num(value)"
-        }
+        },
+        # 绘图参数
+        {
+            "raw_key": "临时横梁钢抱杆直径",
+            "display_key": "临时横梁__根据临时横梁长度确定数量__规格",
+            "formula": "fmt_pick(value,'left')"
+        },
+        {
+            "raw_key": "临时横梁钢抱杆长度",
+            "display_key": "临时横梁__根据临时横梁长度确定数量__规格",
+            "formula": "fmt_pick(value,'len_num')"
+        },
+        {
+            "raw_key": "悬吊钢丝绳规格",
+            "display_key": "钢丝绳套__临时横梁悬吊__规格",
+            "formula": "fmt_pick(value,'left')"
+        },
+        {
+            "raw_key": "眼镜滑车规格",
+            "display_key": "眼镜滑车__NA__规格",
+            "formula": "fmt_num(value)"
+        },
+        {
+            "raw_key": "限位绳规格",
+            "display_key": "限位绳__组合网装置__规格",
+            "formula": "fmt_pick(value,'left')"
+        },
+        {
+            "raw_key": "封网拉绳规格",
+            "display_key": "封网绳__组合网装置__规格",
+            "formula": "fmt_pick(value,'left')"
+        },
+        {
+            "raw_key": "吊装钢丝绳规格",
+            "display_key": "钢丝绳套__NA__规格",
+            "formula": "fmt_pick(value,'left')"
+        },
+        {
+            "raw_key": "吊装滑车规格",
+            "display_key": "起重滑车__起吊用__规格",
+            "formula": "fmt_num(value)"
+        },
+        {
+            "raw_key": "绞磨规格",
+            "display_key": "机动绞磨__NA__规格",
+            "formula": "fmt_num(value)"
+        },
+        {
+            "raw_key": "钢丝绳套规格",
+            "display_key": "钢丝绳套__临时横梁悬吊__规格",
+            "formula": "fmt_pick(value,'left')"
+        },
     ],
 }

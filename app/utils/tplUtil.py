@@ -687,6 +687,16 @@ def tpl_tiqu_v8(tpl_content: str, file_infos: list, tiankong_data: dict, config_
                     'plugin_id': 'gao_su_line_sections_v1',
                     'fields': []
                 }
+            ],
+            '跨铁路': [
+                {
+                    'plugin_id': 'tie_lu_site_survey_v6',
+                    'fields': ['跨越地点设计风速', '跨越档档距']
+                },
+                {
+                    'plugin_id': 'tie_lu_line_sections_v1',
+                    'fields': []
+                }
             ]
         }
 
@@ -714,7 +724,8 @@ def tpl_tiqu_v8(tpl_content: str, file_infos: list, tiankong_data: dict, config_
             # 场景到插件ID的映射配置
             scene_to_plugin = {
                 '跨输电线': 'tower_detail_v6',
-                '跨高速': 'gao_su_tower_detail_v6'
+                '跨高速': 'gao_su_tower_detail_v6',
+                '跨铁路': 'tie_lu_tower_detail_v6',
             }
             tower_plugin_id = scene_to_plugin.get(scheme_type, 'tower_detail_v6')
             auto_binding.update({
@@ -807,11 +818,14 @@ def tpl_tiqu_v8(tpl_content: str, file_infos: list, tiankong_data: dict, config_
     # default_data = {k: v for k, v in default_data.items()
     #                 if k in tiqu_data or k in tiankong_data or k in table_data}
 
-    ## 8、跨高速特殊情况处理：施工工器具配置表默认选择“适用于承力索受力小于30kN的施工工况”
+    ## 8、AB表预览数据
     preview_data = {}
     if scheme_type == "跨高速":
+        # 跨高速特殊情况处理：施工工器具配置表默认选择“适用于承力索受力小于30kN的施工工况”
         preview_data = build_preview_data({}, False, "跨高速", "施工工器具配置表", "适用于承力索受力小于30kN的施工工况")
         preview_data["施工工器具配置表类型"] = "适用于承力索受力小于30kN的施工工况"
+    elif scheme_type == "跨铁路":
+        preview_data = build_preview_data({}, False, "跨铁路", "施工工器具配置表", "适用于所有施工工况")
 
     # 返回全部参数
     all_data = {

@@ -508,7 +508,7 @@ _HW_DRAW7_2_FIELDS = [
     {"payload": "text6", "keys": ["承载索地锚规格", "text6"], "type": "str"}
 ]
 
-def build_draw1_payload(ctx, type_key):
+def _build_hw_draw1_payload(ctx, type_key):
     payload_obj = {}
     payload_obj["type"] = _pick_ctx(ctx, [type_key]) + ".png"
     voltage_value = _pick_ctx(ctx, ["施工线路电压等级"])
@@ -521,17 +521,22 @@ def build_draw1_payload(ctx, type_key):
             payload_obj["voltage"] = voltage_value.replace("±", "") + "kV"
     else:
         payload_obj["voltage"] = voltage_value
+
+    # 800kV特殊处理：图片型号需要带800-前缀
+    if "800" in voltage_value:
+        type_prefix = voltage_value.replace("±", "").replace("kV", "")
+        payload_obj["type"] = type_prefix + "-" + _pick_ctx(ctx, [type_key]) + ".png"
     return payload_obj
 
 # 跨越档起始桩号跨越塔单线图
 def v2_hw_draw1_1(ctx: dict):
-    payload_obj = build_draw1_payload(ctx, "起始杆塔图纸型号")
+    payload_obj = _build_hw_draw1_payload(ctx, "起始杆塔图纸型号")
     url = f"{app_config.DRAW_SERVICE}/v2/hw/draw1"
     return _post_draw(url, "v2_hw_draw1", payload_obj)
 
 # 跨越档起始桩号/终止桩号跨越塔单线图
 def v2_hw_draw1_2(ctx: dict):
-    payload_obj = build_draw1_payload(ctx, "终止杆塔图纸型号")
+    payload_obj = _build_hw_draw1_payload(ctx, "终止杆塔图纸型号")
     url = f"{app_config.DRAW_SERVICE}/v2/hw/draw1"
     return _post_draw(url, "v2_hw_draw1", payload_obj)
 
@@ -597,3 +602,369 @@ def v2_hw_draw8(ctx: dict):
     }
     url = f"{app_config.DRAW_SERVICE}/v2/hw/draw8"
     return _post_draw(url, "v2_hw_draw8", payload_obj)
+
+
+# ===================== 跨铁路参数及方法 =====================
+# draw2 跨越点平面示意图
+_RW_DRAW2_FIELDS = [
+    {"payload": "angle_road", "keys": ["跨越交叉角", "angle_road"], "type": "str"},
+    {"payload": "distance1",  "keys": ["被跨越高速铁路距跨越线路起始桩塔位中心点距离", "distance1"], "type": "str"},
+    {"payload": "distance2",  "keys": ["被跨越高速铁路距跨越线路终止桩塔位中心点距离", "distance2"], "type": "str"},
+    {"payload": "title1",     "keys": ["跨越线路起始桩号", "title1"], "type": "str"},
+    {"payload": "title2",     "keys": ["跨越线路终止桩号", "title2"], "type": "str"},
+    {"payload": "roadName",   "keys": ["被跨越高速铁路名称", "roadName"], "type": "str"},
+]
+
+# draw4 跨越装置布置俯视图
+_RW_DRAW4_FIELDS = [
+    {"payload": "name", "keys": ["被跨越高速铁路名称", "name"], "type": "str"},
+    {"payload": "dimao", "keys": ["地锚规格", "dimao"], "type": "str"},
+    {"payload": "width", "keys": ["被跨越高速铁路宽度", "width"], "type": "str"},
+    {"payload": "width1", "keys": ["每相封网长度", "width1"], "type": "str"},
+    {"payload": "chenglisuo", "keys": ["承载索规格", "chenglisuo"], "type": "str"},
+    {"payload": "width2", "keys": ["封网绳长度", "width2"], "type": "str"},
+    {"payload": "name1", "keys": ["跨越线路起始桩号", "name1"], "type": "str"},
+    {"payload": "name2", "keys": ["跨越线路终止桩号", "name2"], "type": "str"},
+    {"payload": "length", "keys": ["临时横梁钢抱杆长度", "length"], "type": "str"}
+]
+
+# draw5 起始临时横梁吊装示意图
+_RW_DRAW5_FIELDS = [
+    {"payload": "name", "keys": ["起始杆塔图纸型号", "name"], "type": "str"},
+    {"payload": "beamLength", "keys": ["临时横梁钢抱杆长度", "beamLength"], "type": "str"},
+    {"payload": "beamSpecifications", "keys": ["临时横梁钢抱杆直径", "beamSpecifications"], "type": "str"},
+    {"payload": "pulley", "keys": ["眼镜滑车规格", "pulley"], "type": "str"},
+    {"payload": "wirerope", "keys": ["悬吊钢丝绳规格", "wirerope"], "type": "str"},
+    {"payload": "HeightOfBeam", "keys": ["跨越线路起始桩号临时横梁与横担距离", "HeightOfBeam"], "type": "str"}
+]
+
+# draw6 终止临时横梁吊装示意图
+_RW_DRAW6_FIELDS = [
+    {"payload": "name", "keys": ["终止杆塔图纸型号", "name"], "type": "str"},
+    {"payload": "beamLength", "keys": ["临时横梁钢抱杆长度", "beamLength"], "type": "str"},
+    {"payload": "beamSpecifications", "keys": ["临时横梁钢抱杆直径", "beamSpecifications"], "type": "str"},
+    {"payload": "pulley", "keys": ["眼镜滑车规格", "pulley"], "type": "str"},
+    {"payload": "wirerope", "keys": ["悬吊钢丝绳规格", "wirerope"], "type": "str"},
+    {"payload": "HeightOfBeam", "keys": ["跨越线路起始桩号临时横梁与横担距离", "HeightOfBeam"], "type": "str"}
+]
+
+# draw7 防护网组合示意图
+_RW_DRAW7_FIELDS = [
+    {"payload": "length", "keys": ["每相封网长度", "length"], "type": "str"},
+    {"payload": "text1", "keys": ["封网绳直径", "text1"], "type": "str"},
+    {"payload": "text2", "keys": ["封网绳长度", "text2"], "type": "str"},
+    {"payload": "text3", "keys": ["绝缘杆直径", "text3"], "type": "str"},
+    {"payload": "text4", "keys": ["绝缘杆长度", "text4"], "type": "str"},
+    {"payload": "text5", "keys": ["限位绳规格", "text5"], "type": "str"},
+    {"payload": "length2", "keys": ["相邻绝缘杆的间距", "length2"], "type": "str"},
+]
+
+# draw8 封网敷设示意图
+_RW_DRAW8_FIELDS = [
+    {"payload": "dyneema", "keys": ["承载索规格", "dyneema"], "type": "str"},
+    {"payload": "stayCord", "keys": ["封网拉绳规格", "stayCord"], "type": "str"},
+    {"payload": "width", "keys": ["相邻绝缘杆的间距", "width"], "type": "str"}
+]
+
+# draw9_1 承载索锚固示意图1
+_RW_DRAW9_1_FIELDS = [
+    {"payload": "text1", "keys": ["承载索规格", "text1"], "type": "str"},
+    {"payload": "text2", "keys": ["地锚埋深", "text2"], "type": "str"},
+    {"payload": "text3", "keys": ["拉线调节用手扳葫芦规格", "text3"], "type": "str"},
+    {"payload": "text4", "keys": ["8字环", "text4"], "type": "str"},
+    {"payload": "text5", "keys": ["地锚套规格", "text5"], "type": "str"},
+    {"payload": "text6", "keys": ["地锚规格", "text6"], "type": "str"}
+]
+
+# draw9_2 承载索锚固示意图2
+_RW_DRAW9_2_FIELDS = [
+    {"payload": "text1", "keys": ["承载索规格", "text1"], "type": "str"},
+    {"payload": "text2", "keys": ["地锚埋深", "text2"], "type": "str"},
+    {"payload": "text3", "keys": ["非绝缘段钢丝绳规格", "text3"], "type": "str"},
+    {"payload": "text4", "keys": ["卸扣规格", "text4"], "type": "str"},
+    {"payload": "text5", "keys": ["地锚套规格", "text5"], "type": "str"},
+    {"payload": "text6", "keys": ["地锚规格", "text6"], "type": "str"}
+]
+
+# draw10 起始临时横梁吊装示意图
+_RW_DRAW10_FIELDS = [
+    {"payload": "towerName", "keys": ["起始杆塔图纸型号", "towerName"], "type": "str"},
+    {"payload": "beamLength", "keys": ["临时横梁钢抱杆长度", "beamLength"], "type": "str"},
+    {"payload": "beamDiameter", "keys": ["临时横梁钢抱杆直径", "beamDiameter"], "type": "str"},
+    {"payload": "pulley", "keys": ["吊装钢丝绳规格", "pulley"], "type": "str"},
+    {"payload": "wirerope", "keys": ["吊装滑车规格", "wirerope"], "type": "str"},
+    {"payload": "jiaomo", "keys": ["绞磨规格", "jiaomo"], "type": "str"},
+    {"payload": "steelwire", "keys": ["钢丝绳套规格", "steelwire"], "type": "str"}
+]
+
+# draw11 终止临时横梁吊装示意图
+_RW_DRAW11_FIELDS = [
+    {"payload": "towerName", "keys": ["终止杆塔图纸型号", "towerName"], "type": "str"},
+    {"payload": "beamLength", "keys": ["临时横梁钢抱杆长度", "beamLength"], "type": "str"},
+    {"payload": "beamDiameter", "keys": ["临时横梁钢抱杆直径", "beamDiameter"], "type": "str"},
+    {"payload": "pulley", "keys": ["吊装钢丝绳规格", "pulley"], "type": "str"},
+    {"payload": "wirerope", "keys": ["吊装滑车规格", "wirerope"], "type": "str"},
+    {"payload": "jiaomo", "keys": ["绞磨规格", "jiaomo"], "type": "str"},
+    {"payload": "steelwire", "keys": ["钢丝绳套规格", "steelwire"], "type": "str"}
+]
+
+# draw13 跨越架正面示意图
+_RW_DRAW13_FIELDS = [
+    {"payload": "length", "keys": ["跨越架长度", "length"], "type": "str"},
+    {"payload": "height", "keys": ["跨越架高度", "height"], "type": "str"}
+]
+
+# draw14 跨越架侧视示意图
+_RW_DRAW14_FIELDS = [
+    {"payload": "width", "keys": ["跨越架宽度", "width"], "type": "str"},
+    {"payload": "height", "keys": ["跨越架高度", "height"], "type": "str"},
+    {"payload": "dimao", "keys": ["地锚规格", "dimao"], "type": "str"}
+]
+
+# draw15 跨越架拉线设置示意图
+_RW_DRAW15_FIELDS = [
+    {"payload": "angle_dimao", "keys": ["地锚夹角", "angle_dimao"], "type": "str"},
+    {"payload": "dimao", "keys": ["地锚规格", "dimao"], "type": "str"}
+]
+
+# 跨越档起始桩号跨越塔单线图
+def v2_rw_draw1_1(ctx: dict):
+    payload_obj = _build_rw_draw1_payload(ctx, "起始杆塔图纸型号")
+    url = f"{app_config.DRAW_SERVICE}/v2/rw/draw1"
+    return _post_draw(url, "v2_rw_draw1_1", payload_obj)
+
+# 跨越档起始桩号/终止桩号跨越塔单线图
+def v2_rw_draw1_2(ctx: dict):
+    payload_obj = _build_rw_draw1_payload(ctx, "终止杆塔图纸型号")
+    url = f"{app_config.DRAW_SERVICE}/v2/rw/draw1"
+    return _post_draw(url, "v2_rw_draw1_2", payload_obj)
+
+# 跨越点平面示意图
+def v2_rw_draw2(ctx: dict):
+    payload_obj = _build_payload(ctx, _RW_DRAW2_FIELDS)
+    url = f"{app_config.DRAW_SERVICE}/v2/rw/draw2"
+    return _post_draw(url, "v2_rw_draw2", payload_obj)
+
+# 跨越装置布置正视图
+def v2_rw_draw3(ctx: dict):
+    if app_config.DRAW_DEFAULT_ENABLED:
+        logger.info(f"当前环境未开启绘图 app_config.DRAW_DEFAULT_ENABLED:{app_config.DRAW_DEFAULT_ENABLED}")
+        return None
+    payload_obj = _build_payload_rw_draw3(ctx)
+    url = f"{app_config.DRAW_SERVICE}/v2/rw/draw3"
+    return _post_draw(url, "v2_rw_draw3", payload_obj)
+
+# 跨越装置布置俯视图
+def v2_rw_draw4(ctx: dict):
+    payload_obj = _build_payload(ctx, _RW_DRAW4_FIELDS)
+    url = f"{app_config.DRAW_SERVICE}/v2/rw/draw4"
+    return _post_draw(url, "v2_rw_draw4", payload_obj)
+
+# 起始临时横梁布置示意图
+def v2_rw_draw5(ctx: dict):
+    payload_obj = _build_payload(ctx, _RW_DRAW5_FIELDS)
+    url = f"{app_config.DRAW_SERVICE}/v2/rw/draw5"
+    return _post_draw(url, "v2_rw_draw5", payload_obj)
+
+# 终止临时横梁布置示意图
+def v2_rw_draw6(ctx: dict):
+    payload_obj = _build_payload(ctx, _RW_DRAW6_FIELDS)
+    url = f"{app_config.DRAW_SERVICE}/v2/rw/draw6"
+    return _post_draw(url, "v2_rw_draw6", payload_obj)
+
+# 防护网组合示意图
+def v2_rw_draw7(ctx: dict):
+    payload_obj = _build_payload(ctx, _RW_DRAW7_FIELDS)
+    url = f"{app_config.DRAW_SERVICE}/v2/rw/draw7"
+    return _post_draw(url, "v2_rw_draw7", payload_obj)
+
+# 封网敷设示意图
+def v2_rw_draw8(ctx: dict):
+    payload_obj = _build_payload(ctx, _RW_DRAW8_FIELDS)
+    url = f"{app_config.DRAW_SERVICE}/v2/rw/draw8"
+    return _post_draw(url, "v2_rw_draw8", payload_obj)
+
+# 承载索锚固示意图1
+def v2_rw_draw9_1(ctx: dict):
+    payload_obj = _build_payload(ctx, _RW_DRAW9_1_FIELDS)
+    url = f"{app_config.DRAW_SERVICE}/v2/rw/draw9/1"
+    return _post_draw(url, "v2_rw_draw9_1", payload_obj)
+
+# 承载索锚固示意图2
+def v2_rw_draw9_2(ctx: dict):
+    payload_obj = _build_payload(ctx, _RW_DRAW9_2_FIELDS)
+    url = f"{app_config.DRAW_SERVICE}/v2/rw/draw9/2"
+    return _post_draw(url, "v2_rw_draw9_2", payload_obj)
+
+# 起始临时横梁吊装示意图
+def v2_rw_draw10(ctx: dict):
+    payload_obj = _build_payload(ctx, _RW_DRAW10_FIELDS)
+    url = f"{app_config.DRAW_SERVICE}/v2/rw/draw10"
+    return _post_draw(url, "v2_rw_draw10", payload_obj)
+
+# 终止临时横梁吊装示意图
+def v2_rw_draw11(ctx: dict):
+    payload_obj = _build_payload(ctx, _RW_DRAW11_FIELDS)
+    url = f"{app_config.DRAW_SERVICE}/v2/rw/draw11"
+    return _post_draw(url, "v2_rw_draw11", payload_obj)
+
+# 跨越施工组织机构图
+def v2_rw_draw12(ctx: dict):
+    payload_obj = {
+        "text1": ctx.get("建设管理单位名称", ""),
+        "text2": ctx.get("监理单位名称", ""),
+        "text3": ctx.get("施工单位名称", ""),
+        "text4": ctx.get("施工项目经理姓名", ""),
+        "text5": ctx.get("施工项目总工姓名", ""),
+        "text6": ctx.get("施工项目技术员姓名", ""),
+        "text7": ctx.get("施工项目造价员姓名", ""),
+        "text8": ctx.get("施工项目材料员姓名", ""),
+        "text9": ctx.get("施工项目安全员姓名", ""),
+        "text10": ctx.get("施工项目质检员姓名", ""),
+        "text11": ctx.get("施工项目协调员姓名", ""),
+        "text12": ctx.get("班组负责人姓名", ""),
+        "text13": ctx.get("班组安全员姓名", ""),
+        "text14": ctx.get("班组技术员姓名", "")
+    }
+    url = f"{app_config.DRAW_SERVICE}/v2/rw/draw12"
+    return _post_draw(url, "v2_rw_draw12", payload_obj)
+
+# 跨越架正面示意图
+def v2_rw_draw13(ctx: dict):
+    payload_obj = _build_payload(ctx, _RW_DRAW13_FIELDS)
+    url = f"{app_config.DRAW_SERVICE}/v2/rw/draw13"
+    return _post_draw(url, "v2_rw_draw13", payload_obj)
+
+# 跨越架侧视示意图
+def v2_rw_draw14(ctx: dict):
+    payload_obj = _build_payload(ctx, _RW_DRAW14_FIELDS)
+    url = f"{app_config.DRAW_SERVICE}/v2/rw/draw14"
+    return _post_draw(url, "v2_rw_draw14", payload_obj)
+
+# 跨越架拉线设置示意图
+def v2_rw_draw15(ctx: dict):
+    payload_obj = _build_payload(ctx, _RW_DRAW15_FIELDS)
+    url = f"{app_config.DRAW_SERVICE}/v2/rw/draw15"
+    return _post_draw(url, "v2_rw_draw15", payload_obj)
+
+def _build_rw_draw1_payload(ctx, type_key):
+    payload_obj = {}
+    payload_obj["type"] = _pick_ctx(ctx, [type_key]) + ".png"
+    voltage_value = _pick_ctx(ctx, ["施工线路电压等级"])
+    if voltage_value:
+        voltage_value = voltage_value.strip()
+        # 如果已经包含KV，则不再重复添加
+        if voltage_value.upper().endswith("kV"):
+            payload_obj["voltage"] = voltage_value.replace("±", "")
+        else:
+            payload_obj["voltage"] = voltage_value.replace("±", "") + "kV"
+    else:
+        payload_obj["voltage"] = voltage_value
+
+    # 800kV特殊处理：图片型号需要带800-前缀
+    if "800" in voltage_value:
+        type_prefix = voltage_value.replace("±", "").replace("kV", "")
+        payload_obj["type"] = type_prefix + "-" + _pick_ctx(ctx, [type_key]) + ".png"
+    return payload_obj
+
+def _normalize_rw_draw3_item(item: dict, defaults: dict | None = None) -> dict:
+    """
+    规范化单个 item（适用于 start/crossed/end 的元素）：
+    保留 code，数值字段走 gfloat_v2，缺省 distance/distance1 默认 "0"。
+    """
+    defaults = defaults or {}
+    return {
+        "code": _s(item.get("code", defaults.get("code", ""))),
+        "height": _num_str(item.get("height", defaults.get("height"))),
+        "hugao": _num_str(item.get("hugao", defaults.get("hugao", ""))),
+        "altitude": _num_str(item.get("altitude", defaults.get("altitude"))),
+        "distance": _num_str(item.get("distance", defaults.get("distance", ""))),
+        "distance1": _num_str(item.get("distance1", defaults.get("distance1", ""))),
+    }
+
+def _build_payload_rw_draw3(ctx: dict) -> dict:
+    """
+    将 ctx 构造成 rw_draw3 需要的 payload 结构：
+    {
+      "start": [ {code,height,hugao,altitude,distance,distance1} ],
+      "crossed": [ {...}, ... ],
+      "end": [ {code,height,hugao,altitude,distance,distance1} ],
+      "CrossingFrame": [ {code,width,distance,distance1} ],
+    }
+    - 若 ctx 已含 start/crossed/end，则做规范化；
+    - 否则从“中文平铺键”构建。
+    """
+    payload = {"start": [], "crossed": [], "end": [], "CrossingFrame": []}
+
+    has_struct = all(k in ctx for k in ("start", "crossed", "end", "CrossingFrame"))
+
+    if has_struct:
+        # 1) 规范化已有结构
+        # start
+        s = ctx.get("start") or []
+        if isinstance(s, dict):
+            s = [s]
+        payload["start"] = [_normalize_rw_draw3_item(it) for it in s]
+
+        # crossed（可多条）
+        c = ctx.get("crossed") or []
+        if isinstance(c, dict):
+            c = [c]
+        payload["crossed"] = [
+            _normalize_rw_draw3_item(it)
+            for it in c
+        ]
+
+        # end
+        e = ctx.get("end") or []
+        if isinstance(e, dict):
+            e = [e]
+        payload["end"] = [_normalize_rw_draw3_item(it) for it in e]  # 只取一条
+
+        cf = ctx.get("CrossingFrame") or []
+        if isinstance(cf, dict):
+            cf = [cf]
+        payload["CrossingFrame"] = [it for it in cf]
+
+        return payload
+
+    # 2) 从“中文平铺键”构建
+    start_item = {
+        "code": _s(_pick_ctx(ctx, ["跨越线路起始桩号"])),
+        "height": _num_str(_pick_ctx(ctx, ["跨越线路起始桩全高"])),
+        "hugao": _num_str(_pick_ctx(ctx, ["跨越线路起始桩呼高"])),
+        "altitude": _num_str(_pick_ctx(ctx, ["跨越地点海拔高度"])),
+        "distance":"0",
+        "distance1":"0"
+    }
+    payload["start"] = [_normalize_rw_draw3_item(start_item)]
+
+    crossed_item = {
+        "code": _s(_pick_ctx(ctx, ["被跨越高速铁路名称"])),
+        "height": _num_str(_pick_ctx(ctx, ["被跨越电力线高度"])),
+        "hugao": _s(_pick_ctx(ctx, ["施工线路电压等级"])),
+        "altitude": _num_str(_pick_ctx(ctx, ["跨越地点海拔高度"])),
+        "distance": _num_str(_pick_ctx(ctx, ["跨越档起始桩号距离高铁边缘距离"])),
+        "distance1": _num_str(_pick_ctx(ctx, ["交叉点封网与被跨越线路垂直距离"]))
+    }
+    payload["crossed"] = [_normalize_rw_draw3_item(crossed_item)]
+
+    end_item = {
+        "code": _s(_pick_ctx(ctx, ["跨越线路终止桩号"])),
+        "height": _num_str(_pick_ctx(ctx, ["跨越线路终止桩全高"])),
+        "hugao": _num_str(_pick_ctx(ctx, ["跨越线路终止桩呼高"])),
+        "altitude": _num_str(_pick_ctx(ctx, ["跨越地点海拔高度"])),
+        "distance": _num_str(_pick_ctx(ctx, ["跨越档档距"])),
+        "distance1": "0",
+    }
+    payload["end"] = [_normalize_rw_draw3_item(end_item)]
+
+    crossing_frame_item = {
+        "height": _num_str(_pick_ctx(ctx, ["跨越架高度"])),
+        "width": _num_str(_pick_ctx(ctx, ["跨越架宽度"])),
+        # "distance": _num_str(_pick_ctx(ctx, ["跨越档档距"])),
+        # "distance1": "0",
+    }
+    payload["CrossingFrame"] = [crossing_frame_item]
+
+    return payload
