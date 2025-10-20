@@ -824,8 +824,6 @@ def tpl_tiqu_v8(tpl_content: str, file_infos: list, tiankong_data: dict, config_
         # 跨高速特殊情况处理：施工工器具配置表默认选择“适用于承力索受力小于30kN的施工工况”
         preview_data = build_preview_data({}, False, "跨高速", "施工工器具配置表", "适用于承力索受力小于30kN的施工工况")
         preview_data["施工工器具配置表类型"] = "适用于承力索受力小于30kN的施工工况"
-    elif scheme_type == "跨铁路":
-        preview_data = build_preview_data({}, False, "跨铁路", "施工工器具配置表", "适用于所有施工工况")
 
     # 返回全部参数
     all_data = {
