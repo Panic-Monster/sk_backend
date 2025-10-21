@@ -1063,7 +1063,11 @@ def tpl_tuili_v8(tpl_content: str, tiankong_data: dict, config_filename: str, pr
     preview_data = {}
     if scheme_type == "2":
         # 获取承载力大小字段的值并从N转换为kN
-        bearing_capacity = float(jisuan_data.get('事故动载状态承载索水平张力', 0)) / 1000
+        try:
+            value = float(jisuan_data.get('事故动载状态承载索水平张力', 0))
+        except (ValueError, TypeError):
+            value = 0.0
+        bearing_capacity = value / 1000
         
         # 根据承载力大小判断并调用不同的build_preview_data，并给相应字段赋值
         if bearing_capacity > 30:
