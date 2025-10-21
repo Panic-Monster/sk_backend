@@ -35,7 +35,7 @@ EXCLUDE = []
 NAME_PATS = [
     r"(张力)?架线(一般段)?(施工)?方案",
     r"架线方案",
-    r"(组塔|组立|杆塔组立|塔组立).{0,4}(施工)?方案",
+    # r"(组塔|组立|杆塔组立|塔组立).{0,4}(施工)?方案",
 ]
 
 # 3、黑名单 # 反向排
@@ -68,7 +68,7 @@ def _as_km(length_val) -> Optional[float]:
     """
     兼容两种来源：
       - 从 docx 解析器：单位“米 m” -> 转 km，保留 3 位小数
-      - 若外部已是 km（接口给的 5.671 这类）：值 < 1000 即认为是 km
+      - 若外部已是 km（接口给的 5.671 这类）：值 < 500 即认为是 km
     """
     if length_val is None:
         return None
@@ -76,8 +76,8 @@ def _as_km(length_val) -> Optional[float]:
         v = float(length_val)
     except Exception:
         return None
-    # >1000 基本是米；否则按 km 处理
-    if v >= 1000.0:
+    # >500 基本是米；否则按 km 处理
+    if v >= 500.0:
         return round(v / 1000.0, 3)
     return round(v, 3)
 
@@ -226,6 +226,7 @@ def run_line_sections(file_info: dict, ctx: dict) -> Dict[str, Any]:
     # 先看 ctx 是否已有外部接口的 sections（可选）
     sections: List[Dict] = (ctx or {}).get("_line_sections_api") or []
     extras: Dict[str, Any] = {}
+    out: Dict[str, Any] = {}
 
     # 若没有接口数据，则本地解析（一次读取，拿 rows+extras）
     if not sections:
@@ -255,15 +256,15 @@ def run_line_sections(file_info: dict, ctx: dict) -> Dict[str, Any]:
     # 概况优先级：hit > sections任意一条 > extras
     overview = _pick_overview(hit, sections, extras)
 
+    if overview:
+        out["工程概述"] = overview
+        short = overview[:80] + ("..." if len(overview) > 80 else "")
+        print(f"工程概述：{short}")
+    if "落网分裂导线数量" in extras and extras["落网分裂导线数量"] is not None:
+        out["落网分裂导线数量"] = extras["落网分裂导线数量"]
+
     # 命不中也允许只回填概况/分裂数
     if not hit:
-        out: Dict[str, Any] = {}
-        if overview:
-            out["工程概述"] = overview
-            short = overview[:80] + ("..." if len(overview) > 80 else "")
-            print(f"工程概述：{short}")
-        if "落网分裂导线数量" in extras and extras["落网分裂导线数量"] is not None:
-            out["落网分裂导线数量"] = extras["落网分裂导线数量"]
         return out or {}
 
     # 命中后回填四个字段
@@ -274,18 +275,12 @@ def run_line_sections(file_info: dict, ctx: dict) -> Dict[str, Any]:
     end_num   = _digits(line_end)
     tower_cnt = (end_num - start_num + 1) if (start_num is not None and end_num is not None) else None
 
-    out = {
+    out.update({
         "放线段起始桩号": line_start,
         "放线段终止桩号": line_end,
         "放线段总长度": _as_km(hit.get("长度")),   # km，保留 3 位
         "放线段含铁塔数量": tower_cnt,
-    }
-    if overview:
-        out["工程概述"] = overview
-        short = overview[:80] + ("..." if len(overview) > 80 else "")
-        print(f"工程概述：{short}")
-    if "落网分裂导线数量" in extras and extras["落网分裂导线数量"] is not None:
-        out["落网分裂导线数量"] = extras["落网分裂导线数量"]
+    })
 
     # 清理空值
     return {k: v for k, v in out.items() if v not in (None, "", [], {})}

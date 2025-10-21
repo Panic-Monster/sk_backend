@@ -43,7 +43,7 @@ EXCLUDE = []
 NAME_PATS = [
     r"(张力)?架线(一般段)?(施工)?方案",
     r"架线方案",
-    r"(组塔|组立|杆塔组立|塔组立).{0,4}架线(施工)?方案",
+    # r"(组塔|组立|杆塔组立|塔组立).{0,4}(施工)?方案",
 ]
 
 # 3、黑名单 # 反向排
@@ -92,7 +92,7 @@ def _as_km(length_val) -> Optional[float]:
     """
     兼容两种来源：
       - 从 docx 解析器：单位“米 m” -> 转 km，保留 3 位小数
-      - 若外部已是 km（接口给的 5.671 这类）：值 < 1000 即认为是 km
+      - 若外部已是 km（接口给的 5.671 这类）：值 < 500 即认为是 km
     """
     if length_val is None:
         return None
@@ -100,7 +100,7 @@ def _as_km(length_val) -> Optional[float]:
         v = float(length_val)
     except Exception:
         return None
-    # >1000 基本是米；否则按 km 处理
+    # >500 基本是米；否则按 km 处理
     if v >= 500.0:
         return round(v / 1000.0, 3)
     return round(v, 3)

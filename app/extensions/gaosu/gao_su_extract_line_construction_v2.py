@@ -61,7 +61,7 @@ _RE_L2_OV = re.compile(r"^\s*\d+\s*[\.．]\s*1\s*.*?(?:概况|概述|简介)\s*$
 
 # 放线表头候选
 _HEADER_CAND_SEC = {"放线区段","区段","线路区段","段","放线段","放线段区段","段长","起止桩号"}
-_HEADER_CAND_LEN = {"长度(m)","长度(米)","长度","放线长度(m)","放线段长度","放线长度","长度（m）","放线长度（m）","放线段长度（km）"}
+_HEADER_CAND_LEN = {"长度(m)","长度(米)","长度","放线长度(m)","放线段长度","放线长度","长度（m）","放线长度（m）","放线段长度（km）", "区段长度（m）", "区段长度"}
 _HEADER_CAND_SEQ = {"序号","编号","No.","no","序"}
 
 # 分段“开始-结束”提取
@@ -203,7 +203,8 @@ def _detect_overview_from_paras(paras: List[str], include_heading: bool = False)
     # 否则在前半段找“工程概况/概述/简介/标段工程概况/标段概况”标题，从其后的第一段开始
     if start < 0:
         for i, t in enumerate(paras[: max(1, int(n*0.5)) ]):
-            if _RE_OV_KEYS.search(t):
+            # 目录页含有制表符，通过判断字符串是否包含\t排除目录
+            if _RE_OV_KEYS.search(t) and '\t' not in t:
                 start = min(i+1, n-1)  # 标题后的第一段
                 break
     if start < 0:
@@ -219,18 +220,63 @@ def _detect_overview_from_paras(paras: List[str], include_heading: bool = False)
             if _RE_L1.match(paras[j]):
                 end = j
                 break
-    slice_start = start if include_heading else min(start + 1, end)
-    if slice_start >= end:
+    # 保存初始提取的结果，作为备用
+    original_slice_start = start if include_heading else min(start + 1, end)
+    if original_slice_start >= end:
         return None
 
     # 定义需要排除的关键词列表
-    # 在每个段落前后添加HTML的p标签
     exclude_keywords = ["如图所示", "如下表所示", "见下表", "如图", "见下图", "见下表"]
 
-    text = "\n".join([
-        f"<p>{para}</p>" for para in paras[slice_start:end]
-        if not (len(para) <= 20 and any(keyword in para for keyword in exclude_keywords))
-    ]).strip()
+    # 提取文本
+    def extract_text(s, e):
+        slice_s = s if include_heading else min(s + 1, e)
+        if slice_s >= e:
+            return ""
+        return "\n".join([
+            f"<p>{para}</p>" for para in paras[slice_s:e]
+            if not (len(para) <= 20 and any(keyword in para for keyword in exclude_keywords))
+        ]).strip()
+
+    # 获取初始文本
+    text = extract_text(start, end)
+    best_text = text  # 保存当前找到的最佳文本
+
+    # 如果初始文本长度小于100，可能不是所需的工程概况内容，尝试从当前位置之后继续寻找
+    if len(text) < 100:
+        # 从当前end位置开始寻找下一个可能的起始点
+        current_pos = end
+        while current_pos < n:
+            # 在剩余段落中寻找可能的起始点
+            next_start = -1
+            for i in range(current_pos, n):
+                # 可以基于一些关键词或模式来寻找新的起始点
+                if _RE_OV_KEYS.search(paras[i]) and '\t' not in paras[i]:
+                    next_start = i
+                    break
+
+            if next_start < 0:
+                break  # 没有找到更多可能的起始点
+
+            # 计算新的结束点
+            next_end = n
+            for j in range(next_start + 1, n):
+                if _RE_L2.match(paras[j]) or _RE_L1.match(paras[j]):
+                    next_end = j
+                    break
+
+            # 提取新文本并检查长度
+            new_text = extract_text(next_start, next_end)
+            if len(new_text) > len(best_text):
+                best_text = new_text
+                # 如果找到长度大于100的文本，就可以返回了
+                if len(best_text) >= 100:
+                    break
+
+            current_pos = next_end + 1
+
+        # 使用找到的最佳文本（可能还是原来的）
+        text = best_text
     return text or None
 
 
