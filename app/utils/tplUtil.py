@@ -23,6 +23,7 @@ from configs import app_config
 from configs.index import get_sankua_config, get_sankua_tuili_db_data
 from app.utils.tableUtil import render_table
 from app.config.field_rules import FIELD_RULES
+from app.config.extract_config import EXTRACT_CONFIG
 from app.services.home_service import apply_formula
 
 logger = logging.getLogger(__name__)
@@ -660,89 +661,69 @@ def tpl_tiqu_v8(tpl_content: str, file_infos: list, tiankong_data: dict, config_
     ctx = make_ctx_for_project_team(file_infos, scheme_type)
 
     auto_calc_data = {}
-    # 调高识别阈值，进一步降低误判，默认设置为 0.7
     if auto_keys:
-        # 1) 先处理现场勘察（site_survey_v6），需要提到跨越线路起始桩号和终止桩号，其结果写回 ctx，供后续插件使用
-        plugin_keys = set()
+        # 特殊配置优先处理
+        if scheme_type in EXTRACT_CONFIG:
+            plugins = EXTRACT_CONFIG.get(scheme_type, {}).get('plugins', {})
+            priorities = EXTRACT_CONFIG.get(scheme_type, {}).get('priorities', {})
+            # 遍历执行插件
+            for plugin_id, fields in plugins.items():
+                plug = REGISTRY.get(plugin_id)
+                if not plug:
+                    continue
 
-        # fields内容目前无实际指定作用，未来可优化整体逻辑
-        scheme_config = {
-            '跨输电线':  [
-                {
-                    'plugin_id': 'site_survey_v6',
-                    'fields': ['跨越地点设计风速', '跨越档档距']
-                },
-                {
-                    'plugin_id': 'line_sections_v1',
-                    'fields': []
-                }
-            ],
-            # 插件顺序不可随意改动，根据元素位置处理执行顺序
-            '跨高速': [
-                {
-                    'plugin_id': 'gao_su_site_survey_v6',
-                    'fields': ['跨越档档距']
-                },
-                {
-                    'plugin_id': 'gao_su_line_sections_v1',
-                    'fields': []
-                }
-            ],
-            '跨铁路': [
-                {
-                    'plugin_id': 'tie_lu_site_survey_v6',
-                    'fields': ['跨越地点设计风速', '跨越档档距']
-                },
-                {
-                    'plugin_id': 'tie_lu_line_sections_v1',
-                    'fields': []
-                }
-            ]
-        }
+                plugin_keys = plug.provides & auto_keys & set(fields)
+                if not plugin_keys:
+                    continue
 
-        if scheme_type in scheme_config:
-            for plugin_config in scheme_config[scheme_type]:
-                plug = REGISTRY.get(plugin_config['plugin_id'])
-                if plug:
-                    plugin_keys = plug.provides & auto_keys
-                    if plugin_keys:
-                        # 这里配置相关字段优先在某个插件执行，强制
-                        for field in plugin_config['fields']:
-                            auto_binding[field] = {'plugin': plugin_config['plugin_id']}
+                # 生成插件绑定变量
+                bindings = {key: {'plugin': plugin_id} for key in plugin_keys}
 
-                        plugin_data = detect_and_run_plugins_v2(
-                            file_infos, plugin_keys, binding=auto_binding, ctx=ctx, threshold=0.7
+                plugin_data = detect_and_run_plugins_v2(
+                    # 调高识别阈值，进一步降低误判，默认设置为 0.7
+                    file_infos, plugin_keys, binding=bindings, ctx=ctx, threshold=0.7
+                )
+
+                # 根据priorities优先级配置判断取值，key如果无旧值，直接赋值，如果已有值，再与配置项比对判断是否覆盖旧值
+                for key, new_value in plugin_data.items():
+                    if key not in auto_calc_data:
+                        # 如果旧值不存在，直接使用新值
+                        auto_calc_data[key] = new_value
+                        # 记录绑定关系
+                        auto_binding[key] = {'plugin': plugin_id}
+                    else:
+                        # 如果旧值已存在，根据优先级判断是否覆盖
+                        old_plugin_id = auto_binding.get(key, {}).get('plugin') if key in auto_binding else None
+                        new_plugin_id = plugin_id
+
+                        should_replace = _should_replace_by_priority(
+                            key, old_plugin_id, new_plugin_id, priorities
                         )
-                        plugin_data = fmt_param_data(plugin_data, fmt_config)
-                        auto_calc_data.update(plugin_data)
-                        ctx.update(plugin_data)
+                        if should_replace:
+                            auto_calc_data[key] = new_value
+                            auto_binding[key] = {'plugin': plugin_id}
 
-        # 2) 再跑剩余插件（含 line_sections_v1）
-        rest_keys = auto_keys - (plugin_keys - {"跨越档档距"})
-        if rest_keys:
-            # 跨越档档距取值优先级：杆塔明细表 > 现场勘察表
-            # 场景到插件ID的映射配置
-            scene_to_plugin = {
-                '跨输电线': 'tower_detail_v6',
-                '跨高速': 'gao_su_tower_detail_v6',
-                '跨铁路': 'tie_lu_tower_detail_v6',
-            }
-            tower_plugin_id = scene_to_plugin.get(scheme_type, 'tower_detail_v6')
-            auto_binding.update({
-                "跨越档档距": {"plugin": tower_plugin_id},
-            })
-            rest_data = detect_and_run_plugins_v2(
-                file_infos, rest_keys, binding=auto_binding, ctx=ctx, threshold=0.75
-            )
-            rest_data = fmt_param_data(rest_data, fmt_config)
-            auto_calc_data.update(rest_data)
+                ctx.update(auto_calc_data)
 
-        total_time = time.time() - total_start
-        logger.info(f"独立文件自动识别参数完成-end，总耗时: {total_time:.3f}秒")
-        # 格式化单位
+            # 处理完成后排除掉已获取到值的配置项
+            auto_keys = auto_keys - auto_calc_data.keys()
+            # 同时从auto_bindings中移除已获取到值的字段
+            for key in auto_calc_data.keys():
+                if key in auto_binding:
+                    del auto_binding[key]
+
+        rest_data = detect_and_run_plugins_v2(
+            file_infos, auto_keys, binding=auto_binding, ctx=ctx, threshold=0.75
+        )
+        auto_calc_data.update(rest_data)
+
+        # 统一格式化单位
         auto_calc_data = fmt_param_data(auto_calc_data, fmt_config)
         # 更新提取从固定文件提取到的参数
         sankua_dict.update(auto_calc_data)
+
+        total_time = time.time() - total_start
+        logger.info(f"独立文件自动识别参数完成-end，总耗时: {total_time:.3f}秒")
 
     # 4、格式和父文本处理
     # fwb_expression_map = {a.get('参数名称'):a.get('父文本格式') for a in sankua_config if a.get('参数名称') and a.get('父文本格式')}
@@ -1263,6 +1244,26 @@ def generic_request(
     except ValueError as e:
         logger.error(f"参数错误: {e}")
         return None
+
+def _should_replace_by_priority(key, old_plugin, new_plugin, priorities):
+    """判断是否应该用新插件值替换旧值"""
+    priority_config = priorities.get(key)
+    if not priority_config:
+        return True  # 无配置时默认覆盖
+
+    if isinstance(priority_config, str):
+        priority_list = [priority_config]
+    elif isinstance(priority_config, list):
+        priority_list = priority_config
+    else:
+        return True  # 配置不合理时默认覆盖
+
+    old_priority = priority_list.index(old_plugin) if old_plugin in priority_list else len(priority_list)
+    new_priority = priority_list.index(new_plugin) if new_plugin in priority_list else len(priority_list)
+
+    # 优先级数字越小优先级越高
+    return new_priority < old_priority
+
 if __name__ == '__main__':
     pass
 
