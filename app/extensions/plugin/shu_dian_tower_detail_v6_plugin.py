@@ -171,13 +171,13 @@ def run_tower_detail(file_info: dict, ctx: dict) -> Dict[str, Any]:
     """
     start_raw = (ctx or {}).get("跨越线路起始桩号")
     end_raw   = (ctx or {}).get("跨越线路终止桩号")
-    pulling_start_raw = (ctx or {}).get("牵张段起始桩号")
-    pulling_end_raw = (ctx or {}).get("牵张段终止桩号")
+    pulling_start_raw = (ctx or {}).get("放线段起始桩号")
+    pulling_end_raw = (ctx or {}).get("放线段终止桩号")
     if not start_raw or not end_raw or not pulling_start_raw or not pulling_end_raw:
         return {}  # 确保“现场勘察”先执行
 
     print(f"杆塔明细表----跨越线路起始桩号:{start_raw},跨越线路终止桩号:{end_raw}")
-    print(f"杆塔明细表----牵张段起始桩号:{pulling_start_raw},牵张段终止桩号:{pulling_end_raw}")
+    print(f"杆塔明细表----放线段起始桩号:{pulling_start_raw},放线段终止桩号:{pulling_end_raw}")
 
     path = resolve_local_docx_path(file_info)
     if not path:
