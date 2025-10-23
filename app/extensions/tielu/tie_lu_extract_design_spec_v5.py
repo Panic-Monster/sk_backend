@@ -10,13 +10,11 @@ from __future__ import annotations
 import json
 import re
 from typing import List, Dict, Tuple, Any, Optional
-import zipfile
-from xml.etree import ElementTree as ET
 
-from docx import Document
 from flask import current_app
 
 from app.config.prompt_engine import render_prompt, bind_canonical_after_merge
+from app.utils.docReadUtil import read_docx_to_lines_and_tables
 from app.utils.llm_client import LLMClient
 
 
@@ -25,110 +23,13 @@ from app.utils.llm_client import LLMClient
 
 
 # ================= 基础 =================
-def norm(s: str) -> str:
-    if not isinstance(s, str):
-        return ""
-    s = (s.replace("：", "：")
-           .replace(":", "：")
-           .replace("—", "-").replace("－", "-").replace("–", "-").replace("−", "-")  # 新增
-           .replace("～", "~")
-           .replace("／", "/")
-           .replace("×", "x"))
-    s = re.sub(r"[\u00A0\t ]+", " ", s)
-    return s.strip()
-
-def simp(s: str) -> str:
-    return re.sub(r"\s+", "", norm(s))
-
-def read_docx_to_lines_and_tables(doc_path: str) -> tuple[list[str], list[list[list[str]]]]:
-    doc = Document(doc_path)
-    lines: List[str] = []
-    tables: List[List[List[str]]] = []
-    
-    # 添加一个函数来判断一行数据是否可能是跨页表格的延续行
-    def is_continuation_row(row: List[str]) -> bool:
-        # 统计数字单元格的数量
-        numeric_count = 0
-        # 定义数字的正则表达式
-        num_pattern = re.compile(r'^[0-9]+(?:\.[0-9]+)?(?:[a-zA-Z%°])?$')
-        # 定义可能的型号或技术参数模式
-        model_pattern = re.compile(r'^[A-Za-z0-9\-\/]+$')
-        
-        # 检查每个单元格
-        for cell in row:
-            cell_clean = cell.strip()
-            if not cell_clean:
-                continue
-            # 如果单元格包含纯数字或带有单位的数字
-            if num_pattern.match(cell_clean):
-                numeric_count += 1
-            # 如果单元格包含疑似型号的内容
-            elif len(cell_clean) > 2 and model_pattern.match(cell_clean):
-                numeric_count += 1
-        
-        # 如果超过1/3的非空单元格是数字或疑似型号，则可能是延续行
-        non_empty_cells = sum(1 for cell in row if cell.strip())
-        if non_empty_cells == 0:
-            return False
-        
-        return numeric_count / non_empty_cells > 1/3
-
-    # 读取段落
-    for p in doc.paragraphs:
-        t = p.text.strip()
-        if t:
-            lines.append(norm(t))
-    
-    # 读取表格并处理跨页情况
-    for tb in doc.tables:
-        grid = []
-        for row in tb.rows:
-            row_vals = []
-            for cell in row.cells:
-                txt = "\n".join(norm(p.text) for p in cell.paragraphs if p.text.strip())
-                row_vals.append(txt)
-            grid.append(row_vals)
-        
-        # 判断是否需要合并到前一个表格
-        if tables and grid and len(grid) > 0 and is_continuation_row(grid[0]):
-            # 获取前一个表格的列数（取非空行的最大列数）
-            prev_valid_rows = [row for row in tables[-1] if any(cell.strip() for cell in row)]
-            if prev_valid_rows:
-                prev_max_cols = max(len(row) for row in prev_valid_rows)
-                # 获取当前grid的列数
-                current_cols = len(grid[0]) if grid else 0
-
-                # 如果当前表格的列数少于前一个表格
-                if current_cols < prev_max_cols:
-                    # 计算需要添加的列数
-                    cols_to_add = prev_max_cols - current_cols
-                    # 调整当前grid的每一行
-                    adjusted_grid = []
-                    for row in grid:
-                        adjusted_row = row.copy()
-                        # 每少一列，就将第一列复制一次到（第一列+1）列
-                        for i in range(cols_to_add):
-                            # 确保第一列存在
-                            if adjusted_row:
-                                # 在第一列后插入第一列的副本
-                                adjusted_row.insert(1, adjusted_row[0])
-                        adjusted_grid.append(adjusted_row)
-                    grid = adjusted_grid
-
-            # 合并到前一个表格
-            tables[-1].extend(grid)
-        else:
-            # 添加为新表格
-            tables.append(grid)
-    
-    return lines, tables
-
 def cleanup_value(v: str) -> str:
     if not v:
         return ""
     v = v.strip()
     v = re.sub(r"[，,。；;]+$", "", v)
     return v
+
 
 def uniq_keep_order(items: List[str]) -> List[str]:
     seen = set()
@@ -143,6 +44,7 @@ def uniq_keep_order(items: List[str]) -> List[str]:
         seen.add(kk)
         out.append(k)
     return out
+
 
 # ================= 正文提取（只文本） =================
 NUM = r"[0-9]+(?:\.[0-9]+)?"
@@ -184,6 +86,7 @@ RE_CONDUCTOR_CTX = [
 # 裸型号（文中随处出现也能抓）——兼容 6× 前缀
 RE_CONDUCTOR_ANY = re.compile(r"(?:\b(?:\d+\s*[x×]\s*)?)(" + PAT_CONDUCTOR_BASE_FLEX + r")\b", re.I)
 
+
 def extract_conductor_models(text: str) -> list[str]:
     """先语义锚点，后裸型号；去重保序"""
     cands: list[str] = []
@@ -195,10 +98,11 @@ def extract_conductor_models(text: str) -> list[str]:
     cands = [re.sub(r"\s+", "", x) for x in cands]
     return uniq_keep_order(cands)
 
+
 # —— 基础模式（主体，不含前后断言）——
 BASE_OPGW = r"OPGW[\-\s]*\d[0-9A-Za-z\.\(\)\/\-]*"
 BASE_ADSS = r"ADSS[\-\s]*\d[0-9A-Za-z\.\(\)\/\-]*"
-BASE_JLB  = r"JLB[0-9A-Z]*-?\d+(?:\.\d+)?"
+BASE_JLB = r"JLB[0-9A-Z]*-?\d+(?:\.\d+)?"
 
 # —— 带前后断言（避免把相邻英文拼进去）——
 RE_OPGW = re.compile(rf"(?<![A-Za-z0-9])({BASE_OPGW})(?![A-Za-z0-9])", re.I)
@@ -217,19 +121,24 @@ RE_ADSS_CTX = [
     re.compile(rf"(?:光缆|地线)[\s\S]{{0,20}}?(?:均?采用|采用|选用|为|型号为)[\s\S]{{0,30}}?({BASE_ADSS})", re.I),
 ]
 
+
 def _uniq(seq):  # 简版去重保序
-    seen = set(); out=[]
+    seen = set();
+    out = []
     for x in seq:
         k = (x or "").strip().lower()
         if k and k not in seen:
-            seen.add(k); out.append(x.strip())
+            seen.add(k);
+            out.append(x.strip())
     return out
+
 
 def extract_jlb_models(text: str) -> list[str]:
     cands = []
     for pat in RE_GW_CTX: cands += [m.group(1) for m in pat.finditer(text)]
     if not cands: cands += [m.group(1) for m in RE_GW_METAL.finditer(text)]
     return uniq_keep_order(cands)
+
 
 def extract_cable_models_in_order(text: str) -> list[str]:
     # 按出现顺序抓 OPGW/ADSS
@@ -247,6 +156,7 @@ def extract_cable_models_in_order(text: str) -> list[str]:
         items += [m.group(1) for m in RE_ADSS.finditer(text)]
     return uniq_keep_order(items)
 
+
 # ================= 表格口径 =================
 # 列头关键词
 COL_PATTERNS = {
@@ -263,8 +173,10 @@ COL_PATTERNS = {
 
 NUM_MM2 = re.compile(r"(" + NUM + r")\s*(?:mm2|mm²|mm\^?2)", re.I)
 
+
 def _normalize_model_for_match(m: str) -> str:
     return re.sub(r"[\s\-]", "", (m or "")).lower()
+
 
 def _row_contains_model(row: List[str], model_norm: str) -> bool:
     for cell in row:
@@ -273,6 +185,7 @@ def _row_contains_model(row: List[str], model_norm: str) -> bool:
         if model_norm in _normalize_model_for_match(cell):
             return True
     return False
+
 
 def _score_header_row(row: List[str]) -> int:
     hits = 0
@@ -287,6 +200,7 @@ def _score_header_row(row: List[str]) -> int:
                 if pat.search(s):
                     hits += 1
     return hits
+
 
 def _find_near_header(grid: List[List[str]], model_r: int, look_up: int = 6) -> Tuple[int | None, Dict[str, int]]:
     if not grid:
@@ -306,11 +220,13 @@ def _find_near_header(grid: List[List[str]], model_r: int, look_up: int = 6) -> 
             best_idx, best_hits, best_map = r_idx, score, colmap
     return best_idx, best_map
 
+
 def _first_number_mm2(s: str) -> str | None:
     if not s:
         return None
     m = NUM_MM2.search(s.replace(" ", ""))
     return m.group(1) if m else None
+
 
 def _prefer_total_in_block(grid: List[List[str]], start_r: int, col_idx: int, max_down: int = 4) -> str | None:
     """
@@ -343,7 +259,7 @@ def _prefer_total_in_block(grid: List[List[str]], start_r: int, col_idx: int, ma
     return None
 
 
-def _find_model_cells(grid: list[list[str]], model_norm: str) -> list[tuple[int,int]]:
+def _find_model_cells(grid: list[list[str]], model_norm: str) -> list[tuple[int, int]]:
     hits = []
     for r, row in enumerate(grid):
         for c, cell in enumerate(row):
@@ -353,10 +269,11 @@ def _find_model_cells(grid: list[list[str]], model_norm: str) -> list[tuple[int,
                 hits.append((r, c))
     return hits
 
+
 def _find_row_by_label(grid: list[list[str]], pat: re.Pattern, prefer_left=True) -> int | None:
     """返回匹配该行标签的行号；对左侧列命中给予优先"""
     best = None
-    best_score = 10**9
+    best_score = 10 ** 9
     for r, row in enumerate(grid):
         for c, cell in enumerate(row):
             if not cell:
@@ -366,6 +283,7 @@ def _find_row_by_label(grid: list[list[str]], pat: re.Pattern, prefer_left=True)
                 if score < best_score:
                     best, best_score = r, score
     return best
+
 
 # ================= 输出字段 =================
 PARAMS = [
@@ -392,10 +310,10 @@ PARAMS = [
 ROW_PATTERNS = {
     "总截面": re.compile(r"(?:计算)?\s*(?:总)?截面(?:积)?|面积.*", re.I),
     "外径": re.compile(r"(?:外径|直径)", re.I),
-    "弹性模量": re.compile(r"(?:综合)?\s*弹性(?:模量|系数)", re.I),             # 兼容 “弹性模量(GPa)”
+    "弹性模量": re.compile(r"(?:综合)?\s*弹性(?:模量|系数)", re.I),  # 兼容 “弹性模量(GPa)”
     "膨胀系数": re.compile(r"(?:线|温度)?\s*膨胀系(?:数)?|综合(?:线|温度)?膨胀系(?:数)?", re.I),  # 兼容 “线膨胀系数(10^-6/℃)”
-    "计算重量": re.compile(r"(?:单位质量|单位重量|计算质量|计算重量|单位长度重量)", re.I),      # 兼容 “单位质量(kg/km)”
-    "额定拉断力": re.compile(r"(?:额定|最小)?(?:破断)?拉断?力", re.I),            # 兼容 “最小拉断力(kN)”
+    "计算重量": re.compile(r"(?:单位质量|单位重量|计算质量|计算重量|单位长度重量)", re.I),  # 兼容 “单位质量(kg/km)”
+    "额定拉断力": re.compile(r"(?:额定|最小)?(?:破断)?拉断?力", re.I),  # 兼容 “最小拉断力(kN)”
     "安全系数": re.compile(r"安全系数", re.I),
     "最大使用张力": re.compile(r"最大(?:使用|运行|设计)(?:张力|应力)", re.I),
     "平均使用张力": re.compile(r"平均(?:使用|运行|设计)(?:张力|应力)", re.I),
@@ -421,6 +339,7 @@ def _pick_wind(text: str) -> str:
         return f"{m.group(1)}m/s"
     return ""
 
+
 def _pick_ice(text: str) -> str:
     m = RE_ICE_LIST.search(text)
     if m:
@@ -433,6 +352,7 @@ def _pick_ice(text: str) -> str:
     if m:
         return f"{m.group(1)}mm"
     return ""
+
 
 def remove_units_except_special_shapes(data: dict) -> dict:
     """
@@ -501,11 +421,11 @@ _SPLIT = re.compile(r"[、，,；;／/和与及]+")
 
 # 各字段的“别名键” (大小写/中英文都兜住)
 _FIELD_ALIASES = {
-    "build":     ["build","建设单位","建设单位名称","建设管理单位","建设管理单位名称","业主单位","业主单位名称"],
-    "design":    ["design","设计单位","设计单位名称","勘测设计单位","勘测设计研究院"],
-    "supervise": ["supervise","监理单位","监理单位名称","工程监理单位","监理方"],
-    "construct": ["construct","施工单位","施工单位名称","承建单位","承包单位","安装单位","送变电工程公司"],
-    "operate":   ["operate","运行单位","运行单位名称","运维单位","运检单位","运行维护单位"]
+    "build": ["build", "建设单位", "建设单位名称", "建设管理单位", "建设管理单位名称", "业主单位", "业主单位名称"],
+    "design": ["design", "设计单位", "设计单位名称", "勘测设计单位", "勘测设计研究院"],
+    "supervise": ["supervise", "监理单位", "监理单位名称", "工程监理单位", "监理方"],
+    "construct": ["construct", "施工单位", "施工单位名称", "承建单位", "承包单位", "安装单位", "送变电工程公司"],
+    "operate": ["operate", "运行单位", "运行单位名称", "运维单位", "运检单位", "运行维护单位"]
 }
 
 
@@ -526,12 +446,15 @@ def _clean_orgs(line: str) -> List[str]:
         if _ORG_LIKE.search(p):
             out.append(p)
     # 去重保序
-    seen = set(); uniq = []
+    seen = set();
+    uniq = []
     for x in out:
         k = re.sub(r"\s+", "", x).lower()
         if not k or k in seen: continue
-        seen.add(k); uniq.append(re.sub(r"\s+", "", x))
+        seen.add(k);
+        uniq.append(re.sub(r"\s+", "", x))
     return uniq
+
 
 def collect_org_candidates(text: str) -> Tuple[str, Dict[str, List[str]]]:
     """
@@ -547,13 +470,14 @@ def collect_org_candidates(text: str) -> Tuple[str, Dict[str, List[str]]]:
 
     # ① 锚点块（优先）
     anchor = re.compile(r"(参建单位|参建单位及建设期限|建设单位、施工单位及建设年限|建设单位、施工单位及建设期限)")
-    roles = {"建设单位":"建设单位", "设计单位":"设计单位", "监理单位":"监理单位", "施工单位":"施工单位", "运行单位":"运行单位"}
+    roles = {"建设单位": "建设单位", "设计单位": "设计单位", "监理单位": "监理单位", "施工单位": "施工单位",
+             "运行单位": "运行单位"}
     block_found = False
     for i, ln in enumerate(lines):
         if anchor.search(ln):
             block_found = True
             window_lines.append(ln)
-            for j in range(i+1, min(i+20, len(lines))):
+            for j in range(i + 1, min(i + 20, len(lines))):
                 row = lines[j]
                 window_lines.append(row)
                 m = re.match(r"^(建设单位|设计单位|监理单位|施工单位|运行单位)\s*[:：]\s*(.+)$", row)
@@ -577,15 +501,18 @@ def collect_org_candidates(text: str) -> Tuple[str, Dict[str, List[str]]]:
 
     # 候选去重
     for k, v in cands.items():
-        seen=set(); tmp=[]
+        seen = set();
+        tmp = []
         for x in v:
-            kk=x.lower()
+            kk = x.lower()
             if kk in seen: continue
-            seen.add(kk); tmp.append(x)
-        cands[k]=tmp
+            seen.add(kk);
+            tmp.append(x)
+        cands[k] = tmp
 
     window_text = "\n".join(window_lines[:80])  # 控制窗口大小
     return window_text, cands
+
 
 def build_window(lines: list[str],
                  triggers: list[str],
@@ -602,13 +529,13 @@ def build_window(lines: list[str],
     # A) 触发词邻近
     for i, ln in enumerate(lines):
         if any(t in ln for t in triggers):
-            for j in range(max(0, i-before), min(len(lines), i+after+1)):
+            for j in range(max(0, i - before), min(len(lines), i + after + 1)):
                 hit_idx.add(j)
     # B) 正则邻近
     if regexes:
         for i, ln in enumerate(lines):
             if any((p.search(ln) if hasattr(p, "search") else False) for p in regexes):
-                for j in range(max(0, i-before), min(len(lines), i+after+1)):
+                for j in range(max(0, i - before), min(len(lines), i + after + 1)):
                     hit_idx.add(j)
 
     if not hit_idx:
@@ -616,6 +543,7 @@ def build_window(lines: list[str],
     else:
         text = "\n".join(lines[i] for i in sorted(hit_idx))
     return text[:max_chars]
+
 
 def extract_orgs_via_llm(text: str, app_config: dict) -> dict:
     """
@@ -641,6 +569,7 @@ def extract_orgs_via_llm(text: str, app_config: dict) -> dict:
         "运行单位名称": out.get("运行单位", "")
     }
 
+
 def _ensure_list(v: Any) -> List[str]:
     """把 v 变成字符串列表（支持 str/ list[ str | dict ]）"""
     if v is None: return []
@@ -648,7 +577,7 @@ def _ensure_list(v: Any) -> List[str]:
         parts = [x.strip() for x in _SPLIT.split(v) if x.strip()]
         return parts or ([v.strip()] if v.strip() else [])
     if isinstance(v, list):
-        out=[]
+        out = []
         for it in v:
             if isinstance(it, str):
                 out.extend(_ensure_list(it))
@@ -658,27 +587,30 @@ def _ensure_list(v: Any) -> List[str]:
         return out
     return []
 
+
 def _clean_org_names(items: List[str]) -> List[str]:
     """归一“待定”、滤掉叙述性片段、去重"""
-    out=[]
-    seen=set()
+    out = []
+    seen = set()
     for p in items:
-        p=p.strip()
+        p = p.strip()
         if not p:
             continue
         if _TBD.search(p):
-            val="待定"
+            val = "待定"
         else:
             # 只保留像机构名的内容，丢掉“严格遵照执行/运行阶段应…”这类叙述
             if not _ORG_LIKE.search(p):
                 continue
-            val=re.sub(r"\s+", "", p)   # 去内部多余空格，便于去重
-        key=val.lower()
+            val = re.sub(r"\s+", "", p)  # 去内部多余空格，便于去重
+        key = val.lower()
         if key not in seen:
-            seen.add(key); out.append(val)
+            seen.add(key);
+            out.append(val)
     # 如果同时有“待定”和真实机构，只保留真实机构
-    real=[x for x in out if x not in ("待定","暂定")]
+    real = [x for x in out if x not in ("待定", "暂定")]
     return real or out
+
 
 def coerce_orgs_schema(llm_json_obj: Any) -> Dict[str, List[str]]:
     """
@@ -693,8 +625,10 @@ def coerce_orgs_schema(llm_json_obj: Any) -> Dict[str, List[str]]:
         except Exception:
             m = re.search(r"\{.*\}", s, flags=re.S)
             if m:
-                try: llm_json_obj = json.loads(m.group(0))
-                except Exception: llm_json_obj = {}
+                try:
+                    llm_json_obj = json.loads(m.group(0))
+                except Exception:
+                    llm_json_obj = {}
             else:
                 llm_json_obj = {}
 
@@ -709,7 +643,7 @@ def coerce_orgs_schema(llm_json_obj: Any) -> Dict[str, List[str]]:
             v = data.get(name)
             if v is None and isinstance(data, dict):
                 # 有些模型会包在 data / result / output 等字段里
-                for box in ("data","result","output","response"):
+                for box in ("data", "result", "output", "response"):
                     if isinstance(data.get(box), dict):
                         v = data[box].get(name)
                         if v is not None: break
@@ -718,9 +652,11 @@ def coerce_orgs_schema(llm_json_obj: Any) -> Dict[str, List[str]]:
 
     return result
 
+
 def extract_org_fields_for_doc(text: str) -> dict:
     app_config = current_app.config.copy()
     return extract_orgs_via_llm(text, app_config)
+
 
 def extract(doc_path: str) -> Dict[str, str]:
     lines, tables = read_docx_to_lines_and_tables(doc_path)
@@ -744,7 +680,8 @@ def extract(doc_path: str) -> Dict[str, str]:
 
             if temp_vals:
                 # 检查是否有有效参数值（至少有一个关键参数不为空）
-                if any(temp_vals.get(k) for k in ["总截面", "外径", "弹性模量", "膨胀系数", "计算重量", "额定拉断力", "安全系数"]):
+                if any(temp_vals.get(k) for k in
+                       ["总截面", "外径", "弹性模量", "膨胀系数", "计算重量", "额定拉断力", "安全系数"]):
                     out["导线型号"] = conductor
                     out["导线总截面"] = temp_vals.get("总截面", "")
                     out["导线外径"] = temp_vals.get("外径", "")
@@ -764,7 +701,6 @@ def extract(doc_path: str) -> Dict[str, str]:
             # 如果遍历完所有型号都没有找到有效参数，使用第一个导线型号作为默认
             out["导线型号"] = conductors[0]
 
-
     # 地线：优先 JLB…，否则退 OPGW/ADSS
     jlbs = extract_jlb_models(text)
     cables = extract_cable_models_in_order(text)
@@ -778,7 +714,6 @@ def extract(doc_path: str) -> Dict[str, str]:
     #     out["光缆1型号"] = cables[0]
     #     if len(cables) >= 2:
     #         out["光缆2型号"] = cables[1]
-
 
     # 光缆参数
     if out["光缆型号"]:
@@ -819,16 +754,17 @@ def extract(doc_path: str) -> Dict[str, str]:
     #         out["光缆2安全系数"] = vals.get("安全系数", "")
 
     # 施工单位名称、建设管理单位名称、 设计单位名称、监理单位名称
-    org_str =  extract_org_fields_for_doc(text)
+    org_str = extract_org_fields_for_doc(text)
     out.update(org_str)
     # 去除单位
     out = remove_units_except_special_shapes(out)
     # 这里统一计算书单位，主要是根据 导线计算重量_单位 kg/km  反算 导线计算重量
-    _weight =  normalize_conductor_weight(out)
+    _weight = normalize_conductor_weight(out)
     return out
 
 
 _NUM_RE = re.compile(r"[-+]?\d+(?:\.\d+)?")
+
 
 def _parse_number(val: Any) -> Optional[float]:
     """从字符串/数字中提取数值（去除逗号、空格、中文逗号等）。"""
@@ -839,6 +775,7 @@ def _parse_number(val: Any) -> Optional[float]:
     s = str(val).strip().replace(",", "").replace("，", "").replace(" ", "")
     m = _NUM_RE.search(s)
     return float(m.group(0)) if m else None
+
 
 def _norm_unit_tokens(u: str) -> tuple[Optional[str], Optional[str]]:
     """
@@ -884,12 +821,13 @@ def _norm_unit_tokens(u: str) -> tuple[Optional[str], Optional[str]]:
                 break
     return mass, length
 
+
 def normalize_conductor_weight(
-    out: Dict[str, Any],
-    weight_key: str = "导线计算重量",
-    unit_key: str = "导线计算重量_单位",
-    target_unit: str = "kg/km",
-    decimals: Optional[int] = 2,
+        out: Dict[str, Any],
+        weight_key: str = "导线计算重量",
+        unit_key: str = "导线计算重量_单位",
+        target_unit: str = "kg/km",
+        decimals: Optional[int] = 2,
 ) -> Dict[str, Any]:
     """
     将 out[weight_key] 按 out[unit_key] 统一换算为 kg/km，并把 out[unit_key] 设为 'kg/km'。
@@ -919,7 +857,7 @@ def normalize_conductor_weight(
     # “每长度”从 /m 或 /km 转到 /km
     length_factor = {
         "km": 1.0,
-        "m": 1000.0,   # x per m -> x * 1000 per km
+        "m": 1000.0,  # x per m -> x * 1000 per km
     }[len_u]
 
     v_kg_per_km = val * mass_factor * length_factor
@@ -936,6 +874,7 @@ def normalize_conductor_weight(
 # 1) 新增：单位提取工具 & 行+列查找
 UNIT_IN_PARENS = re.compile(r"[（(]\s*([^()（）]+?)\s*[)）]")
 
+
 def _extract_unit_from_label(label_text: str) -> str:
     # 从“标签单元格”中提取单位，如 '计算重量（kg/km）' -> 'kg/km'
     if not label_text:
@@ -943,10 +882,12 @@ def _extract_unit_from_label(label_text: str) -> str:
     m = UNIT_IN_PARENS.search(label_text)
     return (m.group(1) or "").strip() if m else ""
 
-def _find_row_and_label_col(grid: list[list[str]], pat: re.Pattern, prefer_left=True) -> tuple[int|None, int|None, str]:
+
+def _find_row_and_label_col(grid: list[list[str]], pat: re.Pattern, prefer_left=True) -> tuple[
+    int | None, int | None, str]:
     # 返回匹配该行标签的 (行号, 列号, 标签文本)；对左侧列命中给予优先
     best = (None, None, "")
-    best_score = 10**9
+    best_score = 10 ** 9
     for r, row in enumerate(grid):
         for c, cell in enumerate(row):
             if not cell:
@@ -958,11 +899,13 @@ def _find_row_and_label_col(grid: list[list[str]], pat: re.Pattern, prefer_left=
                     best_score = score
     return best
 
+
 # 2) 小改：支持“计算截面(无‘面积’字样)”；其余保持不变
 ROW_PATTERNS.update({
     # "总截面": re.compile(r"(?:计算)?\s*截面(?:积)?|总截面", re.I),
     "_截面积块": re.compile(r"计算?\s*截面(?:积)?", re.I),
 })
+
 
 # 3) 小改：截面积块取值逻辑更稳健（优先“总/合计”，否则块内最后一个数字；不再强依赖 mm² 出现在单元格里）
 def _first_number_any(s: str) -> str | None:
@@ -971,7 +914,10 @@ def _first_number_any(s: str) -> str | None:
     m = re.search(NUM, (s or "").replace(" ", ""))
     return m.group(0) if m else None
 
+
 _STOP_AFTER_BLOCK = re.compile(r"(外径|直径|弹性模量|膨胀|最大使用应力|平均运行应力|计算重量|拉断力|安全系数)", re.I)
+
+
 def _find_total_in_block(grid: list[list[str]], start_r: int, col_j: int, max_down: int = 4) -> str | None:
     # 仅在 '计算截面(积)' 块内部扫描；优先“总/合计”，否则取块内该列最后一个数字
     # 1) 找“总/合计”
@@ -1002,16 +948,18 @@ def _find_total_in_block(grid: list[list[str]], start_r: int, col_j: int, max_do
     return None
 
 
-
 # === Delta Patch for extract_design_spec_v3.py (safe, minimal) ===
 # Place this block **after** your previous patch helpers (UNIT_IN_PARENS, _find_row_and_label_col, etc.)
 
 # 0) Strengthen '_总行' to recognize '总截面/总截面积'
 ROW_PATTERNS["_总行"] = re.compile(r"(总截面|总截面积|合计|\b总\b)", re.I)
-def _find_row_and_label_col_strict(grid: list[list[str]], pats: list[re.Pattern], forbid: re.Pattern|None=None) -> tuple[int|None, int|None, str]:
+
+
+def _find_row_and_label_col_strict(grid: list[list[str]], pats: list[re.Pattern], forbid: re.Pattern | None = None) -> \
+tuple[int | None, int | None, str]:
     # Like _find_row_and_label_col, but tries patterns in order and forbids labels that match 'forbid'
     best = (None, None, "")
-    best_score = 10**9
+    best_score = 10 ** 9
     for pat in pats:
         for r, row in enumerate(grid):
             for c, cell in enumerate(row):
@@ -1026,16 +974,19 @@ def _find_row_and_label_col_strict(grid: list[list[str]], pats: list[re.Pattern]
             break
     return best
 
+
 def _is_gen_times_diameter_label(s: str) -> bool:
     # Match '根×直径' / '股×直径' / '根数×直径' / '根数/直径' / '股数×直径' etc.
     # Accept separators: × x * / ／
     return bool(re.search(r"(根|股|根数|股数)\s*(?:[×x*/／]|/)\s*直径", s or "", re.I))
 
+
 def _is_gen_times_diameter_like(s: str) -> bool:
     # Also treat labels containing both '根|股' and '直径' with a non-word separator as 'like'
     return bool(re.search(r"(根|股|根数|股数).{0,6}直径", s or "", re.I))
 
-def _prefer_outer_diameter_row(grid: list[list[str]], j: int) -> tuple[int|None, str]:
+
+def _prefer_outer_diameter_row(grid: list[list[str]], j: int) -> tuple[int | None, str]:
     # Prefer rows whose labels are (计算外径|外径|^直径\(mm\)$), but exclude any '根/股×直径' like labels.
     candidates: list[tuple[int, str, int]] = []
     pri_patterns = [
@@ -1061,6 +1012,7 @@ def _prefer_outer_diameter_row(grid: list[list[str]], j: int) -> tuple[int|None,
     rpick, lbl, _ = candidates[0]
     return (rpick, lbl)
 
+
 def _value_looks_like_outer_diameter_scalar(v: str) -> bool:
     s = (v or "").strip()
     if not s:
@@ -1079,7 +1031,8 @@ def extract_by_model_from_tables(tables: list[list[list[str]]], model: str) -> d
     if not model:
         return {}
 
-    wanted_keys = ["总截面", "外径", "弹性模量", "膨胀系数", "计算重量", "额定拉断力", "安全系数", "最大使用张力", "平均使用张力"]
+    wanted_keys = ["总截面", "外径", "弹性模量", "膨胀系数", "计算重量", "额定拉断力", "安全系数", "最大使用张力",
+                   "平均使用张力"]
     filled = {k: False for k in wanted_keys}
     result: dict[str, str] = {}
 
@@ -1240,9 +1193,9 @@ def extract_by_model_from_tables(tables: list[list[list[str]]], model: str) -> d
             break
 
     return result
+
+
 # === End of Delta Patch ===
-
-
 
 
 def process_tension_values(result, rated_force_field, target_fields):
@@ -1258,7 +1211,7 @@ def process_tension_values(result, rated_force_field, target_fields):
     rated_breaking_force_str = result.get(rated_force_field, "").strip()
     rated_breaking_force = None
     import re
-    
+
     # 尝试提取额定拉断力的数字部分
     match = re.search(r'([0-9.]+)', rated_breaking_force_str)
     if match:
@@ -1266,23 +1219,23 @@ def process_tension_values(result, rated_force_field, target_fields):
             rated_breaking_force = float(match.group(1))
         except ValueError:
             pass
-    
+
     # 处理每个目标字段
     for field in target_fields:
         # 获取字段值（可能是具体数值或百分比）
         field_value = result.get(field, "").strip()
-        
+
         # 如果已经有不含百分号的具体数值，则保持不变
         if field_value and '%' not in field_value:
             # 检查是否包含数字
             if re.search(r'[0-9]', field_value):
                 continue  # 已有具体数值，跳过处理
-        
+
         # 如果是百分比或者没有值，尝试在内部临时存储中查找
         # 使用特殊键存储临时找到的百分比值
         percentage_key = f"{field}_percentage"
         percentage_value = result.get(percentage_key, "").strip()
-        
+
         # 如果有百分比值且有额定拉断力，则计算实际力值
         if percentage_value and '%' in percentage_value and rated_breaking_force is not None:
             # 提取百分比数字
@@ -1309,22 +1262,3 @@ if __name__ == "__main__":
     print(json.dumps(extract(sample), ensure_ascii=False, indent=2))
     # sample1 = r"E:\company\code\sk_backend\app\static\青豫线\架线施工方案\3.青豫甘1标架线施工方案9月15日.docx"
     # print(json.dumps(extract(sample1), ensure_ascii=False, indent=2))
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

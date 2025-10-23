@@ -8,13 +8,13 @@
 """
 
 from __future__ import annotations
-import re
-import json
-from typing import List, Dict, Tuple, Optional, Mapping
 
-from docx import Document
+import json
+import re
+from typing import List, Dict, Optional, Mapping
 
 from app.config.prompt_engine import render_prompt, reconcile_models
+from app.utils.docReadUtil import read_docx_to_lines_and_tables
 from app.utils.llm_client import LLMClient
 
 try:
@@ -22,51 +22,27 @@ try:
 except Exception:
     current_app = None
 
+
 # ------------------------- 基础工具 -------------------------
-
-def norm(s: str) -> str:
-    if not isinstance(s, str):
-        return ""
-    s = (s.replace("—", "-").replace("－", "-").replace("–", "-").replace("−", "-")
-           .replace("～", "~").replace("／", "/").replace("×", "x")
-           .replace("\u00A0", " ").replace("\t", " "))
-    s = re.sub(r"[ ]+", " ", s)
-    return s.strip()
-
-def read_docx_to_lines_and_tables(doc_path: str) -> tuple[list[str], list[list[list[str]]]]:
-    doc = Document(doc_path)
-    lines: List[str] = []
-    tables: List[List[List[str]]] = []
-    for p in doc.paragraphs:
-        t = p.text.strip()
-        if t:
-            lines.append(norm(t))
-    for tb in doc.tables:
-        grid = []
-        for row in tb.rows:
-            row_vals = []
-            for cell in row.cells:
-                txt = "\n".join(norm(p.text) for p in cell.paragraphs if p.text.strip())
-                row_vals.append(txt)
-            grid.append(row_vals)
-        tables.append(grid)
-    return lines, tables
-
 def uniq_keep_order(items: List[str]) -> List[str]:
-    seen = set(); out=[]
+    seen = set();
+    out = []
     for x in items:
         k = (x or "").strip()
         if not k: continue
         kk = re.sub(r"[\s\-]", "", k.lower())
         if kk in seen: continue
-        seen.add(kk); out.append(k.strip())
+        seen.add(kk);
+        out.append(k.strip())
     return out
+
 
 def cleanup_value(v: str) -> str:
     if not v: return ""
     v = v.strip()
     v = re.sub(r"[，,。；;、]+$", "", v)
     return v
+
 
 # ------------------------- 文本：风速 / 覆冰 -------------------------
 
@@ -87,6 +63,8 @@ RE_ICE_SINGLE = re.compile(
     r"覆冰厚度(?:(?:为|[:：]|取值为|取值|约)\s*|.{0,12}?)(" + NUM + r")\s*(?:mm|毫米)",
     re.I,
 )
+
+
 def pick_wind(text: str) -> str:
     m = RE_WIND_LIST.search(text)
     if m:
@@ -99,6 +77,7 @@ def pick_wind(text: str) -> str:
     if m:
         return f"{m.group(1)}m/s"
     return ""
+
 
 def pick_ice(text: str) -> str:
     m = RE_ICE_LIST.search(text)
@@ -113,15 +92,22 @@ def pick_ice(text: str) -> str:
         return f"{m.group(1)}mm"
     return ""
 
+
 # ------------------------- 文本：型号候选（导线/地线/光缆） -------------------------
 
 # —— 导线 —— #
 PAT_CONDUCTOR_BASE_FLEX = r"JL\s*\d?\s*/\s*G\s*\d\s*A\s*-\s*\d+\s*/\s*\d+"
 RE_CONDUCTOR_CTX = [
-    re.compile(r"导线[\s\S]{0,40}?(?:均?采用|采用|选用|为|型号为)[\s\S]{0,60}?(?:\d+\s*[x×]\s*)?(" + PAT_CONDUCTOR_BASE_FLEX + r")", re.I),
-    re.compile(r"(?:采用|选用)[\s\S]{0,30}?(?:\d+\s*[x×]\s*)?(" + PAT_CONDUCTOR_BASE_FLEX + r")[\s\S]{0,20}?型?钢芯铝绞线", re.I),
+    re.compile(
+        r"导线[\s\S]{0,40}?(?:均?采用|采用|选用|为|型号为)[\s\S]{0,60}?(?:\d+\s*[x×]\s*)?(" + PAT_CONDUCTOR_BASE_FLEX + r")",
+        re.I),
+    re.compile(
+        r"(?:采用|选用)[\s\S]{0,30}?(?:\d+\s*[x×]\s*)?(" + PAT_CONDUCTOR_BASE_FLEX + r")[\s\S]{0,20}?型?钢芯铝绞线",
+        re.I),
     re.compile(r"(" + PAT_CONDUCTOR_BASE_FLEX + r")", re.I),
 ]
+
+
 def extract_conductor_models(text: str) -> list[str]:
     cands: list[str] = []
     for pat in RE_CONDUCTOR_CTX:
@@ -129,9 +115,11 @@ def extract_conductor_models(text: str) -> list[str]:
     cands = [re.sub(r"\s+", "", x) for x in cands]
     return uniq_keep_order(cands)
 
+
 # —— 地线（金属）：前缀白名单 + 语义就近 —— #
 try:
     from flask import current_app
+
     _METAL_PREFIXES = current_app.config.get("METAL_GROUND_PREFIXES", ["JLB"])
 except Exception:
     _METAL_PREFIXES = ["JLB"]
@@ -147,6 +135,7 @@ RE_GW_METAL_CTX = re.compile(r"([A-Z][A-Z0-9\-\.]{2,})\s*型?\s*铝包钢绞线"
 # 反向过滤：像 JL1/G3A-1250/70 这种是导线，不允许进地线候选
 RE_CONDUCTOR_LIKE = re.compile(r"JL\s*\d+\s*/\s*G", re.I)
 
+
 def extract_metal_ground_models(text: str) -> list[str]:
     out = []
     out += [m.group(1) for m in RE_GW_METAL.finditer(text)]
@@ -155,16 +144,20 @@ def extract_metal_ground_models(text: str) -> list[str]:
     out = [x for x in out if not RE_CONDUCTOR_LIKE.search(x)]
     return uniq_keep_order(out)
 
+
 # —— 光缆 —— #
 BASE_OPGW = r"OPGW[\-\s]*\d[0-9A-Za-z\.\(\)\/\-]*"
 BASE_ADSS = r"ADSS[\-\s]*\d[0-9A-Za-z\.\(\)\/\-]*"
 RE_OPGW = re.compile(rf"({BASE_OPGW})", re.I)
 RE_ADSS = re.compile(rf"({BASE_ADSS})", re.I)
+
+
 def extract_cable_models_in_order(text: str) -> list[str]:
     items = []
     items += [m.group(1) for m in RE_OPGW.finditer(text)]
     items += [m.group(1) for m in RE_ADSS.finditer(text)]
     return uniq_keep_order(items)
+
 
 # ------------------------- 表格：按“型号列 + 行标签”取值 -------------------------
 ROW_PATTERNS = {
@@ -180,10 +173,12 @@ ROW_PATTERNS = {
 }
 NUM_MM2 = re.compile(r"(" + NUM + r")\s*(?:mm2|mm²|mm\^?2)", re.I)
 
+
 def _normalize_model_for_match(m: str) -> str:
     return re.sub(r"[\s\-]", "", (m or "")).lower()
 
-def _find_model_cells(grid: list[list[str]], model_norm: str) -> list[tuple[int,int]]:
+
+def _find_model_cells(grid: list[list[str]], model_norm: str) -> list[tuple[int, int]]:
     hits = []
     for r, row in enumerate(grid):
         for c, cell in enumerate(row):
@@ -192,8 +187,10 @@ def _find_model_cells(grid: list[list[str]], model_norm: str) -> list[tuple[int,
                 hits.append((r, c))
     return hits
 
+
 def _find_row_by_label(grid: list[list[str]], pat: re.Pattern, prefer_left=True) -> int | None:
-    best = None; best_score = 10**9
+    best = None;
+    best_score = 10 ** 9
     for r, row in enumerate(grid):
         for c, cell in enumerate(row):
             if not cell: continue
@@ -202,6 +199,7 @@ def _find_row_by_label(grid: list[list[str]], pat: re.Pattern, prefer_left=True)
                 if score < best_score:
                     best, best_score = r, score
     return best
+
 
 def _find_total_in_block(grid, start_r: int, col_j: int, max_down: int = 8) -> str | None:
     """
@@ -243,10 +241,11 @@ def _find_total_in_block(grid, start_r: int, col_j: int, max_down: int = 8) -> s
         return cand[-1]
     return None
 
+
 def extract_by_model_from_tables(
-    tables: list[list[list[str]]],
-    model: str,
-    header_hint: str | None = None
+        tables: list[list[list[str]]],
+        model: str,
+        header_hint: str | None = None
 ) -> dict[str, str]:
     """
     按“型号列”回表取参数（更稳的新实现）
@@ -266,6 +265,7 @@ def extract_by_model_from_tables(
         return re.sub(r"\s*-\s*", "-", s)
 
     SPLIT_PREFIX = re.compile(r"^\s*\d+\s*[x×X]\s*", re.I)  # 2x/6×
+
     def _base_model(s: str) -> str:
         return SPLIT_PREFIX.sub("", _norm_cell(s).strip())
 
@@ -300,7 +300,7 @@ def extract_by_model_from_tables(
         return False
 
     def _find_row_by_label(grid: list[list[str]], pat: re.Pattern) -> int | None:
-        best, best_c = None, 10**9
+        best, best_c = None, 10 ** 9
         for r, row in enumerate(grid):
             for c, cell in enumerate(row):
                 if cell and pat.search(cell):
@@ -356,8 +356,6 @@ def extract_by_model_from_tables(
         if col_hits:
             return max(col_hits.items(), key=lambda kv: kv[1])[0]
         return None
-
-
 
     # ---------- 开始回表 ----------
     wanted = ["总截面", "外径", "弹性模量", "膨胀系数", "计算重量", "额定拉断力", "安全系数"]
@@ -426,12 +424,14 @@ def extract_by_model_from_tables(
 
     return result
 
+
 # == NEW: 严格模式的“总截面”获取 ==
 def find_total_area_value_strict(grid: List[List[str]], col_j: int) -> Optional[str]:
     """
     只在“总截面行 / 截面积块附近”取值；无则返回空串。
     不使用“整列最后一个数字”的兜底，避免取到 100 这类误值。
     """
+
     def _val(r: int) -> str:
         return cleanup_value(grid[r][col_j]) if (0 <= r < len(grid) and col_j < len(grid[r])) else ""
 
@@ -455,6 +455,7 @@ def find_total_area_value_strict(grid: List[List[str]], col_j: int) -> Optional[
                     return v
     # 没有就返回空
     return None
+
 
 # --- INSERT after _find_total_in_block(...): helper for robust "总截面" ---
 def find_total_area_value(grid: List[List[str]], col_j: int) -> Optional[str]:
@@ -510,6 +511,8 @@ def find_total_area_value(grid: List[List[str]], col_j: int) -> Optional[str]:
         if cand:
             return cand[-1]
     return None
+
+
 # --- END INSERT ---
 
 
@@ -530,13 +533,13 @@ def build_window(lines: list[str],
     # A) 触发词邻近
     for i, ln in enumerate(lines):
         if any(t in ln for t in triggers):
-            for j in range(max(0, i-before), min(len(lines), i+after+1)):
+            for j in range(max(0, i - before), min(len(lines), i + after + 1)):
                 hit_idx.add(j)
     # B) 正则邻近
     if regexes:
         for i, ln in enumerate(lines):
             if any((p.search(ln) if hasattr(p, "search") else False) for p in regexes):
-                for j in range(max(0, i-before), min(len(lines), i+after+1)):
+                for j in range(max(0, i - before), min(len(lines), i + after + 1)):
                     hit_idx.add(j)
 
     if not hit_idx:
@@ -544,6 +547,7 @@ def build_window(lines: list[str],
     else:
         text = "\n".join(lines[i] for i in sorted(hit_idx))
     return text[:max_chars]
+
 
 # ------------------------- 主流程 -------------------------
 
@@ -555,9 +559,12 @@ PARAMS = [
     "地线型号",
     "地线总截面", "地线外径", "地线弹性模量", "地线膨胀系数",
     "地线计算重量", "地线额定拉断力", "地线安全系数",
-    "光缆1型号", "光缆1总截面", "光缆1外径", "光缆1弹性模量", "光缆1膨胀系数", "光缆1计算重量", "光缆1额定拉断力", "光缆1安全系数",
-    "光缆2型号", "光缆2总截面", "光缆2外径", "光缆2弹性模量", "光缆2膨胀系数", "光缆2计算重量", "光缆2额定拉断力", "光缆2安全系数",
+    "光缆1型号", "光缆1总截面", "光缆1外径", "光缆1弹性模量", "光缆1膨胀系数", "光缆1计算重量", "光缆1额定拉断力",
+    "光缆1安全系数",
+    "光缆2型号", "光缆2总截面", "光缆2外径", "光缆2弹性模量", "光缆2膨胀系数", "光缆2计算重量", "光缆2额定拉断力",
+    "光缆2安全系数",
 ]
+
 
 def extract(doc_path: str, use_llm: bool = True) -> Dict[str, str]:
     lines, tables = read_docx_to_lines_and_tables(doc_path)
@@ -570,8 +577,8 @@ def extract(doc_path: str, use_llm: bool = True) -> Dict[str, str]:
 
     # 2) 文本：规则候选
     cond_regex = extract_conductor_models(text)
-    gw_regex   = extract_metal_ground_models(text)
-    cab_regex  = extract_cable_models_in_order(text)
+    gw_regex = extract_metal_ground_models(text)
+    cab_regex = extract_cable_models_in_order(text)
     regex_candidates: Mapping[str, List[str]] = {
         "conductor_candidates": cond_regex,
         "ground_candidates": gw_regex,
@@ -582,8 +589,9 @@ def extract(doc_path: str, use_llm: bool = True) -> Dict[str, str]:
     llm_obj: dict = {}
     if use_llm:
         win_text = "\n".join([
-            build_window(lines, ["导线","采用","型号"], RE_CONDUCTOR_CTX, max_chars=4000),
-            build_window(lines, ["地线","铝包钢","OPGW","ADSS","光缆","采用"], [RE_GW_METAL, RE_GW_METAL_CTX, RE_OPGW, RE_ADSS], max_chars=4000),
+            build_window(lines, ["导线", "采用", "型号"], RE_CONDUCTOR_CTX, max_chars=4000),
+            build_window(lines, ["地线", "铝包钢", "OPGW", "ADSS", "光缆", "采用"],
+                         [RE_GW_METAL, RE_GW_METAL_CTX, RE_OPGW, RE_ADSS], max_chars=4000),
         ])[:4000]
 
         system_prompt, user_prompt = render_prompt(
@@ -642,9 +650,11 @@ def extract(doc_path: str, use_llm: bool = True) -> Dict[str, str]:
 
     return out
 
+
 # 命令行快速测试：python extract_design_spec_v2.py <docx_path>
 if __name__ == "__main__":
     import sys
+
     p = sys.argv[1] if len(sys.argv) > 1 else ""
     if not p:
         print("用法: python extract_design_spec_v2.py <docx_path>")

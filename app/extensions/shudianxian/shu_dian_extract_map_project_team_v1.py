@@ -10,7 +10,7 @@ import json
 import re
 from typing import List
 
-from docx import Document
+from app.utils.docReadUtil import read_docx_to_lines_and_tables, norm
 
 PARAMS = [
     "施工项目经理姓名",
@@ -23,35 +23,11 @@ PARAMS = [
     "施工项目质检员姓名"
 ]
 
-# ---------- 基础工具 ----------
-def norm(s: str) -> str:
-    if not isinstance(s, str): return ""
-    s = s.replace("：", "：").replace(":", "：")
-    s = s.replace("—", "-").replace("－", "-").replace("–", "-").replace("～", "~")
-    s = re.sub(r"[\u00A0\t ]+", " ", s)
-    return s.strip()
 
+# ---------- 基础工具 ----------
 def simp(s: str) -> str:
     return re.sub(r"\s+", "", norm(s)).replace("：", "").replace(":", "")
 
-def read_docx_to_lines_and_tables(doc_path: str) -> tuple[list[str], list[list[list[str]]]]:
-    doc = Document(doc_path)
-    lines: List[str] = []
-    tables: List[List[List[str]]] = []
-    for p in doc.paragraphs:
-        t = p.text.strip()
-        if t: lines.append(norm(t))
-    for tb in doc.tables:
-        grid = []
-        for row in tb.rows:
-            row_vals = []
-            for cell in row.cells:
-                txt = "\n".join(norm(p.text) for p in cell.paragraphs if p.text.strip())
-                row_vals.append(txt)
-                if txt: lines.append(txt)
-            grid.append(row_vals)
-        tables.append(grid)
-    return lines, tables
 
 def cell_right_value_merge_aware(tables: List[List[List[str]]], label_patterns: list[str]) -> str | None:
     labels = [re.compile(p) for p in label_patterns]
@@ -74,11 +50,14 @@ def cell_right_value_merge_aware(tables: List[List[List[str]]], label_patterns: 
                             return v
     return None
 
+
 # ---------- 姓名归一 ----------
 NAME_SEP = re.compile(r"[、，,；;／/和与及\|\s]+")
 ONLY_CJK = re.compile(r"[\u4e00-\u9fff]{2,}")
 TRAIL = re.compile(r"[。\s;；,，]+$")
 PAREN = re.compile(r"[（(][^）)]+[）)]")
+
+
 def normalize_names(raw: str) -> str:
     if not raw: return ""
     t = TRAIL.sub("", raw.strip())
@@ -88,13 +67,16 @@ def normalize_names(raw: str) -> str:
     seen, uniq = set(), []
     for n in names:
         if n not in seen:
-            seen.add(n); uniq.append(n)
+            seen.add(n);
+            uniq.append(n)
     return "、".join(uniq)
+
 
 def preclean_text(text: str) -> str:
     if not text: return ""
     t = text.replace(":", "：").replace("\r\n", "\n").replace("\r", "\n")
     return t
+
 
 # ---------- 正则规则 ----------
 EXPR_TEXT = {
@@ -121,6 +103,8 @@ TABLE_LABELS = {
 
 # 成立/变更常见标题内抽“工程名称”
 CJK = r"[\u4e00-\u9fff]"
+
+
 def _tidy_project_name(raw: str) -> str:
     """
     把“被空格/换行拆开的中文单字”连回去，保留应当存在的空格（如地名间、数字与单位之间）。
@@ -137,12 +121,15 @@ def _tidy_project_name(raw: str) -> str:
         if is_single_cjk(toks[i]):
             j, buf = i, []
             while j < len(toks) and is_single_cjk(toks[j]):
-                buf.append(toks[j]); j += 1
+                buf.append(toks[j]);
+                j += 1
             merged.append("".join(buf))  # 连成“线路工程”“输变电”等
             i = j
         else:
-            merged.append(toks[i]); i += 1
+            merged.append(toks[i]);
+            i += 1
     return " ".join(t for t in merged if t)
+
 
 def _extract_project_name(text: str) -> str:
     """
@@ -180,6 +167,7 @@ def _extract_project_name(text: str) -> str:
     name = re.sub(r"\s{2,}", " ", name).strip()
     return name
 
+
 def extract(doc_path: str) -> dict:
     lines, tables = read_docx_to_lines_and_tables(doc_path)
     text = preclean_text("\n".join(lines))
@@ -202,7 +190,7 @@ def extract(doc_path: str) -> dict:
 
 if __name__ == '__main__':
     path = r"E:\company\code\sk_backend\app\static\新版跨输电线路\项目部成立文件\甘送人资〔2024〕186号(盖章)成立文件.docx"
-    print(json.dumps(extract(path),ensure_ascii=False, indent=2))
+    print(json.dumps(extract(path), ensure_ascii=False, indent=2))
     # 测试文件读取
     samples = [
         "甘肃送变电工程有限公司关于成立 白银-天都山第三回750千伏线路工程 (甘肃段)输电线路工程施工项目部的通知",
