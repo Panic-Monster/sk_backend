@@ -13,8 +13,10 @@ from typing import Dict, Any, List, Optional
 
 from app.extensions.registry_plugin import (register_plugin, MatchResult, resolve_local_docx_path)
 from app.extensions.tielu.tie_lu_extract_line_construction_v2 import extract_line_sections_and_meta, _pick_overview
-from app.extensions.tielu.tie_lu_extract_design_spec_v5 import extract_by_model_from_tables, read_docx_to_lines_and_tables, extract_cable_models_in_order
+from app.extensions.tielu.tie_lu_extract_design_spec_v5 import extract_by_model_from_tables, extract_cable_models_in_order
 from app.utils.content_matcher import match_score_v2
+from app.utils.docReadUtil import read_docx_to_lines_and_tables
+from app.extensions.tielu.tie_lu_extract_design_spec_v5 import extract_org_fields_for_doc
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +35,8 @@ PROVIDES = {
     "光缆2型号", "光缆2总截面", "光缆2外径", "光缆2弹性模量", "光缆2膨胀系数", "光缆2计算重量", "光缆2额定拉断力", "光缆2安全系数", "光缆2最大使用应力", "光缆2平均使用应力",
 
     "导线牵线方式",
+
+    "建设管理单位名称", "设计单位名称", "监理单位名称", "施工单位名称", "运行单位名称",
 }
 
 # 1、默认包含的内容
@@ -260,9 +264,14 @@ def run_line_sections(file_info: dict, ctx: dict) -> Dict[str, Any]:
         try:
             sections, extras = extract_line_sections_and_meta(path)
 
-            # 光缆数据
             lines, tables = read_docx_to_lines_and_tables(path)
             text = "\n".join(lines)
+
+            # 单位名称
+            org_str = extract_org_fields_for_doc(text)
+            out.update(org_str)
+
+            # 光缆数据
             cables = extract_cable_models_in_order(text)
             if cables:
                 out["光缆1型号"] = cables[0]

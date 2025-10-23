@@ -466,13 +466,13 @@ def collect_org_candidates(text: str) -> Tuple[str, Dict[str, List[str]]]:
     lines = [ln.strip() for ln in (text or "").splitlines() if ln.strip()]
     window_lines: List[str] = []
     cands: Dict[str, List[str]] = {
-        "建设单位_candidates": [], "设计单位_candidates": [],
+        "建设单位_candidates": [], "建设管理单位_candidates": [], "设计单位_candidates": [],
         "监理单位_candidates": [], "施工单位_candidates": [], "运行单位_candidates": []
     }
 
     # ① 锚点块（优先）
     anchor = re.compile(r"(参建单位|参建单位及建设期限|建设单位、施工单位及建设年限|建设单位、施工单位及建设期限)")
-    roles = {"建设单位": "建设单位", "设计单位": "设计单位", "监理单位": "监理单位", "施工单位": "施工单位",
+    roles = {"建设单位": "建设单位", "建设管理单位": "建设管理单位", "设计单位": "设计单位", "监理单位": "监理单位", "施工单位": "施工单位",
              "运行单位": "运行单位"}
     block_found = False
     for i, ln in enumerate(lines):
@@ -482,7 +482,7 @@ def collect_org_candidates(text: str) -> Tuple[str, Dict[str, List[str]]]:
             for j in range(i + 1, min(i + 20, len(lines))):
                 row = lines[j]
                 window_lines.append(row)
-                m = re.match(r"^(建设单位|设计单位|监理单位|施工单位|运行单位)\s*[:：]\s*(.+)$", row)
+                m = re.match(r"^(建设单位|建设管理单位|设计单位|监理单位|施工单位|运行单位)\s*[:：]\s*(.+)$", row)
                 if m:
                     role, val = m.group(1), m.group(2)
                     cs = _clean_orgs(val)
@@ -494,7 +494,7 @@ def collect_org_candidates(text: str) -> Tuple[str, Dict[str, List[str]]]:
     if not block_found:
         for ln in lines:
             window_lines.append(ln)
-            m = re.match(r"^(建设单位|设计单位|监理单位|施工单位|运行单位)\s*[:：]\s*(.+)$", ln)
+            m = re.match(r"^(建设单位|建设管理单位|设计单位|监理单位|施工单位|运行单位)\s*[:：]\s*(.+)$", ln)
             if m:
                 role, val = m.group(1), m.group(2)
                 cs = _clean_orgs(val)

@@ -112,6 +112,7 @@ PROMPTS = {
                 # 把 LLM JSON 映射到最终字段；列表会被 join("、")（见 apply_bindings 实现）
                 "bindings": {
                     "建设单位": "$.build",
+                    "建设管理单位": "$.build",
                     "设计单位": "$.design",
                     "监理单位": "$.supervise",
                     "施工单位": "$.construct",
@@ -129,7 +130,7 @@ PROMPTS = {
                 ),
                 # render_prompt 会把这些 key 的候选数组拼进 {cands}，帮助 LLM聚焦（可为空）
                 "candidate_keys": [
-                    "建设单位_candidates", "设计单位_candidates",
+                    "建设单位_candidates", "建设管理单位_candidates", "设计单位_candidates",
                     "监理单位_candidates", "施工单位_candidates", "运行单位_candidates"
                 ],
                 "coerce": {

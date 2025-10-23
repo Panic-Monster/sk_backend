@@ -14,6 +14,8 @@ from typing import Dict, Any, List, Optional
 from app.extensions.registry_plugin import (register_plugin, MatchResult, resolve_local_docx_path)
 from app.extensions.shudianxian.shu_dian_extract_line_construction_v2 import extract_line_sections_and_meta, _pick_overview
 from app.utils.content_matcher import match_score_v2
+from app.utils.docReadUtil import read_docx_to_lines_and_tables
+from app.extensions.shudianxian.shu_dian_extract_design_spec_v5 import extract_org_fields_for_doc
 
 logger = logging.getLogger(__name__)
 
@@ -24,7 +26,9 @@ PROVIDES = {
     "放线段总长度",
     "放线段含铁塔数量",
     "工程概述",
-    "落网分裂导线数量"
+    "落网分裂导线数量",
+
+    "建设管理单位名称", "设计单位名称", "监理单位名称", "施工单位名称", "运行单位名称",
 }
 
 # 1、默认包含的内容
@@ -235,6 +239,10 @@ def run_line_sections(file_info: dict, ctx: dict) -> Dict[str, Any]:
             return {}
         try:
             sections, extras = extract_line_sections_and_meta(path)
+            lines, tables = read_docx_to_lines_and_tables(path)
+            text = "\n".join(lines)
+            org_str = extract_org_fields_for_doc(text)
+            out.update(org_str)
         except Exception as e:
             logger.exception("[line_sections_v1] 解析 docx 失败: %s", e)
             return {}

@@ -6,18 +6,20 @@ EXTRACT_CONFIG = {
     "跨输电线": {
         "plugins": {
             "site_survey_v6": ["跨越线路起始桩号", "跨越线路终止桩号", "跨越档档距", "跨越地点设计风速"],
-            "line_sections_v1": ["放线段起始桩号", "放线段终止桩号"],
+            "line_sections_v1": ["放线段起始桩号", "放线段终止桩号", "建设管理单位名称", "设计单位名称", "监理单位名称", "施工单位名称"],
             "tower_detail_v6": ["跨越档档距"],
+            "design_spec_v2": ["建设管理单位名称", "设计单位名称", "监理单位名称", "施工单位名称"]
         },
         "priorities": {
-            "跨越档档距": ["tower_detail_v6", "site_survey_v6"]
+            "跨越档档距": ["tower_detail_v6", "site_survey_v6"],
         }
     },
     "跨高速": {
         "plugins": {
             "gao_su_site_survey_v6": ["跨越起始桩号", "跨越终止桩号", "跨越档档距"],
-            "gao_su_line_sections_v1": ['牵张段起始桩号', '牵张段终止桩号'],
-            "gao_su_tower_detail_v6": ["跨越档档距"]
+            "gao_su_line_sections_v1": ['牵张段起始桩号', '牵张段终止桩号', "建设管理单位名称", "设计单位名称", "监理单位名称", "施工单位名称"],
+            "gao_su_tower_detail_v6": ["跨越档档距"],
+            "gao_su_design_spec_v2": ["建设管理单位名称", "设计单位名称", "监理单位名称", "施工单位名称"]
         },
         "priorities": {
             "跨越档档距": ["gao_su_tower_detail_v6", "gao_su_site_survey_v6"]
@@ -26,8 +28,9 @@ EXTRACT_CONFIG = {
     "跨铁路": {
         "plugins": {
             "tie_lu_site_survey_v6": ["跨越线路起始桩号", "跨越线路终止桩号", "跨越档档距"],
-            "tie_lu_line_sections_v1": ['放线段起始桩号', '放线段终止桩号'],
-            "tie_lu_tower_detail_v6": ["跨越档档距"]
+            "tie_lu_line_sections_v1": ['放线段起始桩号', '放线段终止桩号', "建设管理单位名称", "设计单位名称", "监理单位名称", "施工单位名称"],
+            "tie_lu_tower_detail_v6": ["跨越档档距"],
+            "tie_lu_design_spec_v2": ["建设管理单位名称", "设计单位名称", "监理单位名称", "施工单位名称"]
         },
         "priorities": {
             "跨越档档距": ["tie_lu_tower_detail_v6", "tie_lu_site_survey_v6"]

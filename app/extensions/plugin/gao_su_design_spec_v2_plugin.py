@@ -45,6 +45,6 @@ def run_design_spec_v2(file_info: dict, _ctx: dict) -> Dict[str, Any]:
     res = extract_design_spec(path)
 
     # 上下文参数合并
-    merge_context(res, _ctx, logger, prefix="施工设计总说明书")
+    # merge_context(res, _ctx, logger, prefix="施工设计总说明书")
 
     return res
