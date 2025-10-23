@@ -17,7 +17,7 @@ redis_client = redis.Redis(**redis_kwargs)
 
 class RedisManager:
     @staticmethod
-    def set(key, value, ex=3600):
+    def set(key, value, ex=7200):
         redis_client.set(key, json.dumps(value, ensure_ascii=False), ex=ex)
 
     @staticmethod
