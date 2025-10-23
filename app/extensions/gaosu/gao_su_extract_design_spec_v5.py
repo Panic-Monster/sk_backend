@@ -369,6 +369,8 @@ def _find_row_by_label(grid: list[list[str]], pat: re.Pattern, prefer_left=True)
 
 # ================= 输出字段 =================
 PARAMS = [
+    "建设管理单位名称", "设计单位名称", "监理单位名称", "施工单位名称", "运行单位名称",
+
     # 文本-only
     "线路最大设计风速", "跨越地点覆冰厚度",
 

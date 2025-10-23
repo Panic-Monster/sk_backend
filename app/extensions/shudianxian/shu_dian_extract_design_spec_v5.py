@@ -303,6 +303,8 @@ def _find_row_by_label(grid: list[list[str]], pat: re.Pattern, prefer_left=True)
 
 # ================= 输出字段 =================
 PARAMS = [
+    "建设管理单位名称", "设计单位名称", "监理单位名称", "施工单位名称", "运行单位名称",
+
     # 文本-only
     "跨越地点设计风速", "跨越地点覆冰厚度",
 
@@ -566,11 +568,11 @@ def extract_orgs_via_llm(text: str, app_config: dict) -> dict:
     # 把 LLM JSON 映射成最终结果（数组→“、”拼接好的字符串）:contentReference[oaicite:4]{index=4}
     out = bind_canonical_after_merge("design_spec", "orgs_v1", llm_obj)
     return {
-        "建设单位": out.get("建设单位", ""),
-        "设计单位": out.get("设计单位", ""),
-        "监理单位": out.get("监理单位", ""),
-        "施工单位": out.get("施工单位", ""),
-        "运行单位": out.get("运行单位", "")
+        "建设管理单位名称": out.get("建设单位", ""),
+        "设计单位名称": out.get("设计单位", ""),
+        "监理单位名称": out.get("监理单位", ""),
+        "施工单位名称": out.get("施工单位", ""),
+        "运行单位名称": out.get("运行单位", "")
     }
 
 def _ensure_list(v: Any) -> List[str]:
