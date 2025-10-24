@@ -57,7 +57,7 @@ _RE_L1 = re.compile(
 # 起始标题关键字（工程概况/概述/简介/标段工程概况/标段概况）
 _RE_OV_KEYS = re.compile(r"(?:标段)?工程(?:概况|概述|简介)|标段工程概况|标段概况")
 # 专指“4.1 … 概况/概述/简介”
-_RE_L2_OV = re.compile(r"^\s*\d+\s*[\.．]\s*1\s*.*?(?:概况|概述|简介)\s*$")
+_RE_L2_OV = re.compile(r"^\s*\d+(?:\s*[\.．]\s*\d+)*.*?(?:概况|概述|简介)\s*$")
 
 # 放线表头候选
 _HEADER_CAND_SEC = {"放线区段","区段","线路区段","段","放线段","放线段区段","段长","起止桩号"}
@@ -209,25 +209,80 @@ def _detect_overview_from_paras(paras: List[str], include_heading: bool = False)
                 break
     if start < 0:
         return None
-    # 终点：下一条二级标题；兜底到下一章一级标题；再兜底到文末
+    # 终点：先按与起始标题相同格式匹配下一标题，再兜底到其他格式
     end = n
-    for j in range(start + 1, n):
-        if _RE_L2.match(paras[j]):
-            end = j
+
+    # 检查起始位置的标题格式
+    start_title = paras[start] if start < len(paras) else ""
+
+    # 定义不同类型标题的正则表达式模式
+    title_patterns = {
+        # 数字+点+数字格式 (如: 1.1, 2.3)
+        'decimal': (r'^\s*(\d+)\s*[\.．]\s*(\d+)\s*', _RE_L2),
+        # 数字+点格式 (如: 1., 2.)
+        'number_dot': (r'^\s*(\d+)\s*[\.．]\s*[^\d\.．]', None),
+        # 中文数字格式 (如: 一、, 二.)
+        'chinese': (r'^\s*[一二三四五六七八九十百千]+[、\.．]\s*', None),
+        # 第X章格式
+        'chapter': (r'^\s*第[一二三四五六七八九十百千]+章\s*', None)
+    }
+
+    # 识别起始标题的格式类型
+    title_type = None
+    for t_type, (pattern, _) in title_patterns.items():
+        if re.match(pattern, start_title):
+            title_type = t_type
             break
+
+    # 如果识别到标题类型，先按相同格式查找下一个标题
+    if title_type:
+        if title_type == 'decimal':
+            # 对于数字+点+数字格式，使用_RE_L2进行匹配
+            for j in range(start + 1, n):
+                if _RE_L2.match(paras[j]):
+                    end = j
+                    break
+        elif title_type == 'number_dot':
+            # 对于数字+点格式，创建相应的正则表达式进行匹配
+            num_match = re.match(r'^\s*(\d+)\s*[\.．]', start_title)
+            if num_match:
+                # 先尝试找到同一级别的下一个标题（数字相同）
+                current_num = num_match.group(1)
+                for j in range(start + 1, n):
+                    if re.match(rf'^\s*{current_num}\s*[\.．]\s*\d+\s*', paras[j]):
+                        end = j
+                        break
+                # 如果没找到，尝试找到下一级别的标题（数字更大）
+                if end == n:
+                    for j in range(start + 1, n):
+                        if re.match(rf'^\s*(\d+)\s*[\.．]\s*[^\d\.．]', paras[j]):
+                            next_num_match = re.match(r'^\s*(\d+)\s*[\.．]', paras[j])
+                            if next_num_match and int(next_num_match.group(1)) > int(current_num):
+                                end = j
+                                break
+        else:  # chinese 或 chapter 格式
+            # 对于中文数字格式，直接匹配相同模式
+            pattern = title_patterns[title_type][0]
+            for j in range(start + 1, n):
+                if re.match(pattern, paras[j]):
+                    end = j
+                    break
+
+    # 如果按相同格式没有找到，使用原有的兜底逻辑
+    if end == n:
+        for j in range(start + 1, n):
+            if _RE_L2.match(paras[j]):
+                end = j
+                break
     if end == n:
         for j in range(start + 1, n):
             if _RE_L1.match(paras[j]):
                 end = j
                 break
-    # 保存初始提取的结果，作为备用
-    original_slice_start = start if include_heading else min(start + 1, end)
-    if original_slice_start >= end:
-        return None
 
+    # 保存初始提取的结果，作为备用
     # 定义需要排除的关键词列表
     exclude_keywords = ["如图所示", "如下表所示", "见下表", "如图", "见下图", "见下表"]
-    
     # 提取文本
     def extract_text(s, e):
         slice_s = s if include_heading else min(s + 1, e)

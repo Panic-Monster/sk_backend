@@ -58,16 +58,22 @@ BL_CONT = []
 # 提取导线展放方式
 def extract_line_lay_way(text):
     # 第一步：提取完整段落
-    full_pattern = r'(?:采用|使用|应用|选取|选择)[^，。]*?(?:张力架线|架线)[^，。]*?(?:施工方案|方案|方式)'
+    full_pattern = r'(?:采用|使用|应用|选取|选择|通过)?[^，。]*?(?:张力架线|架线|导线展放|展放导线)[^，。]*?(?:施工方案|方案|方式|方法)?'
     full_matches = re.findall(full_pattern, text)
-    print("完整段落:", full_matches)
 
     # 第二步：从每个段落中提取具体方案
+    # 先以严格模式提取
     scheme_pattern = r'[“"](\d\s*[×xX*·]?\s*[（(]?\s*[一二三四五六七八九十\d]牵\s*[一二三四五六七八九十\d][）)]?\s*)[”"]'
     for paragraph in full_matches:
         scheme = re.search(scheme_pattern, paragraph)
         if scheme:
-            return scheme.group(1).strip()
+            return scheme.group(1).replace(' ', '')
+    # 再以宽松模式提取
+    scheme_pattern = r'(?:\d\s*[\.×xX*·]?\s*[（(]?\s*)?([一二三四五六七八九十\d]\s*牵\s*[一二三四五六七八九十\d])(?:\s*[）)]?)?'
+    for paragraph in full_matches:
+        scheme = re.search(scheme_pattern, paragraph)
+        if scheme:
+            return scheme.group(1).replace(' ', '')
     return None
 
 
