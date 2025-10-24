@@ -1,11 +1,11 @@
 
 # 处理负载均衡与主备切换
-import json
 import random
 import time
-from urllib.parse import urljoin
 import uuid
-import requests
+from urllib.parse import urljoin
+
+from flask import Response
 
 from app.utils.redisKeyUtil import get_inactive_server_key, get_user_server_key
 from app.utils.redisManager import RedisManager
@@ -57,7 +57,10 @@ def select_server(*weighted_serverss) -> dict|None:
     return chosen_server
 
 # 请求代理函数
-def balance_proxy_request(user_id, subpath='', on_url=None, on_authorization=None, **kargs):
+def balance_proxy_request(user_id, subpath='', on_url=None, on_authorization=None, retry_count=0, **kargs):
+    # 设置最大重试次数
+    max_retries = 3
+    
     # t = time.time()
     # 获取当前活动服务器
     user_id, active_server = get_active_server(user_id)
@@ -81,16 +84,36 @@ def balance_proxy_request(user_id, subpath='', on_url=None, on_authorization=Non
     headers = { 'Authorization': authorization }
     
     def fail():
+        # 增加重试次数
+        nonlocal retry_count
+        retry_count += 1
+        
+        # 将当前服务器标记为不可用
         inactive_server_key = get_inactive_server_key(active_server)
         RedisManager.set(inactive_server_key, 1, ex=app_config.LMP_CLOUD_IAS_SERVER_EXPIRE_TIME)  # 设置过期时间
         
-        resp = balance_proxy_request(user_id, subpath=subpath, on_url=on_url, **kargs)
-        resp.set_cookie(app_config.LMP_CLOUD_IAS_SERVER_USER_ID_KEY, user_id)
-        return resp
+        # 检查是否超过最大重试次数
+        if retry_count > max_retries:
+            # 重试次数过多，返回错误响应
+            print(f"请求失败: 已超过最大重试次数 {max_retries}")
+            return Response(f"请求失败: 已超过最大重试次数 {max_retries}", status=500)
+
+        # 递归调用，但传递已增加的重试次数
+        try:
+            resp = balance_proxy_request(user_id, subpath=subpath, on_url=on_url, on_authorization=on_authorization, retry_count=retry_count, **kargs)
+            if resp and resp.status_code == 200:
+                resp.set_cookie(app_config.LMP_CLOUD_IAS_SERVER_USER_ID_KEY, user_id)
+                return resp
+        except Exception as e:
+            print(f"重试请求失败: {e}")
+        
+        # 如果递归调用失败，返回错误响应
+        print(f"请求失败: 服务器不可用")
+        return Response(f"请求失败: 服务器不可用", status=500)
     
-    # try:
     resp = proxy_request(url=url, headers=headers, fail=fail, **kargs)
-    resp.set_cookie(app_config.LMP_CLOUD_IAS_SERVER_USER_ID_KEY, user_id)
+    if resp and resp.status_code == 200:
+        resp.set_cookie(app_config.LMP_CLOUD_IAS_SERVER_USER_ID_KEY, user_id)
     return resp
     # except requests.exceptions.RequestException as e:
     #     print(e)
