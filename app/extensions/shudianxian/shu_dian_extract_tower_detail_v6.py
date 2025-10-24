@@ -51,7 +51,15 @@ HEADER_PATTERNS: Dict[str, List[re.Pattern]] = {
     "塔型": [ re.compile(r'(^|[^及])塔型($|[^及])', re.I) ],
     "呼高": [ re.compile(r'呼\s*高', re.I) ],
     "转角度数": [ re.compile(r'(转角度数|线路.*?水平.*?转角|水平转角|线路转角|转角\s*[\(（]?\s*°)', re.I) ],
-    "档距": [ re.compile(r'(档\s*距(\(m\))?|前后档距|代表档距|耐张段长/代表档距(\(m\))?)', re.I) ],
+    # 拆分“档距”，“档距”及“耐张段长/代表档距”同时存在时优先匹配“档距”列
+    "档距": [
+        re.compile(r'档\s*距(\(m\))?', re.I),
+        re.compile(r'前后档距', re.I),
+        re.compile(r'代表档距', re.I)
+    ],
+    "耐张段/代表档距": [
+        re.compile(r'耐张段/代表档距(\(m\))?', re.I)
+    ],
     "交叉跨越": [
         re.compile(r'备\s*注', re.I),
         re.compile(r'交叉\s*跨越', re.I),
@@ -156,8 +164,16 @@ def _merge_headers(mat: List[List[str]]) -> Tuple[List[str], Dict[str,int], int]
                 continue
             for pat in pats:
                 if pat.search(comp):
+                    # 额外检查：如果是"档距"但包含"耐张段长"，则不匹配
+                    if key == "档距" and "耐张段" in comp:
+                        continue
                     colmap[key] = j
                     break
+
+    # 优先级处理：如果同时匹配了"档距"和"耐张段长/代表档距"
+    if "档距" in colmap and "耐张段/代表档距" in colmap:
+        # 移除"耐张段长/代表档距"，以"档距"为准
+        del colmap["耐张段/代表档距"]
 
     # 表头兜底：备注
     if "交叉跨越" not in colmap:
