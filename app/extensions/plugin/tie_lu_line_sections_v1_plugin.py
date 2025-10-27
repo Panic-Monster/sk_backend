@@ -13,7 +13,7 @@ from typing import Dict, Any, List, Optional
 
 from app.extensions.registry_plugin import (register_plugin, MatchResult, resolve_local_docx_path)
 from app.extensions.tielu.tie_lu_extract_line_construction_v2 import extract_line_sections_and_meta, _pick_overview
-from app.extensions.tielu.tie_lu_extract_design_spec_v5 import extract_by_model_from_tables, extract_cable_models_in_order
+from app.utils.wireUtil import extract_by_model_from_tables, extract_cable_models_in_order
 from app.utils.content_matcher import match_score_v2
 from app.utils.docReadUtil import read_docx_to_lines_and_tables
 from app.extensions.tielu.tie_lu_extract_design_spec_v5 import extract_org_fields_for_doc
@@ -280,36 +280,20 @@ def run_line_sections(file_info: dict, ctx: dict) -> Dict[str, Any]:
             # 光缆数据
             cables = extract_cable_models_in_order(text)
             if cables:
-                out["光缆1型号"] = cables[0]
-                if len(cables) >= 2:
-                    out["光缆2型号"] = cables[1]
+                out["光缆型号"] = cables[0]
 
-            if out.get("光缆1型号"):
-                vals = extract_by_model_from_tables(tables, out["光缆1型号"])
+            if out.get("光缆型号"):
+                vals = extract_by_model_from_tables(tables, out["光缆型号"])
                 if vals:
-                    out["光缆1总截面"] = vals.get("总截面", "")
-                    out["光缆1外径"] = vals.get("外径", "")
-                    out["光缆1弹性模量"] = vals.get("弹性模量", "")
-                    out["光缆1膨胀系数"] = vals.get("膨胀系数", "")
-                    out["光缆1计算重量"] = vals.get("计算重量", "")
-                    out["光缆1额定拉断力"] = vals.get("额定拉断力", "")
-                    out["光缆1安全系数"] = vals.get("安全系数", "")
-                    out["光缆1最大使用应力"] = vals.get("最大使用张力", "")
-                    out["光缆1平均使用应力"] = vals.get("平均使用张力", "")
-
-            # 光缆2参数
-            if out.get("光缆2型号"):
-                vals = extract_by_model_from_tables(tables, out["光缆2型号"])
-                if vals:
-                    out["光缆2总截面"] = vals.get("总截面", "")
-                    out["光缆2外径"] = vals.get("外径", "")
-                    out["光缆2弹性模量"] = vals.get("弹性模量", "")
-                    out["光缆2膨胀系数"] = vals.get("膨胀系数", "")
-                    out["光缆2计算重量"] = vals.get("计算重量", "")
-                    out["光缆2额定拉断力"] = vals.get("额定拉断力", "")
-                    out["光缆2安全系数"] = vals.get("安全系数", "")
-                    out["光缆2最大使用应力"] = vals.get("最大使用张力", "")
-                    out["光缆2平均使用应力"] = vals.get("平均使用张力", "")
+                    out["光缆总截面"] = vals.get("总截面", "")
+                    out["光缆外径"] = vals.get("外径", "")
+                    out["光缆弹性模量"] = vals.get("弹性模量", "")
+                    out["光缆膨胀系数"] = vals.get("膨胀系数", "")
+                    out["光缆计算重量"] = vals.get("计算重量", "")
+                    out["光缆额定拉断力"] = vals.get("额定拉断力", "")
+                    out["光缆安全系数"] = vals.get("安全系数", "")
+                    out["光缆最大使用应力"] = vals.get("最大使用张力", "")
+                    out["光缆平均使用应力"] = vals.get("平均使用张力", "")
 
             out["导线牵线方式"] = extract_line_lay_way(text)
         except Exception as e:

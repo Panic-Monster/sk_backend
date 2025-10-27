@@ -16,6 +16,7 @@ from app.extensions.shudianxian.shu_dian_extract_line_construction_v2 import ext
 from app.utils.content_matcher import match_score_v2
 from app.utils.docReadUtil import read_docx_to_lines_and_tables
 from app.extensions.shudianxian.shu_dian_extract_design_spec_v5 import extract_org_fields_for_doc
+from app.utils.wireUtil import extract_cable_models_in_order, extract_by_model_from_tables
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +28,10 @@ PROVIDES = {
     "放线段含铁塔数量",
     "工程概述",
     "落网分裂导线数量",
+
+    # 光缆1/2
+    "光缆1型号", "光缆1总截面", "光缆1外径", "光缆1弹性模量", "光缆1膨胀系数", "光缆1计算重量", "光缆1额定拉断力", "光缆1安全系数", "光缆1最大使用应力", "光缆1平均使用应力",
+    "光缆2型号", "光缆2总截面", "光缆2外径", "光缆2弹性模量", "光缆2膨胀系数", "光缆2计算重量", "光缆2额定拉断力", "光缆2安全系数", "光缆2最大使用应力", "光缆2平均使用应力",
 
     "建设管理单位名称", "设计单位名称", "监理单位名称", "施工单位名称", "运行单位名称",
 }
@@ -243,6 +248,40 @@ def run_line_sections(file_info: dict, ctx: dict) -> Dict[str, Any]:
             text = "\n".join(lines)
             org_str = extract_org_fields_for_doc(text)
             out.update(org_str)
+
+            # 光缆数据
+            cables = extract_cable_models_in_order(text)
+            if cables:
+                out["光缆1型号"] = cables[0]
+                if len(cables) >= 2:
+                    out["光缆2型号"] = cables[1]
+
+            if out.get("光缆1型号"):
+                vals = extract_by_model_from_tables(tables, out["光缆1型号"])
+                if vals:
+                    out["光缆1总截面"] = vals.get("总截面", "")
+                    out["光缆1外径"] = vals.get("外径", "")
+                    out["光缆1弹性模量"] = vals.get("弹性模量", "")
+                    out["光缆1膨胀系数"] = vals.get("膨胀系数", "")
+                    out["光缆1计算重量"] = vals.get("计算重量", "")
+                    out["光缆1额定拉断力"] = vals.get("额定拉断力", "")
+                    out["光缆1安全系数"] = vals.get("安全系数", "")
+                    out["光缆1最大使用应力"] = vals.get("最大使用张力", "")
+                    out["光缆1平均使用应力"] = vals.get("平均使用张力", "")
+
+            # 光缆2参数
+            if out.get("光缆2型号"):
+                vals = extract_by_model_from_tables(tables, out["光缆2型号"])
+                if vals:
+                    out["光缆2总截面"] = vals.get("总截面", "")
+                    out["光缆2外径"] = vals.get("外径", "")
+                    out["光缆2弹性模量"] = vals.get("弹性模量", "")
+                    out["光缆2膨胀系数"] = vals.get("膨胀系数", "")
+                    out["光缆2计算重量"] = vals.get("计算重量", "")
+                    out["光缆2额定拉断力"] = vals.get("额定拉断力", "")
+                    out["光缆2安全系数"] = vals.get("安全系数", "")
+                    out["光缆2最大使用应力"] = vals.get("最大使用张力", "")
+                    out["光缆2平均使用应力"] = vals.get("平均使用张力", "")
         except Exception as e:
             logger.exception("[line_sections_v1] 解析 docx 失败: %s", e)
             return {}

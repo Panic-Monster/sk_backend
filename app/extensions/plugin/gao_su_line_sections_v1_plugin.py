@@ -13,7 +13,7 @@ from typing import Dict, Any, List, Optional
 
 from app.extensions.registry_plugin import (register_plugin, MatchResult, resolve_local_docx_path)
 from app.extensions.gaosu.gao_su_extract_line_construction_v2 import extract_line_sections_and_meta, _pick_overview
-from app.extensions.gaosu.gao_su_extract_design_spec_v5 import extract_by_model_from_tables, extract_cable_models_in_order
+from app.utils.wireUtil import extract_by_model_from_tables, extract_cable_models_in_order
 from app.utils.content_matcher import match_score_v2
 from app.utils.docReadUtil import read_docx_to_lines_and_tables
 from app.extensions.gaosu.gao_su_extract_design_spec_v5 import extract_org_fields_for_doc
