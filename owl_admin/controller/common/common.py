@@ -151,6 +151,72 @@ def common_upload_zip(file: List[FileStorage],):
     return resp
 
 
+@reg.api.route('/v7/common/upload-images', methods=['POST', 'OPTIONS'])
+@JsonSerializer()
+@FileUploadValidator()
+def upload_images(file: List[FileStorage]):
+    if request.method == 'OPTIONS':
+        return AjaxResponse.from_success()
+
+    if not file:
+        return AjaxResponse.from_error("未找到文件（期望 form-data: file 或 files[]）")
+
+    # 使用指定的图片上传路径
+    image_path = '/home/imgs/'
+    # 确保目录存在
+    os.makedirs(image_path, exist_ok=True)
+    
+    results: List[dict] = []
+    partial_errors: List[dict] = []
+
+    for idx, fs in enumerate(file):
+        try:
+            # 检查是否为图片文件
+            ext = Path(fs.filename).suffix.lstrip(".").lower()
+            if ext not in ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp']:
+                partial_errors.append({
+                    "index": idx,
+                    "name": fs.filename,
+                    "error": f"不支持的图片格式: {ext}"
+                })
+                continue
+            
+            processed_file, processed_filename = process_upload_file(fs)
+            resource_path = FileUploadUtil.upload_v2(processed_file, image_path)
+            basename = resource_path.rsplit("/", 1)[-1]
+            desc = basename.rsplit(".", 1)[0]
+            _id = uuid.uuid4()
+            ext = Path(basename).suffix.lstrip(".").lower()
+            
+            result_item = {
+                "url": resource_path,
+                "name": fs.filename,
+                "desc": desc,
+                "id": _id,
+                "ext": ext,
+                "type": (fs.content_type or ""),
+                "size": getattr(fs, "content_length", None) or FileUploadUtil._stream_size(fs.stream),
+            }
+            results.append(result_item)
+        except Exception as e:
+            partial_errors.append({
+                "index": idx,
+                "name": getattr(fs, "filename", ""),
+                "error": str(e)
+            })
+    # 全失败
+    if not results:
+        return AjaxResponse.from_error("图片上传失败: 全部图片处理失败")
+    # 全成功
+    if not partial_errors:
+        return AjaxResponse.from_success(data=results)
+
+    # 部分成功：保持 data = 列表；同时附带一个 partial_errors 字段，前端可选展示
+    resp = AjaxResponse.from_success(data=results)
+    setattr(resp, "partial_errors", partial_errors)
+    return resp
+
+
 # 模板文件在Redis中的存储键前缀
 TEMPLATE_KEY_PREFIX = "template:file:"
 TEMPLATE_LIST_KEY = "template:files:list"
