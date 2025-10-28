@@ -11,7 +11,7 @@ from app.utils.unit_normalization import merge_context
 logger=logging.getLogger(__name__)
 
 NAME_PATS = [
-    r".*(施工图).*?(?:总)?说明(?:书)?(?:\.\w+)?$",   # 施工图…设计说明(书)
+    r".*(施工图).*?(?:总)?说明(?:书)?(?:\.\w+)?",   # 施工图…设计说明(书)
     r"线路?设计(?:总)?说明(?:书)?",            # 线路设计说明书 / 设计说明书
 ]
 
