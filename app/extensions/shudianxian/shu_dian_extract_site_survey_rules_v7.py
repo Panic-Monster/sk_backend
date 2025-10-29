@@ -31,9 +31,10 @@ PARAMS = [
     "跨越地点海拔高度",
     "起始桩海拔高度",
     "终止桩海拔高度",
-    "跨越线路电压等级", # 2025-09-03 新增
+    "跨越线路电压等级",  # 2025-09-03 新增
     "跨越档档距"  # 2025-09-04 新增
 ]
+
 
 def norm(s: str) -> str:
     if not isinstance(s, str): return ""
@@ -43,8 +44,10 @@ def norm(s: str) -> str:
     s = re.sub(r"[\u00A0\t ]+", " ", s)
     return s.strip()
 
+
 def simp(s: str) -> str:
     return re.sub(r"\s+", "", norm(s)).replace(":", "")
+
 
 def read_doc(doc_path: Path):
     doc = Document(doc_path)
@@ -64,6 +67,7 @@ def read_doc(doc_path: Path):
         tables.append(grid)
     return lines, tables
 
+
 def cell_right_value_merge_aware(tables: List[List[List[str]]], label: str) -> str | None:
     key = simp(label)
     for grid in tables:
@@ -82,10 +86,11 @@ def cell_right_value_merge_aware(tables: List[List[List[str]]], label: str) -> s
                             return v
     return None
 
+
 # ========= 既有模式 =========
 ALPHA_NUM_RANGE = re.compile(r"([A-Za-z]+\s*\d+)\s*[至到\-－~—]+\s*([A-Za-z]+\s*\d+)", re.I)
-RANGE_HASH      = re.compile(r"(\d+\s*#)\s*[至到\-－~—]+\s*(\d+\s*#)", re.I)
-KV_NUMBER_ONLY  = re.compile(r"([±+\-]?\s*\d+)\s*(?:kV|千伏)?", re.I)
+RANGE_HASH = re.compile(r"(\d+\s*#)\s*[至到\-－~—]+\s*(\d+\s*#)", re.I)
+KV_NUMBER_ONLY = re.compile(r"([±+\-]?\s*\d+)\s*(?:kV|千伏)?", re.I)
 NUM_M = r"(\d+(?:\.\d+)?)\s*(?:m|米)\b"
 
 # ========= 新增/增强模式 =========
@@ -93,10 +98,10 @@ NUM_M = r"(\d+(?:\.\d+)?)\s*(?:m|米)\b"
 ANGLE_PAT = re.compile(r"交叉角(?:为|[:：]?)\s*(\d+(?:\.\d+)?)\s*(?:°|度)", re.I)
 
 # 海拔高度（严格命名）
-ALT_START_PAT   = re.compile(r"(?:跨越)?起始桩海拔高度[:：]?\s*(\d+(?:\.\d+)?)\s*(?:m|米)", re.I)
-ALT_END_PAT     = re.compile(r"(?:跨越)?终止桩海拔高度[:：]?\s*(\d+(?:\.\d+)?)\s*(?:m|米)", re.I)
+ALT_START_PAT = re.compile(r"(?:跨越)?起始桩海拔高度[:：]?\s*(\d+(?:\.\d+)?)\s*(?:m|米)", re.I)
+ALT_END_PAT = re.compile(r"(?:跨越)?终止桩海拔高度[:：]?\s*(\d+(?:\.\d+)?)\s*(?:m|米)", re.I)
 ALT_CROSSED_PAT = re.compile(r"被跨越(?:线路|处)?海拔高度[:：]?\s*(\d+(?:\.\d+)?)\s*(?:m|米)", re.I)
-ALT_SITE_PAT    = re.compile(r"(?:跨越地点|跨越点|现场跨越点)[的地]*海拔高度[:：]?\s*(\d+(?:\.\d+)?)\s*(?:m|米)", re.I)
+ALT_SITE_PAT = re.compile(r"(?:跨越地点|跨越点|现场跨越点)[的地]*海拔高度[:：]?\s*(\d+(?:\.\d+)?)\s*(?:m|米)", re.I)
 
 # 设计风速（只认“设计风速”）
 # WIND_DESIGN_PAT = re.compile(r"设计风速[:：]?\s*(\d+(?:\.\d+)?)\s*(?:m\s*/\s*s|米/秒|m/s)", re.I)
@@ -110,22 +115,25 @@ WIND_DESIGN_PAT = re.compile(
 HEIGHT_PATS = [
     re.compile(r"(?:被跨越线路|被跨越处)?(?:导线|地线)?(?:线)?(?:最高点|线高)[:：]?\s*" + NUM_M, re.I),
 ]
-WIDTH_PATS  = [
+WIDTH_PATS = [
     re.compile(r"(?:被跨越线路)?(?:导线)?线?宽[:：]?\s*" + NUM_M, re.I),
 ]
+
 
 # 距离（更强兼容：有“距离”“距…中心桩”“…中心桩距…数值”都支持）
 def _dist_patterns_for(token: str) -> List[re.Pattern]:
     t = re.escape(token)
     return [
         re.compile(r"距\s*" + t + r"\s*(?:塔位中心|中心桩)?\s*" + NUM_M, re.I),
-        re.compile(t + r"\s*(?:中心桩)?距[^\n，。；;]*?" + NUM_M, re.I),            # N1669中心桩距…282m
-        re.compile(t + r"\s*中心桩距[^\n，。；;]*?距离\s*" + NUM_M, re.I),          # 旧：…距离xxx米
+        re.compile(t + r"\s*(?:中心桩)?距[^\n，。；;]*?" + NUM_M, re.I),  # N1669中心桩距…282m
+        re.compile(t + r"\s*中心桩距[^\n，。；;]*?距离\s*" + NUM_M, re.I),  # 旧：…距离xxx米
     ]
+
 
 def split_hash_range(tok: str) -> Tuple[str, str] | None:
     parts = re.split(r"\s*[至到\-－~—]+\s*", tok)
     return (parts[0].strip(), parts[1].strip()) if len(parts) >= 2 else None
+
 
 def clean_crossed_name(s: str | None) -> str | None:
     if not s: return s
@@ -133,6 +141,7 @@ def clean_crossed_name(s: str | None) -> str | None:
     s = re.sub(r"^(被跨越物名称[:：]?)", "", s)
     s = s.strip()
     return s or None
+
 
 # 强化版“被跨越线路名称”清洗：去掉电压、带#的塔号/区间（含括号内）
 _VOLT_TOKEN = re.compile(r"(?:±?\s*\d+\s*(?:kV|千伏))", re.I)
@@ -149,11 +158,13 @@ def _tok_num(tok: str | None) -> int | None:
     m = re.search(r"(\d+)", tok)
     return int(m.group(1)) if m else None
 
+
 def _to_float(s: str | None) -> float | None:
     if not s:
         return None
     m = re.search(r"\d+(?:\.\d+)?", s)
     return float(m.group(0)) if m else None
+
 
 def _find_dist_pairs(text: str) -> list[tuple[str, float]]:
     """
@@ -173,22 +184,23 @@ def _find_dist_pairs(text: str) -> list[tuple[str, float]]:
     return out
 
 
-
 def clean_crossed_name_v2(raw: str | None) -> str | None:
     if not raw:
         return None
-    s = clean_crossed_name(raw) or ""     # 先用你旧的去“被跨越物名称：”前缀
-    s = _VOLT_TOKEN.sub("", s)            # 去 110kV / 千伏
-    s = _HASH_IN_PAREN_CJK.sub("", s)     # 去（…#…）
-    s = _HASH_IN_PAREN_ASC.sub("", s)     # 去(...#...)
-    s = _HASH_RANGE.sub("", s)            # 去 N029#-N030# / 13#-14#
-    s = _SINGLE_HASH.sub("", s)           # 去单个塔号 13# / N029#
+    s = clean_crossed_name(raw) or ""  # 先用你旧的去“被跨越物名称：”前缀
+    s = _VOLT_TOKEN.sub("", s)  # 去 110kV / 千伏
+    s = _HASH_IN_PAREN_CJK.sub("", s)  # 去（…#…）
+    s = _HASH_IN_PAREN_ASC.sub("", s)  # 去(...#...)
+    s = _HASH_RANGE.sub("", s)  # 去 N029#-N030# / 13#-14#
+    s = _SINGLE_HASH.sub("", s)  # 去单个塔号 13# / N029#
     s = norm(s)
     s = re.sub(r"\s+", "", s)
     return s or None
 
+
 # 从“工程名称”里提取电压等级（数字）；若命中 800 → 输出“±800”
 _VOLT_RE = re.compile(r"(?:±\s*)?(\d{2,4})\s*(?:kV|千伏)", re.I)
+
 
 def extract_voltage_from_project(project_name: str | None) -> str | None:
     if not project_name:
@@ -200,7 +212,9 @@ def extract_voltage_from_project(project_name: str | None) -> str | None:
     num = re.sub(r"\s+", "", m.group(1))
     return "±800" if num == "800" else num
 
+
 _TOWER_CODE_RE = re.compile(r'([A-Za-z]+)\s*(\d+)')
+
 
 def _inc_tower_code(code: str) -> str:
     """
@@ -216,6 +230,7 @@ def _inc_tower_code(code: str) -> str:
     width = len(num)
     nxt = str(int(num) + 1).zfill(width)
     return f"{prefix}{nxt}"
+
 
 def extract(doc_path: str | Path) -> dict:
     doc_path = Path(doc_path)
@@ -238,7 +253,7 @@ def extract(doc_path: str | Path) -> dict:
     if loc_val:
         m = ALPHA_NUM_RANGE.search(loc_val) or ALPHA_NUM_RANGE.search(text)
         if m:
-            start_code  = re.sub(r"\s+", "", m.group(1))
+            start_code = re.sub(r"\s+", "", m.group(1))
             # res["跨越线路终止桩号"] = re.sub(r"\s+", "", m.group(2))
             res["跨越线路起始桩号"] = start_code
             # 终止桩号不再取正则的第二组，强制=起始桩号+1（只加数字）
@@ -285,11 +300,10 @@ def extract(doc_path: str | Path) -> dict:
         if m2: land = m2.group(1)
     res["跨越地点地貌类型"] = land
 
-
     # ===== 起/终塔位中心点距离（增强版） =====
     # 语义：小号=起始，大号=终止；但文中可能出现“非本跨越档塔号”的距离（如 N1670 与 N1699）
     start_tok_raw = res.get("跨越线路起始桩号")
-    end_tok_raw   = res.get("跨越线路终止桩号")
+    end_tok_raw = res.get("跨越线路终止桩号")
 
     # 规范起止，让数字小的一定作为起始
     s_num = _tok_num(start_tok_raw)
@@ -333,7 +347,7 @@ def extract(doc_path: str | Path) -> dict:
     if (d_start_v is None or d_end_v is None) and len(pairs) >= 2 and (s_num is not None and e_num is not None):
         def _num_of_tok(tok: str) -> int:
             n = _tok_num(tok)
-            return n if n is not None else 10**12
+            return n if n is not None else 10 ** 12
 
         # 距起始桩号数字最近的那条给 start；距终止桩号最近的那条给 end（避免同一条被复用）
         pairs_sorted_by_s = sorted(pairs, key=lambda p: abs(_num_of_tok(p[0]) - s_num))
@@ -346,17 +360,17 @@ def extract(doc_path: str | Path) -> dict:
             chosen_e = pairs_sorted_by_e[1]
 
         d_start_v = chosen_s[1] if d_start_v is None else d_start_v
-        d_end_v   = chosen_e[1] if d_end_v   is None else d_end_v
+        d_end_v = chosen_e[1] if d_end_v is None else d_end_v
 
     # 4) 最后兜底：若仍然缺，并且只有两个数值，就按“小值→起始，大值→终止”
     if (d_start_v is None or d_end_v is None) and len(pairs) == 2:
         a, b = pairs[0][1], pairs[1][1]
         d_start_v = min(a, b)
-        d_end_v   = max(a, b)
+        d_end_v = max(a, b)
 
     # 写回（保持和你们格式化一致：先写带单位，后续 fmt 会统一）
     res["被跨越线路距跨越线路起始桩塔位中心点距离"] = (f"{d_start_v:g}" if d_start_v is not None else None)
-    res["被跨越线路距跨越线路终止桩塔位中心点距离"] = (f"{d_end_v:g}"   if d_end_v   is not None else None)
+    res["被跨越线路距跨越线路终止桩塔位中心点距离"] = (f"{d_end_v:g}" if d_end_v is not None else None)
 
     # ===== 跨越档档距 = 两距离之和 =====
     if d_start_v is not None and d_end_v is not None:
@@ -365,13 +379,13 @@ def extract(doc_path: str | Path) -> dict:
     else:
         res["跨越档档距"] = None
 
-
     # 线高 / 线宽
     def _find_first(pats: List[re.Pattern]) -> str | None:
         for p in pats:
             m = p.search(text)
             if m: return f"{m.group(1)}米"
         return None
+
     res["被跨越线路导线线高"] = _find_first(HEIGHT_PATS)
     res["被跨越线路导线线宽"] = _find_first(WIDTH_PATS)
 
@@ -383,8 +397,8 @@ def extract(doc_path: str | Path) -> dict:
         m = p.search(text)
         return (m.group(1) + "米") if m else None
 
-    res["起始桩海拔高度"]   = _grab(ALT_START_PAT)
-    res["终止桩海拔高度"]   = _grab(ALT_END_PAT)
+    res["起始桩海拔高度"] = _grab(ALT_START_PAT)
+    res["终止桩海拔高度"] = _grab(ALT_END_PAT)
     res["被跨越线路海拔高度"] = _grab(ALT_CROSSED_PAT)
     # 跨越地点海拔高度 如果没有描述跨越地点海拔高度，直接取 起始桩海拔高度
     res["跨越地点海拔高度"] = _grab(ALT_SITE_PAT) or res.get("起始桩海拔高度")
@@ -397,8 +411,17 @@ def extract(doc_path: str | Path) -> dict:
     # res["被跨越物至邻近杆塔距离"] = None
     # 补充逻辑：跨越档小号侧塔位中心桩至跨越点的水平距离 == 被跨越线路距跨越线路起始桩塔位中心点距离 2025-09-04
     res["跨越档小号侧塔位中心桩至跨越点的水平距离"] = res["被跨越线路距跨越线路起始桩塔位中心点距离"]
+
+    try:
+        res["被跨越物至邻近杆塔距离"] = res["被跨越线路距跨越线路起始桩塔位中心点距离"] if float(
+            res["被跨越线路距跨越线路起始桩塔位中心点距离"]) < float(
+            res["被跨越线路距跨越线路终止桩塔位中心点距离"]) else res["被跨越线路距跨越线路终止桩塔位中心点距离"]
+    except (ValueError, TypeError, AttributeError):
+        res["被跨越物至邻近杆塔距离"] = None
+
     # 单位归一
     return remove_units_except_special_shapes(res)
+
 
 def remove_units_except_special_shapes(data: dict) -> dict:
     """
@@ -455,6 +478,7 @@ def remove_units_except_special_shapes(data: dict) -> dict:
 
     return result
 
+
 def main():
     # doc_path = str(r"E:\company\code\sk_backend\app\static\新版跨输电线路\现场勘察记录\1.现场勘察记录（330跨35kV）.docx")
     doc_path = r"E:\company\兰州\日常测试\客户测试资料\0908外省文件\初勘-现场勘察记录.docx"
@@ -464,6 +488,7 @@ def main():
     data = extract(doc_path)
     # out_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps(data, ensure_ascii=False, indent=2))
+
 
 if __name__ == "__main__":
     main()
