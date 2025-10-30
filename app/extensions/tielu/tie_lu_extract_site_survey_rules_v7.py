@@ -100,19 +100,19 @@ WIDTH_PATS = [
     re.compile(r"(?:被跨越铁路|被跨高铁|高速铁路)?(?:路面)?(?:宽度)(?:为|:|：)?\s*" + NUM_M, re.I),
 ]
 # 被跨越高速铁路轨顶高度
-RAIL_TOP_PATS = re.compile(r"(?:被跨越铁路|被跨高铁|高速铁路)?(?:路面)?(?:宽度)(?:为|:|：)?\s*", re.I)
+RAIL_TOP_PATS = re.compile(r"(?:被跨越铁路|被跨高铁|高速铁路)?(?:轨顶)?轨顶(?:高度)(?:为|:|：)?\s*([\d.]+)\s*(?:米|m)?", re.I)
 
 # 被跨越高速铁路接触网高度
-CATENARY_PATS = re.compile(r"(?:被跨越铁路|被跨高铁|高速铁路)?(?:路面)?(?:宽度)(?:为|:|：)?\s*", re.I)
+CATENARY_PATS = re.compile(r"(?:被跨越铁路|被跨高铁|高速铁路)?(?:接触网)?接触网(?:高度)(?:为|:|：)?\s*([\d.]+)\s*(?:米|m)?", re.I)
 
 # 被跨越高速铁路宽度
-RAIL_WIDTH_PATS = re.compile(r"(?:被跨越铁路|被跨高铁|高速铁路)?(?:路面)?(?:宽度)(?:为|:|：)?\s*", re.I)
+RAIL_WIDTH_PATS = re.compile(r"(?:被跨越铁路|被跨高铁|高速铁路)?(?:铁路)?铁路(?:宽度)(?:为|:|：)?\s*([\d.]+)\s*(?:米|m)?", re.I)
 
 # 铁路轨道宽度
-RAIL_TRACK_PATS = re.compile(r"(?:被跨越铁路|被跨高铁|高速铁路)?(?:路面)?(?:宽度)(?:为|:|：)?\s*", re.I)
+RAIL_TRACK_PATS = re.compile(r"(?:被跨越铁路|被跨高铁|高速铁路)?(?:轨道)?轨道(?:宽度)(?:为|:|：)?\s*([\d.]+)\s*(?:米|m)?", re.I)
 
 # 跨越点里程
-MILEAGE_PATS = re.compile(r"(?:被跨越铁路|被跨高铁|高速铁路)?(?:路面)?(?:宽度)(?:为|:|：)?\s*", re.I)
+MILEAGE_PATS = re.compile(r"跨越点(?:里程)?\s*(?:为|:|：)?\s*([A-Za-z]+\d+)", re.I)
 
 # 距离（更强兼容：有“距离”“距…中心桩”“…中心桩距…数值”都支持）
 def _dist_patterns_for(token: str) -> List[re.Pattern]:
@@ -358,16 +358,15 @@ def extract(doc_path: str | Path) -> dict:
         return m.group(1) if m else None
 
     res["跨越地点海拔高度"] = _grab(ALTITUDE_PATS)
-    res["被跨越高速铁路轨顶高度"] = _grab(ALTITUDE_PATS)
-    res["被跨越高速铁路接触网高度"] = _grab(ALTITUDE_PATS)
-    res["被跨越高速铁路宽度"] = _grab(ALTITUDE_PATS)
-    res["铁路轨道宽度"] = _grab(ALTITUDE_PATS)
-    res["跨越点里程"] = _grab(ALTITUDE_PATS)
-
-    # if res["跨越地点海拔高度"] and res["被跨越高速铁路轨顶高度"]:
-    #     res["铁路轨顶高程"] = float(res["跨越地点海拔高度"]) + float(res["被跨越高速铁路轨顶高度"])
-    # if res["跨越地点海拔高度"] and res["被跨越高速铁路接触网高度"]:
-    #     res["铁路接触网高程"] = float(res["跨越地点海拔高度"]) + float(res["被跨越高速铁路接触网高度"])
+    res["被跨越高速铁路轨顶高度"] = RAIL_TOP_PATS.search(text).group(1) if RAIL_TOP_PATS.search(text) else None
+    res["被跨越高速铁路接触网高度"] = CATENARY_PATS.search(text).group(1) if CATENARY_PATS.search(text) else None
+    res["被跨越高速铁路宽度"] = RAIL_WIDTH_PATS.search(text).group(1) if RAIL_WIDTH_PATS.search(text) else None
+    res["铁路轨道宽度"] = RAIL_TRACK_PATS.search(text).group(1) if RAIL_TRACK_PATS.search(text) else None
+    res["跨越点里程"] = MILEAGE_PATS.search(text).group(1) if MILEAGE_PATS.search(text) else None
+    if res["跨越地点海拔高度"] and res["被跨越高速铁路轨顶高度"]:
+        res["铁路轨顶高程"] = str(float(re.sub(r'[米m\s]', '', res["跨越地点海拔高度"])) + float(re.sub(r'[米m\s]', '', res["被跨越高速铁路轨顶高度"]))) + "米"
+    if res["跨越地点海拔高度"] and res["被跨越高速铁路接触网高度"]:
+        res["铁路接触网高程"] = str(float(re.sub(r'[米m\s]', '', res["跨越地点海拔高度"])) + float(re.sub(r'[米m\s]', '', res["被跨越高速铁路接触网高度"]))) + "米"
 
     res["跨越地点地貌类型"] = TERRAIN_PATS.search(text).group(2) if TERRAIN_PATS.search(text) else None
 
@@ -384,18 +383,17 @@ def remove_units_except_special_shapes(data: dict) -> dict:
     # 直径/方形等标记
     SHAPE_PATTERN = r'[ΦφØø∅⌀□]'
 
-    # 常见单位列表（可扩展）
+    # 修改后的单位列表 - 更精确的匹配
     UNITS = [
-        r'米',  # 中文
-        r'm(?:\s*/\s*s)?',  # m, m/s
-        r'kV',  # 千伏
-        r'°',  # 度
-        r'度',  # “角度”
-        r's',  # 秒（配合 m/s）
-        r'千伏',  # 全称
-        r'秒',
-        r'高程',  # 有时出现
-        r'海拔',
+        r'\s*米\s*',  # 中文单位前后可能有空格
+        r'\s*m(?:\s*/\s*s)?\s*',  # m, m/s 前后加空格限制
+        r'\s*kV\s*',  # 千伏
+        r'\s*°\s*',  # 度
+        r'\s*度\s*',  # "角度"
+        r'\s*秒\s*',
+        r'\s*千伏\s*',  # 全称
+        r'\s*高程\s*',  # 有时出现
+        r'\s*海拔\s*',
     ]
 
     # 编译单位正则：匹配这些单位（独立出现或连写），但不破坏数字
@@ -408,13 +406,12 @@ def remove_units_except_special_shapes(data: dict) -> dict:
         if re.search(SHAPE_PATTERN, s_trim):
             return s_trim
 
-        # 去除单位：在去除单位时，保留数字、点、×、-、# 等有效字符
-        # 先替换掉所有匹配的单位为空
-        cleaned = unit_regex.sub('', s_trim)
+        # 检查是否是里程标识（如 M192、K123+456 等）
+        if re.search(r'^[A-Za-z]+\d', s_trim):
+            return s_trim
 
-        # 可选：去除单位后可能留下多余空格或符号，可进一步清理
-        # 例如： " 30 ° " → "30"，但保留 "N1669" 这类编号
-        # 我们不去动结构，只删单位，所以直接返回
+        # 去除单位
+        cleaned = unit_regex.sub('', s_trim)
         return cleaned.strip()
 
     # 遍历字典
@@ -425,9 +422,7 @@ def remove_units_except_special_shapes(data: dict) -> dict:
         elif isinstance(value, str):
             result[key] = clean_value(value)
         else:
-            # 非字符串、非 None，转成字符串再处理（可选）
-            # 如果你希望跳过非字符串，可以直接赋原值
-            result[key] = str(value)  # 或保留原值：value
+            result[key] = str(value)
 
     return result
 

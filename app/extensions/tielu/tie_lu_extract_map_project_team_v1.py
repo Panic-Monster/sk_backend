@@ -74,7 +74,7 @@ def normalize_names(raw: str) -> str:
 
 def preclean_text(text: str) -> str:
     if not text: return ""
-    t = text.replace(":", "：").replace("\r\n", "\n").replace("\r", "\n")
+    t = text.replace(":", "：").replace("\r\n", "\n").replace("\r", "\n").replace(" ", "")
     return t
 
 

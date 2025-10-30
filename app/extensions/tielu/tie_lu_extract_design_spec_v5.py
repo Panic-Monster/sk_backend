@@ -38,13 +38,13 @@ def uniq_keep_order(items: List[str]) -> List[str]:
 NUM = r"[0-9]+(?:\.[0-9]+)?"
 
 RE_WIND_LIST = re.compile(
-    # 如：风速 27m/s 、29m/s 、31m/s   或  基本风速 27m/s/29m/s/31m/s
-    r"(?:基本)?风速[^。\n\r]*?((?:" + NUM + r")\s*(?:m\s*/\s*s|m/?s|米/?秒)(?:\s*[、/,；;]\s*(?:" + NUM + r")\s*(?:m\s*/\s*s|m/?s|米/?秒))*)",
+    # 如：风速 27m/s 、29m/s 、31m/s   或  基本风速 27m/s/29m/s/31m/s   或  基本风速取为27m/s
+    r"(?:基本)?风速(?:取为|均取|为|[:：]|取值|取值为|取为)?[^。\n\r]*?((?:" + NUM + r")\s*(?:m\s*/\s*s|m/?s|米/?秒)(?:\s*[、/,；;]\s*(?:" + NUM + r")\s*(?:m\s*/\s*s|m/?s|米/?秒))*)",
     re.I,
 )
 
 RE_WIND_SINGLE = re.compile(
-    r"设计风速(?:(?:为|[:：]|取值为|取值|约)\s*|.{0,12}?)(" + NUM + r")\s*(?:m\s*/\s*s|m/?s|米/?秒)",
+    r"设计风速(?:(?:为|[:：]|取值为|取值|取为|均取|约)\s*|.{0,12}?)(" + NUM + r")\s*(?:m\s*/\s*s|m/?s|米/?秒)",
     re.I,
 )
 
@@ -538,7 +538,7 @@ def extract(doc_path: str) -> Dict[str, str]:
     out: Dict[str, str] = {k: "" for k in PARAMS}
 
     # 1) 文本-only：风速/覆冰
-    out["线路最大设计风速"] = _pick_wind(text)
+    out["跨越地点设计风速"] = _pick_wind(text)
     out["跨越地点覆冰厚度"] = _pick_ice(text)
 
     # 2) 文本-only：导线/地线/光缆型号
