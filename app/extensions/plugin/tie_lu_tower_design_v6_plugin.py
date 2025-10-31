@@ -105,12 +105,12 @@ def run_tower_ddesign(file_info: dict, ctx: dict) -> Dict[str, Any]:
       - '跨越线路起始桩号'
       - '跨越线路终止桩号'
     """
-    start_raw = (ctx or {}).get("跨越起始桩号")
-    end_raw   = (ctx or {}).get("跨越终止桩号")
+    start_raw = (ctx or {}).get("跨越线路起始桩号")
+    end_raw   = (ctx or {}).get("跨越线路终止桩号")
     if not start_raw or not end_raw:
         return {}  # 确保“现场勘察”先执行
 
-    print(f"杆塔明细表----跨越起始桩号:{start_raw},跨越终止桩号:{end_raw}")
+    print(f"杆塔明细表----跨越起始桩号:{start_raw},跨越线路终止桩号:{end_raw}")
 
     path = resolve_local_docx_path(file_info)
     if not path:
