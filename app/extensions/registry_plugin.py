@@ -128,6 +128,21 @@ def detect_and_run_plugins_v2(file_infos, target_keys, binding=None, ctx=None, t
 
         if best_p and best_score >= threshold:
             try:
+                # 确保ctx.batch_files存在且为数组
+                if 'batch_files' in ctx:
+                    # 从fi中获取文件标识信息
+                    file_id = fi.get('id')
+
+                    # 在batch_files数组中查找匹配的文件条目并更新
+                    for i, file_entry in enumerate(ctx['batch_files']):
+                        # 使用id或name进行匹配
+                        if file_id and file_entry.get('id') == file_id:
+                            # 更新匹配的文件条目
+                            file_entry['plugin'] = best_p.id
+                            # 显式更新ctx.batch_files中的条目，确保引用正确
+                            ctx['batch_files'][i] = file_entry
+                            break
+
                 data = best_p.run(fi, ctx) or {}
                 for k, v in (data.items() if data else []):
                     if k not in target_keys:

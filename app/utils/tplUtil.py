@@ -6,25 +6,24 @@ import os
 import re
 import time
 from collections import defaultdict
-from pathlib import Path
 from typing import Optional, Dict, Any, Union
 
 import requests
+from pathlib import Path
 
+from app.config.extract_config import EXTRACT_CONFIG
+from app.config.field_rules import FIELD_RULES
 from app.extensions.registry_plugin import REGISTRY, load_plugins, detect_and_run_plugins_v2
-from app.utils.attach_units import attach_units_for_calc
+from app.services.home_service import apply_formula
 from app.utils.baseUtil import bimports, bpath, try_eval
 from app.utils.build_all_data import align_options_excluding_selected, fill_options_from_config
 from app.utils.sankuaUtil import huitu_thread_pool_executor, tiqu_prompt, tiqu_thread_pool_executor, tuili_prompt, \
-    tuili_thread_pool_executor, count_set
+    tuili_thread_pool_executor, count_set, ocr_thread_pool_executor
 from app.utils.tableUtil import pick_lin_shi_heng_liang_version
+from app.utils.tableUtil import render_table
 from app.utils.workflow_scripts import dict_merge
 from configs import app_config
 from configs.index import get_sankua_config, get_sankua_tuili_db_data
-from app.utils.tableUtil import render_table
-from app.config.field_rules import FIELD_RULES
-from app.config.extract_config import EXTRACT_CONFIG
-from app.services.home_service import apply_formula
 
 logger = logging.getLogger(__name__)
 
@@ -721,6 +720,7 @@ def tpl_tiqu_v8(tpl_content: str, file_infos: list, tiankong_data: dict, config_
         auto_calc_data = fmt_param_data(auto_calc_data, fmt_config)
         # 更新提取从固定文件提取到的参数
         sankua_dict.update(auto_calc_data)
+        ctx.update(auto_calc_data)
 
         total_time = time.time() - total_start
         logger.info(f"独立文件自动识别参数完成-end，总耗时: {total_time:.3f}秒")
@@ -805,6 +805,13 @@ def tpl_tiqu_v8(tpl_content: str, file_infos: list, tiankong_data: dict, config_
         # 跨高速特殊情况处理：施工工器具配置表默认选择“适用于承力索受力小于30kN的施工工况”
         preview_data = build_preview_data({}, False, "跨高速", "施工工器具配置表", "适用于承力索受力小于30kN的施工工况")
         preview_data["施工工器具配置表类型"] = "适用于承力索受力小于30kN的施工工况"
+
+    # 9、OCR识别
+    # logger.info('OCR识别开始')
+    # ocr_data = process_pool.apply(ocr_thread_pool_executor, [ctx])
+    # logger.info(f'ocr_data ={json.dumps(ocr_data, ensure_ascii=False, indent=4)}')
+    # logger.info(json.dumps(ocr_data, ensure_ascii=False, indent=4))
+    # logger.info('OCR识别完成')
 
     # 返回全部参数
     all_data = {

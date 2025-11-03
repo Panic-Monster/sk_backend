@@ -74,6 +74,9 @@ class AppConfig:
 
     # 计算书服务
     COUNT_SERVICE = parse_value('COUNT_SERVICE') # 计算书服务地址
+
+    # OCR服务
+    OCR_SERVICE = parse_value('OCR_SERVICE')
     
     # 人工智能平台服务
     LMP_CLOUD_IAS_SERVER = parse_value('LMP_CLOUD_IAS_SERVER')
