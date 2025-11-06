@@ -304,14 +304,14 @@ def ocr_thread_pool_executor(ctx):
                                 # 等待所有任务完成
                                 for future in as_completed(futures):
                                     img_file = futures[future]
-                                    # try:
-                                    #     result = future.result()
-                                    #     if isinstance(result, tuple) and len(result) == 2:
-                                    #         key, value = result
-                                    #         if key is not None and value is not None:
-                                    #             results[key] = value
-                                    # except Exception as e:
-                                    #     logger.error(f"OCR图片失败：{img_file.get('name')}，错误：{str(e)}")
+                                    try:
+                                        result = future.result()
+                                        if isinstance(result, tuple) and len(result) == 2:
+                                            key, value = result
+                                            if key is not None and value is not None:
+                                                results[key] = value
+                                    except Exception as e:
+                                        logger.error(f"OCR图片失败：{img_file.get('name')}，错误：{str(e)}")
                         
                     except Exception as e:
                         logger.error(f"处理文件时出错：{file.get('name')}，错误：{str(e)}")

@@ -25,6 +25,7 @@ redis启动：docker run --name sk_redis --net sk_network -p 6379:6379 -e REDIS_
 sk_cal启动：docker run -d --name sk_cal -p 10051:10051 --restart=always --network=sk_network sk_cal:latest
 
 
+
 重启：
 docker restart sk_backend
 

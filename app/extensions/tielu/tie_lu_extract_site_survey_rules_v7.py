@@ -3,6 +3,7 @@ from __future__ import annotations
 import re, json, argparse
 from pathlib import Path
 from typing import List, Tuple
+from app.utils.fmtUtil import remove_units_except_special_shapes
 from docx import Document
 
 # ========= 新增字段 =========
@@ -374,57 +375,6 @@ def extract(doc_path: str | Path) -> dict:
 
     # 单位归一
     return remove_units_except_special_shapes(res)
-
-def remove_units_except_special_shapes(data: dict) -> dict:
-    """
-    去除字典中所有字符串值的单位（如 米、m/s、kV、° 等），但保留含 Φ/□ 等规格描述的完整字符串。
-    结果仍为字符串，不转数值类型。
-    """
-    # 直径/方形等标记
-    SHAPE_PATTERN = r'[ΦφØø∅⌀□]'
-
-    # 修改后的单位列表 - 更精确的匹配
-    UNITS = [
-        r'\s*米\s*',  # 中文单位前后可能有空格
-        r'\s*m(?:\s*/\s*s)?\s*',  # m, m/s 前后加空格限制
-        r'\s*kV\s*',  # 千伏
-        r'\s*°\s*',  # 度
-        r'\s*度\s*',  # "角度"
-        r'\s*秒\s*',
-        r'\s*千伏\s*',  # 全称
-        r'\s*高程\s*',  # 有时出现
-        r'\s*海拔\s*',
-    ]
-
-    # 编译单位正则：匹配这些单位（独立出现或连写），但不破坏数字
-    unit_regex = re.compile(r'|'.join(UNITS), re.I)
-
-    def clean_value(s: str) -> str:
-        s_trim = s.strip()
-
-        # 规格描述：含 Φ/□ 等标记 → 不处理，原样返回
-        if re.search(SHAPE_PATTERN, s_trim):
-            return s_trim
-
-        # 检查是否是里程标识（如 M192、K123+456 等）
-        if re.search(r'^[A-Za-z]+\d', s_trim):
-            return s_trim
-
-        # 去除单位
-        cleaned = unit_regex.sub('', s_trim)
-        return cleaned.strip()
-
-    # 遍历字典
-    result = {}
-    for key, value in data.items():
-        if value is None:
-            result[key] = None
-        elif isinstance(value, str):
-            result[key] = clean_value(value)
-        else:
-            result[key] = str(value)
-
-    return result
 
 def main():
     doc_path = r"/Users/aid/Documents/政务云/电网/业务/跨高速/验证文件-高速/6.现场勘察记录（二广高速）.docx"
