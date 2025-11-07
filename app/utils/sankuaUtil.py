@@ -17,6 +17,7 @@ from configs import app_config
 
 logger = logging.getLogger(__name__)
 
+
 def tiqu_prompt(content: str, tiqu_config: dict, indent=0):
     tiqu_config_str = json.dumps(tiqu_config, ensure_ascii=False, indent=indent)
     user_content = '''
@@ -63,14 +64,16 @@ def tiqu_worker(content: str, tiqu_config: dict):
     # print("query_bigmodel_outer =", response.choices[0].message.content)
     return res
 
+
 # 你也可以用 functools.partial 封装 task_id
-TIQU_MIN_PROCESS=40
-TIQU_MAX_PROCESS=90
+TIQU_MIN_PROCESS = 40
+TIQU_MAX_PROCESS = 90
+
+
 def global_chunk_progress(task_id, sub_percent):
-    global_percent = TIQU_MIN_PROCESS + int(sub_percent * (TIQU_MAX_PROCESS - TIQU_MIN_PROCESS)/100)
+    global_percent = TIQU_MIN_PROCESS + int(sub_percent * (TIQU_MAX_PROCESS - TIQU_MIN_PROCESS) / 100)
     # RedisManager.set(task_id, global_percent)
     RedisManager.set(task_id, {'status': 'pending', 'progress': global_percent, 'message': '参数提取中...'})
-
 
 
 # 提取线程池
@@ -79,7 +82,7 @@ def tiqu_thread_pool_executor(args):
         子进程执行的任务函数。
         动态创建线程池，限制线程数为 3，并执行任务。
         """
-    file_contents, data_list, task_id  = args if len(args) == 3 else (*args, None)
+    file_contents, data_list, task_id = args if len(args) == 3 else (*args, None)
     results = []
     total_tasks = len(file_contents) * len(data_list)
     completed = 0
@@ -130,8 +133,9 @@ def tuili_prompt(tuili_config, data, rules, db_data):
     for key, value in tuili_config.items():
         tuili_output_json[key] = key + "的值"
 
-    tuili_output_str = json.dumps(tuili_output_json, cls=CountSetJSONEncoder, ensure_ascii=False, indent=4) if isinstance(tuili_output_json,
-                                                                                                 dict) and tuili_output_json else '{}'
+    tuili_output_str = json.dumps(tuili_output_json, cls=CountSetJSONEncoder, ensure_ascii=False,
+                                  indent=4) if isinstance(tuili_output_json,
+                                                          dict) and tuili_output_json else '{}'
 
     # 你是一个电网基建领域的资深技术专家，擅长数据推理.
     user_content = f'''
@@ -194,6 +198,7 @@ def tuili_thread_pool_executor(tuili_chunks):
                 print(f"Task {futures[future]} generated an exception: {e}")
     return results
 
+
 # huitu_fn_data = bimports(bpath('app/utils/drawings.py'))
 huitu_fn_data_v2 = bimports(bpath('app/utils/drawings_v2.py'))
 
@@ -202,9 +207,9 @@ _SAFE_BUILTINS = {
     "len": len, "sum": sum, "any": any, "all": all
 }
 
+
 # 绘图
 def huitu_worker(key, expression, data) -> tuple:
-
     # globals: 函数表 + 安全内建
     safe_globals = {"__builtins__": _SAFE_BUILTINS}
     safe_globals.update(huitu_fn_data_v2)
@@ -221,7 +226,7 @@ def huitu_worker(key, expression, data) -> tuple:
         print(f"Task {key} generated an exception: {e}")
         print('\nhuitu_worker error', e)
         print('key expression =', key, expression)
-        return key,None
+        return key, None
 
 
 # 绘图线程池
@@ -240,7 +245,7 @@ def huitu_thread_pool_executor(args):
         for future in as_completed(futures):
             k = futures[future]
             try:
-                key,value = future.result()
+                key, value = future.result()
                 # 不要用 if value:，否则 0/False/"" 会被误丢；我们只丢 None
                 if key is not None and value is not None:
                     results[key] = value
@@ -271,7 +276,7 @@ def ocr_thread_pool_executor(ctx):
         for file in files:
             if file.get('plugin') and file.get('plugin') == plugin:
                 logger.info(f"开始OCR识别文件：{file.get('name')}")
-                
+
                 # 创建临时目录用于存储提取的图片
                 with tempfile.TemporaryDirectory() as temp_dir:
                     try:
@@ -280,12 +285,12 @@ def ocr_thread_pool_executor(ctx):
                         if not file_path or not os.path.exists(file_path):
                             logger.warning(f"文件路径不存在或无效：{file_path}")
                             continue
-                        
+
                         # 提取图片到临时目录
                         logger.info(f"开始从文件提取图片：{file.get('name')}")
                         images_info = extract_images(file_path, output_dir=temp_dir)
                         logger.info(f"成功提取{len(images_info)}张图片")
-                        
+
                         # 如果没有提取到图片，尝试直接OCR原文件
                         if images_info:
                             # 批量处理提取到的图片
@@ -300,19 +305,19 @@ def ocr_thread_pool_executor(ctx):
                                     }
                                     future = executor.submit(post_ocr, img_file, ocr_param)
                                     futures[future] = img_file
-                                
+
                                 # 等待所有任务完成
                                 for future in as_completed(futures):
                                     img_file = futures[future]
-                                    # try:
-                                    #     result = future.result()
-                                    #     if isinstance(result, tuple) and len(result) == 2:
-                                    #         key, value = result
-                                    #         if key is not None and value is not None:
-                                    #             results[key] = value
-                                    # except Exception as e:
-                                    #     logger.error(f"OCR图片失败：{img_file.get('name')}，错误：{str(e)}")
-                        
+                                    try:
+                                        result = future.result()
+                                        if isinstance(result, tuple) and len(result) == 2:
+                                            key, value = result
+                                            if key is not None and value is not None:
+                                                results[key] = value
+                                    except Exception as e:
+                                        logger.error(f"OCR图片失败：{img_file.get('name')}，错误：{str(e)}")
+
                     except Exception as e:
                         logger.error(f"处理文件时出错：{file.get('name')}，错误：{str(e)}")
                     # 临时目录会在with语句结束后自动删除，无需手动清理
@@ -347,6 +352,7 @@ def yitu_worker(content: str):
     res = next((a for a in yitus if a in res_content), yitus[0])
     return res
 
+
 class CountSetJSONEncoder(json.JSONEncoder):
     def default(self, obj):
         if isinstance(obj, timedelta):
@@ -357,6 +363,7 @@ class CountSetJSONEncoder(json.JSONEncoder):
         elif isinstance(obj, date):
             return obj.strftime("%Y年%m月%d日")
         return super().default(obj)
+
 
 def count_set(args):
     """
@@ -381,9 +388,9 @@ def count_set(args):
         merged = {}
         for k, v in data.items():
             if isinstance(v, dict):
-                merged.update(v)   # 如“其他计算参数”
+                merged.update(v)  # 如“其他计算参数”
             else:
-                merged[k] = v      # 如“计算书”“封顶网数量表”等
+                merged[k] = v  # 如“计算书”“封顶网数量表”等
         return merged
 
     except requests.exceptions.RequestException as e:

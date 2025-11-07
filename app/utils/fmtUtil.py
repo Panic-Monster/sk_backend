@@ -38,11 +38,10 @@ angle_map = {
     "°": 1, "度": 1,
     # "'": 1 / 60,
     "′": 1 / 60, "分": 1 / 60,
-    # '"': 1 / 3600, 
+    # '"': 1 / 3600,
     "″": 1 / 3600, "秒": 1 / 3600,
     # "rad": 57.29578
 }
-
 
 # 密度单位映射
 density_map = {
@@ -63,7 +62,7 @@ FLOAT_PATTERN = r'\d*\.\d+'
 NUMBER_PATTERN = rf'{FLOAT_PATTERN}|{INT_PATTERN}'
 # length_map weight_map angle_map density_map
 LENGTH_UNIT_PATTERN = '|'.join(length_map.keys())
-LENGTH_UNIT_PATTERN2 = '|'.join([f'{a}[2²]'for a in length_map.keys()])
+LENGTH_UNIT_PATTERN2 = '|'.join([f'{a}[2²]' for a in length_map.keys()])
 ALL_UNITS_PATTERN = '|'.join([*length_map.keys(), *weight_map.keys(), *angle_map.keys(), *density_map.keys()])
 ALL_SYMBOL_PATTERN = r'Φ|~|×|\*|\-'
 PATTERN = rf'{NUMBER_PATTERN}|{ALL_UNITS_PATTERN}|{ALL_SYMBOL_PATTERN}'
@@ -73,11 +72,11 @@ pattern_map = {
     'float': FLOAT_PATTERN,
     'int': INT_PATTERN,
     'number': NUMBER_PATTERN,
-    
+
     'length_unit': LENGTH_UNIT_PATTERN,
     'length_unit2': LENGTH_UNIT_PATTERN2,
     'all_unit': ALL_UNITS_PATTERN,
-    
+
     'Φ': r'Φ',
     '*': r'×|\*|x',
 
@@ -90,12 +89,11 @@ pattern_map = {
 NOT = lambda pattern: rf'(?!{pattern})'
 
 
-
 # def or(*patterns):
 #     '|'.join(patterns)
 
 # def not(*patterns):
-    
+
 
 # 文本按指定模式分割
 def re_split(text, *patterns):
@@ -104,8 +102,10 @@ def re_split(text, *patterns):
     text = str(text)
     pattern = '|'.join(patterns)
     arr = re.split(pattern, text)
-    arr = [float(a) if re.match(FLOAT_PATTERN, a) else int(a) if re.match(INT_PATTERN, a) else a for a in arr if len(a) > 0]
+    arr = [float(a) if re.match(FLOAT_PATTERN, a) else int(a) if re.match(INT_PATTERN, a) else a for a in arr if
+           len(a) > 0]
     return arr
+
 
 def re_search(text, *patterns):
     if not isinstance(text, (int, float, str)):
@@ -116,7 +116,8 @@ def re_search(text, *patterns):
     if search:
         return search.groups()
     # return (None for _ in patterns)
-    
+
+
 # 文本按指定模式匹配
 def re_match(text, *patterns):
     if not isinstance(text, (int, float, str)):
@@ -127,7 +128,8 @@ def re_match(text, *patterns):
     if m:
         return m.groups()
     # return (None for _ in patterns)
-    
+
+
 def re_finditer(text, *patterns):
     if not isinstance(text, (int, float, str)):
         return None
@@ -135,6 +137,7 @@ def re_finditer(text, *patterns):
     pattern = '|'.join(patterns)
     finditer = [(m.group(), m.start(), m.end()) for m in re.finditer(pattern, text)]
     return finditer
+
 
 def my_round(value, decimal=None):
     if isinstance(value, str) and re.match(NUMBER_PATTERN, value):
@@ -155,11 +158,12 @@ def my_round(value, decimal=None):
         return value
     return None
 
+
 # pattern_units: 'number',('number',2),'length_unit'
 def match(value, *pattern_units):
     patterns = []
     decimal_map = {}
-    for i,a in enumerate(pattern_units):
+    for i, a in enumerate(pattern_units):
         if isinstance(a, str) and a in pattern_map:
             patterns.append(pattern_map.get(a))
         elif isinstance(a, (tuple, list)):
@@ -171,9 +175,10 @@ def match(value, *pattern_units):
             print(f'match 传值错误 = {pattern_units}')
             continue
     m = re_match(value, *patterns)
-    m1 = [str(my_round(a, decimal_map[i])) if i in decimal_map else a for i,a in enumerate(m)]
+    m1 = [str(my_round(a, decimal_map[i])) if i in decimal_map else a for i, a in enumerate(m)]
     return ''.join(m1)
-    
+
+
 # 添加
 # 将 null 转换为 None
 def preprocess_input(value):
@@ -293,8 +298,10 @@ def fmt_unit(unit: str, mp: dict = {}):
 """
 格式化单位：转换单位大小写
 """
-def get_unit_ratio(unit: str, mp: dict = {}, default_ratio = None):
-    unit_ratio = next((v for k,v in mp.items() if isinstance(unit, str) and k.lower() == unit.lower()), default_ratio)
+
+
+def get_unit_ratio(unit: str, mp: dict = {}, default_ratio=None):
+    unit_ratio = next((v for k, v in mp.items() if isinstance(unit, str) and k.lower() == unit.lower()), default_ratio)
     return unit_ratio
 
 
@@ -632,11 +639,11 @@ def fmt_angle(a, target_unit='', decimal=2, default_value=''):
 def fmt_density(a, target_unit='', default_value=''):
     """
     密度单位转换函数
-    
+
     参数:
     a: 输入值（如 "1 g/cm³"）
     unit: 目标单位（如 "kg/m³"）
-    
+
     返回:
     转换后的值（如 "1000 kg/m³"）
     """
@@ -662,7 +669,6 @@ def fmt_fai(value: str, left_unit='', right_unit='', index=""):
     :param index:
     :return:
     """
-
 
     if not index:
         index = "×"
@@ -691,6 +697,7 @@ def fmt_fai(value: str, left_unit='', right_unit='', index=""):
 
     return tail_str
 
+
 def fmt_fai_list(left_key: str, right_key: str):
     """
     处理ΦxX*×的格式
@@ -716,7 +723,7 @@ def fmt_fai_list(left_key: str, right_key: str):
     return n0, n1
 
 
-def fmt_time(value: str ):
+def fmt_time(value: str):
     """
     处理时间格式
     :param value: 入参
@@ -785,10 +792,7 @@ def fmt_time(value: str ):
     # return  date_pattern
 
 
-
-
-
-def fmt_general(value, target_unit='（kg/km）',unit_pos=''):
+def fmt_general(value, target_unit='（kg/km）', unit_pos=''):
     """
     "通用（kg/km）,℃, ℉, K, °R, °C"
     :param value: 入参
@@ -796,7 +800,6 @@ def fmt_general(value, target_unit='（kg/km）',unit_pos=''):
     :param unit_pos:  存放位置 l 左边 r 右边
     :return:
     """
-
 
     if not value:
         print("转换是失败")
@@ -808,7 +811,6 @@ def fmt_general(value, target_unit='（kg/km）',unit_pos=''):
         print("转换是失败")
         return None
     if unit_pos == 'l':
-
         return f"{target_unit}{fai_matches[0]}"
     return f"{fai_matches[0]}{target_unit}"
 
@@ -843,7 +845,8 @@ def fmt_altitude(value, target_unit='', index=''):
         return None
 
 
-def fmt_combined_units(value, left_unit='', right_unit='', index='', left_unit_pos='', right_unit_pos='', decimal=None, decimal1=None):
+def fmt_combined_units(value, left_unit='', right_unit='', index='', left_unit_pos='', right_unit_pos='', decimal=None,
+                       decimal1=None):
     """
     格式化组合单位字符串，允许单位放在数字的前后。
     :param value: 输入字符串，包含两个数值，用分隔符（如 -, ～, ~, x, X, *, ×, +）分隔
@@ -860,8 +863,8 @@ def fmt_combined_units(value, left_unit='', right_unit='', index='', left_unit_p
     index = index or "~"
     left_unit = left_unit or 'm'
     right_unit = right_unit or 'm'
-    left_unit_pos= left_unit_pos or 'l'
-    right_unit_pos= right_unit_pos or 'l'
+    left_unit_pos = left_unit_pos or 'l'
+    right_unit_pos = right_unit_pos or 'l'
     try:
         s = value.replace(" ", "")
         parts = re.split(r'[-－～~xX*×+]', s)
@@ -889,7 +892,9 @@ def fmt_combined_units(value, left_unit='', right_unit='', index='', left_unit_p
         print(f"转换失败: {str(e)}")
         return None
 
+
 import re
+
 
 def fmt_combined_units_tail(value, left_unit='', right_unit='', index='~', decimal=None, decimal1=None):
     """
@@ -909,7 +914,6 @@ def fmt_combined_units_tail(value, left_unit='', right_unit='', index='~', decim
         if not match:
             raise ValueError(f"无法解析数值和单位: {part}")
         return float(match.group(2)), match.group(1) + match.group(3)
-
 
     if not isinstance(value, str) or not value.strip():
         print("转换失败: 输入必须是非空字符串")
@@ -943,6 +947,7 @@ def fmt_combined_units_tail(value, left_unit='', right_unit='', index='~', decim
     except Exception as e:
         print(f"转换失败: {str(e)}")
         return None
+
 
 def fmt_included_angle(value, left_unit='', right_unit='', index_=None):
     """
@@ -983,10 +988,10 @@ def fmt_included_angle(value, left_unit='', right_unit='', index_=None):
     return str(matches[0]) + left_unit + str(matches[1]) + right_unit
 
 
-
 # ========= 规格解析工具 =========
 # 目的：支持 "Φ14×600米" 这类规格的按需抽取（左/右、直径、长度数值或单位）
 _X_SEPS = ("×", "x", "X", "*")
+
 
 def split_by_x(spec: str, seps=_X_SEPS):
     """按 ×/x/X/* 分隔，返回 (left, right)（去空格）；分不到返回 (spec, '')"""
@@ -997,6 +1002,7 @@ def split_by_x(spec: str, seps=_X_SEPS):
             a, b = spec.split(s, 1)
             return a.strip(), b.strip()
     return spec.strip(), ""
+
 
 def fmt_pick(spec: str, mode="right"):
     """
@@ -1026,12 +1032,14 @@ def fmt_pick(spec: str, mode="right"):
         return (m.group(1) or "").strip() if m else ""
     return ""
 
+
 def fmt_float(s, default=None):
     """提取第一个数字（含小数）"""
     if s is None:
         return default
     m = re.search(r"-?\d+(?:\.\d+)?", str(s))
     return float(m.group(0)) if m else default
+
 
 def fmt_num(s, default=None):
     """提取第一个数字（含小数）"""
@@ -1040,10 +1048,65 @@ def fmt_num(s, default=None):
     m = re.search(r"-?\d+(?:\.\d+)?", str(s))
     return int(m.group(0)) if m else default
 
+
 def extract_re(text: str, pattern: str, group: int = 1, default: str = ""):
     """自定义正则提取（兜底）"""
     m = re.search(pattern, str(text) or "")
     return m.group(group) if m else default
+
+
+def remove_units_except_special_shapes(data: dict) -> dict:
+    """
+    去除字典中所有字符串值的单位（如 米、m/s、kV、° 等），但保留含 Φ/□ 等规格描述的完整字符串。
+    结果仍为字符串，不转数值类型。
+    """
+    # 直径/方形等标记
+    SHAPE_PATTERN = r'[ΦφØø∅⌀□]'
+
+    # 修改后的单位列表 - 更精确的匹配
+    UNITS = [
+        r'\s*米\s*',  # 中文单位前后可能有空格
+        r'\s*m(?:\s*/\s*s)?\s*',  # m, m/s 前后加空格限制
+        r'\s*kV\s*',  # 千伏
+        r'\s*°\s*',  # 度
+        r'\s*度\s*',  # "角度"
+        r'\s*秒\s*',
+        r'\s*千伏\s*',  # 全称
+        r'\s*高程\s*',  # 有时出现
+        r'\s*海拔\s*',
+    ]
+
+    # 编译单位正则：匹配这些单位（独立出现或连写），但不破坏数字
+    unit_regex = re.compile(r'|'.join(UNITS), re.I)
+
+    def clean_value(s: str) -> str:
+        s_trim = s.strip()
+
+        # 规格描述：含 Φ/□ 等标记 → 不处理，原样返回
+        if re.search(SHAPE_PATTERN, s_trim):
+            return s_trim
+
+        # 检查是否是里程标识（如 M192、K123+456 等）
+        if re.search(r'^[A-Za-z]+\d', s_trim):
+            return s_trim
+
+        # 去除单位
+        cleaned = unit_regex.sub('', s_trim)
+        return cleaned.strip()
+
+    # 遍历字典
+    result = {}
+    for key, value in data.items():
+        if key == "工程名称":  # 跳过工程名称
+            result[key] = value
+        elif value is None:
+            result[key] = None
+        elif isinstance(value, str):
+            result[key] = clean_value(value)
+        else:
+            result[key] = str(value)
+
+    return result
 
 
 if __name__ == "__main__":
@@ -1060,7 +1123,7 @@ if __name__ == "__main__":
     # print(fmt_time('2024年3月7日','-'))
     # print(fmt_count1("ssssss48888.94988（kg/km）","（kg/km）"))
     # print(fmt_included_angle("3 8 1°30",'°',"'"))、
-    #print(fmt_fai("K455+200m", "T", "M", "+"))
+    # print(fmt_fai("K455+200m", "T", "M", "+"))
     # print(fmt_combined_units("∮5  0*6  m","∮","","*","l"))
     # print(fmt_general(" 最高气温 40℃ ", '℃'))
     # print(fmt_fai("K455  +    2  0 0 m",'K','m','+'))

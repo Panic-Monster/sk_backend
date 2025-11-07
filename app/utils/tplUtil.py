@@ -10,7 +10,7 @@ from typing import Optional, Dict, Any, Union
 
 import requests
 from pathlib import Path
-
+from app.utils.fmtUtil import remove_units_except_special_shapes
 from app.config.extract_config import EXTRACT_CONFIG
 from app.config.field_rules import FIELD_RULES
 from app.extensions.registry_plugin import REGISTRY, load_plugins, detect_and_run_plugins_v2
@@ -26,7 +26,6 @@ from configs import app_config
 from configs.index import get_sankua_config, get_sankua_tuili_db_data
 
 logger = logging.getLogger(__name__)
-
 
 # 创建字符映射表
 translation_table = str.maketrans({
@@ -96,12 +95,14 @@ def fmt_param_data(data: dict, fmt_config: dict):
 
     return data1
 
-def tpl_config_group(config:list, group_key:str|None) -> dict[str|None, list[dict]]:
+
+def tpl_config_group(config: list, group_key: str | None) -> dict[str | None, list[dict]]:
     grouped = defaultdict(list)
     for item in config:
         grouped[item.get(group_key)].append(item)
     res = dict(grouped)
     return res
+
 
 def tpl_run_test(tpl_content: str, file_contents: list[str], tiankong_data: dict, process_pool):
     key_map_origin_key, tpl_default_data = content2tpl_data(tpl_content)
@@ -239,7 +240,8 @@ def tpl_run(tpl_content: str, file_contents: list[str], tiankong_data: dict, pro
 
     if '计算' in param_types:  # 计算
         jisuan_key_dict = {a.get('参数名称'): a.get('计算') for a in sankua_group_config.get(None, []) if a.get('计算')}
-        jisuan_data = {k: try_eval(str(v).translate(translation_table), {**default_data, **tiqu_data1, **tiankong_data, **newmath_util}) for k, v in
+        jisuan_data = {k: try_eval(str(v).translate(translation_table),
+                                   {**default_data, **tiqu_data1, **tiankong_data, **newmath_util}) for k, v in
                        jisuan_key_dict.items()}
         jisuan_data = fmt_param_data(jisuan_data, fmt_config)
 
@@ -266,7 +268,8 @@ def tpl_run(tpl_content: str, file_contents: list[str], tiankong_data: dict, pro
                       k not in tuili_dict}
         # chunks: dict, params, rules, data
         tuili_chunks = [
-            (a[0] if a else None, tuili_data, a[1] if len(a) > 1 else None, get_sankua_tuili_db_data(*a[0].keys())) for a
+            (a[0] if a else None, tuili_data, a[1] if len(a) > 1 else None, get_sankua_tuili_db_data(*a[0].keys())) for
+            a
             in [*tuili_dict_rules1, *tuili_dict_rules2]]
         tuili_res = process_pool.apply(tuili_thread_pool_executor, [tuili_chunks])
         tuili_data1, tuili_data = dict_merge(*tuili_res)
@@ -375,7 +378,8 @@ def get_tpl_config(tpl_name='带电跨越110kV牌林线专项施工方案.html')
 
 
 def tpl_jisuan(jisuan_config={}, data={}):
-    jisuan_data = {k: try_eval(str(v).translate(translation_table), {**data, **newmath_util}) for k, v in jisuan_config.items()}
+    jisuan_data = {k: try_eval(str(v).translate(translation_table), {**data, **newmath_util}) for k, v in
+                   jisuan_config.items()}
     # jisuan_data = fmt_param_data(jisuan_data, fmt_config)
 
     # logger.info('jisuan_data =')
@@ -403,7 +407,8 @@ def tpl_tuili_prompts(tuili_config={}, data={}):
     tuili_data = {k: v for k, v in data.items() if k not in tuili_dict}
     # chunks: dict, params, rules, data
     tuili_prompts = [
-        tuili_prompt(a[0] if a else None, tuili_data, a[1] if len(a) > 1 else None, get_sankua_tuili_db_data(*a[0].keys()))
+        tuili_prompt(a[0] if a else None, tuili_data, a[1] if len(a) > 1 else None,
+                     get_sankua_tuili_db_data(*a[0].keys()))
         for a in [*tuili_dict_rules1, *tuili_dict_rules2]]
 
     return tuili_prompts
@@ -481,7 +486,7 @@ def eval_tables(stage_name: str,
 
     # 读取所有配置了【表格】表达式的行
     table_key_dict = {a.get('参数名称'): a.get('表格')
-                      for a in san_kua_config if a.get('表格') and a.get('类型') =='function'}
+                      for a in san_kua_config if a.get('表格') and a.get('类型') == 'function'}
 
     # 统一上下文与求值
     table_data = {}
@@ -502,6 +507,7 @@ def eval_tables(stage_name: str,
     logger.info(f'table_data({stage_name})')
     logger.info(f'表格end - {stage_name}', )
     return table_data
+
 
 def eval_functions(stage_name: str,
                    sankua_config: list[dict],
@@ -533,12 +539,14 @@ def eval_functions(stage_name: str,
     logger.info(f'function end - {stage_name}')
     return out
 
+
 def _parse_plugin_binding(raw: str) -> dict | None:
     # 形如 "plugin:emergency_team_v7" 或 "plugin:site_survey_v6"
     raw = (raw or "").strip()
     if not raw.startswith("plugin:"):
         return None
     return {"plugin": raw[len("plugin:"):].strip(), "args": {}}
+
 
 def _propagate_binding(auto_binding: dict, auto_keys: set) -> dict:
     """
@@ -559,6 +567,7 @@ def _propagate_binding(auto_binding: dict, auto_keys: set) -> dict:
         for k in (plug.provides & auto_keys):
             auto_binding.setdefault(k, {"plugin": pid, "args": {}})
     return auto_binding
+
 
 def make_ctx_for_project_team(file_infos: list[dict], scheme_type: str) -> dict:
     """
@@ -583,10 +592,10 @@ def make_ctx_for_project_team(file_infos: list[dict], scheme_type: str) -> dict:
     def pick_name(fi: Dict) -> str:
         url = fi.get("url") or ""
         return (
-            fi.get("name")
-            or fi.get("displayName")
-            or fi.get("filename")
-            or (os.path.basename(url) if url else "unknown.docx")
+                fi.get("name")
+                or fi.get("displayName")
+                or fi.get("filename")
+                or (os.path.basename(url) if url else "unknown.docx")
         )
 
     def norm_ext(fi: Dict) -> str:
@@ -626,7 +635,8 @@ def make_ctx_for_project_team(file_infos: list[dict], scheme_type: str) -> dict:
     return {"scene": scheme_type, "batch_files": batch_files}
 
 
-def tpl_tiqu_v8(tpl_content: str, file_infos: list, tiankong_data: dict, config_filename: str, process_pool, taskId, metadata=None,scheme_type = None):
+def tpl_tiqu_v8(tpl_content: str, file_infos: list, tiankong_data: dict, config_filename: str, process_pool, taskId,
+                metadata=None, scheme_type=None):
     key_map_origin_key, tpl_default_data = content2tpl_data(tpl_content)
     # TEST: 手动添加key
     # key_map_origin_key['现场勘察记录'] = None
@@ -731,7 +741,7 @@ def tpl_tiqu_v8(tpl_content: str, file_infos: list, tiankong_data: dict, config_
 
     logger.info('默认数据start')
     default_data = {a.get('参数名称'): a.get('默认值') for a in sankua_config
-                    if a.get('参数名称') and a.get('默认值')!= 'default'}
+                    if a.get('参数名称') and a.get('默认值') != 'default'}
     default_data = fmt_param_data(default_data, fmt_config)
     # logger.info('default_data =')
     # logger.info(json.dumps(default_data, ensure_ascii=False, indent=4))
@@ -749,10 +759,13 @@ def tpl_tiqu_v8(tpl_content: str, file_infos: list, tiankong_data: dict, config_
     tiqu_dict = {a.get('参数名称'): a.get('提取') for a in tiqu_config}
     tiqu_type_group = tpl_config_group(tiqu_config, '类型')
     # python脚本执行
-    tiqu_python_data = {a.get('参数名称'):try_eval(str(a.get('提取')).translate(translation_table), {**default_data, **tiankong_data}) for a in tiqu_type_group.get('python', [])}
+    tiqu_python_data = {
+        a.get('参数名称'): try_eval(str(a.get('提取')).translate(translation_table), {**default_data, **tiankong_data})
+        for a in tiqu_type_group.get('python', [])}
 
     # 提示词提取
-    tiqu_prompt_dict = {a.get('参数名称'): a.get('提取') for a in [*tiqu_type_group.get('tiqu_prompt', []), *tiqu_type_group.get(None, [])]}
+    tiqu_prompt_dict = {a.get('参数名称'): a.get('提取') for a in
+                        [*tiqu_type_group.get('tiqu_prompt', []), *tiqu_type_group.get(None, [])]}
     tiqu_prompt_items = list(tiqu_prompt_dict.items())
     tiqu_prompt_chunks = [
         dict(tiqu_prompt_items[i:i + app_config.TIQU_SIZE])
@@ -773,7 +786,7 @@ def tpl_tiqu_v8(tpl_content: str, file_infos: list, tiankong_data: dict, config_
     loss_keys_before_func = [k for k, _ in tiqu_dict.items() if k not in tiqu_data]
     if loss_keys_before_func:
         full_ctx = {**default_data, **tiqu_data,
-            **tiankong_data,'_files': file_infos, **table_util}
+                    **tiankong_data, '_files': file_infos, **table_util}
         # 仅计算缺失的 function 项
         tiqu_function_data = eval_functions(
             'func_after_prompt',
@@ -785,16 +798,16 @@ def tpl_tiqu_v8(tpl_content: str, file_infos: list, tiankong_data: dict, config_
         )
         tiqu_data.update(tiqu_function_data)
     loss_keys = [k for k, v in tiqu_dict.items() if k not in tiqu_data]
-    logger.info(f'提取loss_keys = {json.dumps(loss_keys, ensure_ascii=False, indent=4)}' )
+    logger.info(f'提取loss_keys = {json.dumps(loss_keys, ensure_ascii=False, indent=4)}')
     logger.info('提取end')
 
     ## 7、 开始处理类型为 function，表格配置函数的字段
     table_ctx = {**default_data, **tiqu_data, **tiankong_data}
     table_data = eval_tables('tiqu',
-                                    sankua_config,
-                                    table_ctx,
-                                    translation_table,
-                                    fmt_config)
+                             sankua_config,
+                             table_ctx,
+                             translation_table,
+                             fmt_config)
     # 只返回提取、填空、表格里用到的默认值
     # default_data = {k: v for k, v in default_data.items()
     #                 if k in tiqu_data or k in tiankong_data or k in table_data}
@@ -807,15 +820,15 @@ def tpl_tiqu_v8(tpl_content: str, file_infos: list, tiankong_data: dict, config_
         preview_data["施工工器具配置表类型"] = "适用于承力索受力小于30kN的施工工况"
 
     # 9、OCR识别
-    # logger.info('OCR识别开始')
-    # ocr_data = process_pool.apply(ocr_thread_pool_executor, [ctx])
-    # logger.info(f'ocr_data ={json.dumps(ocr_data, ensure_ascii=False, indent=4)}')
-    # logger.info(json.dumps(ocr_data, ensure_ascii=False, indent=4))
-    # logger.info('OCR识别完成')
+    logger.info('OCR识别开始')
+    ocr_data = process_pool.apply(ocr_thread_pool_executor, [ctx])
+    logger.info(f'ocr_data ={json.dumps(ocr_data, ensure_ascii=False, indent=4)}')
+    logger.info(json.dumps(ocr_data, ensure_ascii=False, indent=4))
+    logger.info('OCR识别完成')
 
     # 返回全部参数
     all_data = {
-        "全部": {**sankua_dict, **default_data, **tiankong_data, **tiqu_data, **table_data, **preview_data},
+        "全部": {**sankua_dict, **default_data, **tiankong_data, **tiqu_data, **table_data, **preview_data, **ocr_data},
     }
     all_data = fill_options_from_config(all_data, scheme_type)
     # all_data = {
@@ -827,7 +840,7 @@ def tpl_tiqu_v8(tpl_content: str, file_infos: list, tiankong_data: dict, config_
     return key_map_origin_key, all_data
 
 
-def tpl_tuili(tpl_content: str, tiankong_data: dict, config_filename: str, process_pool,scheme_type:str):
+def tpl_tuili(tpl_content: str, tiankong_data: dict, config_filename: str, process_pool, scheme_type: str):
     key_map_origin_key, tpl_default_data = content2tpl_data(tpl_content)
     sankua_config = get_sankua_config(config_filename, *key_map_origin_key.keys())
 
@@ -854,11 +867,12 @@ def tpl_tuili(tpl_content: str, tiankong_data: dict, config_filename: str, proce
         except Exception as e:
             logger.info(f"提取变量失败：{e}")
             return []
-        
+
     logger.info('计算开始')
     jisuan_key_dict = {a.get('参数名称'): a.get('计算') for a in sankua_group_config.get(None, []) if a.get('计算')}
 
-    jisuan_data = {k: try_eval(str(v).translate(translation_table), {**default_data, **tiankong_data, **newmath_util}) for k, v in jisuan_key_dict.items()}
+    jisuan_data = {k: try_eval(str(v).translate(translation_table), {**default_data, **tiankong_data, **newmath_util})
+                   for k, v in jisuan_key_dict.items()}
     jisuan_data = fmt_param_data(jisuan_data, fmt_config)
     jisuan_keys_loss = [k for k, v in jisuan_key_dict.items() if k not in jisuan_data]
     logger.info('jisuan_keys_loss = ', jisuan_keys_loss)
@@ -882,17 +896,18 @@ def tpl_tuili(tpl_content: str, tiankong_data: dict, config_filename: str, proce
     tuili_dict = {**tuili_dict1, **tuili_dict2}
     tuili_data = {k: v for k, v in {**default_data, **jisuan_data, **tiankong_data}.items() if k not in tuili_dict}
     # chunks: dict, params, rules, data
-    tuili_chunks = [(a[0] if a else None, tuili_data, a[1] if len(a) > 1 else None, get_sankua_tuili_db_data(*a[0].keys()))
-                    for a in [*tuili_dict_rules1, *tuili_dict_rules2]]
+    tuili_chunks = [
+        (a[0] if a else None, tuili_data, a[1] if len(a) > 1 else None, get_sankua_tuili_db_data(*a[0].keys()))
+        for a in [*tuili_dict_rules1, *tuili_dict_rules2]]
     tuili_res = process_pool.apply(tuili_thread_pool_executor, [tuili_chunks])
-    tuili_res1 = [fmt_param_data(a,fmt_config) for a in tuili_res]
+    tuili_res1 = [fmt_param_data(a, fmt_config) for a in tuili_res]
     tuili_data1, tuili_data = dict_merge(*tuili_res1)
     tuili_keys_loss = [k for k, v in tuili_dict.items() if k not in tuili_data1]
     logger.info('tuili_keys_loss = ', tuili_keys_loss)
     logger.info('tuili_data =')
     logger.info(json.dumps(tuili_data1, ensure_ascii=False, indent=4))
     logger.info('推理完成')
-    
+
     # 绘图
     logger.info('绘图开始')
     huitu_key_dict = {a.get('参数名称'): a.get('绘图') for a in sankua_group_config.get(None, []) if a.get('绘图')}
@@ -905,23 +920,22 @@ def tpl_tuili(tpl_content: str, tiankong_data: dict, config_filename: str, proce
     logger.info('绘图完成')
 
     logger.info("计算书开始")
-    count_param = {**default_data,**tuili_data,**huitu_key_dict,**tiankong_data}
-    if scheme_type=="跨输电线":
-        scheme_type="1"
-    elif scheme_type=="跨铁路":
-        scheme_type="2"
+    count_param = {**default_data, **tuili_data, **huitu_key_dict, **tiankong_data}
+    if scheme_type == "跨输电线":
+        scheme_type = "1"
+    elif scheme_type == "跨铁路":
+        scheme_type = "2"
     else:
-        scheme_type="3"
+        scheme_type = "3"
     count_param.update({"type": scheme_type})
     # count_param.update({"type":scheme_type,"paramName":"计算参数","paramValue":"50"})
-    jisuanshu_data = process_pool.apply(count_set,(count_param,))
-
+    jisuanshu_data = process_pool.apply(count_set, (count_param,))
 
     logger.info("jisuanshu_data =")
-    logger.info(json.dumps(jisuanshu_data,ensure_ascii=False,indent=4))
-    jisuan_data = {**jisuan_data,**jisuanshu_data}
+    logger.info(json.dumps(jisuanshu_data, ensure_ascii=False, indent=4))
+    jisuan_data = {**jisuan_data, **jisuanshu_data}
     logger.info('计算书完成')
-    
+
     # 表格
     def try_eval_table(*args):
         try:
@@ -935,7 +949,9 @@ def tpl_tuili(tpl_content: str, tiankong_data: dict, config_filename: str, proce
     logger.info('表格开始')
     table_key_dict = {a.get('参数名称'): a.get('表格') for a in sankua_group_config.get(None, []) if a.get('表格')}
 
-    table_data = {k: try_eval_table(v, {**default_data, **tuili_data, **jisuan_data, **huitu_data, **tiankong_data}, table_util) for k, v in table_key_dict.items()}
+    table_data = {
+        k: try_eval_table(v, {**default_data, **tuili_data, **jisuan_data, **huitu_data, **tiankong_data}, table_util)
+        for k, v in table_key_dict.items()}
     table_data = fmt_param_data(table_data, fmt_config)
     table_keys_loss = [k for k, v in table_key_dict.items() if k not in table_data]
     logger.info('table_keys_loss = ', table_keys_loss)
@@ -955,9 +971,13 @@ def tpl_tuili(tpl_content: str, tiankong_data: dict, config_filename: str, proce
     }
     return key_map_origin_key, all_data
 
+
 TUILI_MIN_PROGRESS = 40
 TUILI_MAX_PROGRESS = 90
-def tpl_tuili_v8(tpl_content: str, tiankong_data: dict, config_filename: str, process_pool, scheme_type: str, progress_callback=None):
+
+
+def tpl_tuili_v8(tpl_content: str, tiankong_data: dict, config_filename: str, process_pool, scheme_type: str,
+                 progress_callback=None):
     if progress_callback:
         progress_callback({'status': 'pending', 'progress': TUILI_MIN_PROGRESS, 'message': '计算中...'})
     key_map_origin_key, tpl_default_data = content2tpl_data(tpl_content)
@@ -981,7 +1001,8 @@ def tpl_tuili_v8(tpl_content: str, tiankong_data: dict, config_filename: str, pr
 
     # logger.info('计算开始')
     jisuan_key_dict = {a.get('参数名称'): a.get('计算') for a in sankua_config if a.get('计算')}
-    jisuan_data = {k: try_eval(str(v).translate(translation_table), {**default_data, **tiankong_data, **newmath_util}) for k, v in jisuan_key_dict.items()}
+    jisuan_data = {k: try_eval(str(v).translate(translation_table), {**default_data, **tiankong_data, **newmath_util})
+                   for k, v in jisuan_key_dict.items()}
     jisuan_data = fmt_param_data(jisuan_data, fmt_config)
     jisuan_keys_loss = [k for k, v in jisuan_key_dict.items() if k not in jisuan_data]
     logger.info(f'jisuan_keys_loss = {jisuan_keys_loss}')
@@ -1056,17 +1077,22 @@ def tpl_tuili_v8(tpl_content: str, tiankong_data: dict, config_filename: str, pr
         except (ValueError, TypeError):
             value = 0.0
         bearing_capacity = value / 1000
-        
+
         # 根据承载力大小判断并调用不同的build_preview_data，并给相应字段赋值
         if bearing_capacity > 30:
             logger.info(f"承载力值为 {bearing_capacity:.2f}kN > 30kN，使用适用于承力索受力大于30kN，小于48kN的施工工况")
-            preview_data = build_preview_data({}, True, "跨高速", "施工工器具配置表", "适用于承力索受力大于30kN，小于48kN的施工工况")
+            preview_data = build_preview_data({}, True, "跨高速", "施工工器具配置表",
+                                              "适用于承力索受力大于30kN，小于48kN的施工工况")
             preview_data["施工工器具配置表类型"] = "适用于承力索受力大于30kN，小于48kN的施工工况"
         else:
             logger.info(f"承载力值为 {bearing_capacity:.2f}kN ≤ 30kN，使用适用于承力索受力小于30kN的施工工况")
-            preview_data = build_preview_data({}, True, "跨高速", "施工工器具配置表", "适用于承力索受力小于30kN的施工工况")
+            preview_data = build_preview_data({}, True, "跨高速", "施工工器具配置表",
+                                              "适用于承力索受力小于30kN的施工工况")
             preview_data["施工工器具配置表类型"] = "适用于承力索受力小于30kN的施工工况"
-
+    # 跨铁路特殊情况处理：计算完成需要单位进行处理
+    js = {}
+    if scheme_type == "3":
+        js = remove_units_except_special_shapes(jisuan_data)
     if progress_callback:
         progress_callback({'status': 'pending', 'progress': 80, 'message': '绘图中...'})
 
@@ -1100,7 +1126,7 @@ def tpl_tuili_v8(tpl_content: str, tiankong_data: dict, config_filename: str, pr
             table_ctx[pname] = lh_version
 
     # 处理表格表达式
-    table_data = eval_tables('tuili', sankua_config, table_ctx,translation_table,fmt_config)
+    table_data = eval_tables('tuili', sankua_config, table_ctx, translation_table, fmt_config)
 
     if progress_callback:
         progress_callback({'status': 'pending', 'progress': TUILI_MAX_PROGRESS, 'message': '生成表格完成...'})
@@ -1119,12 +1145,14 @@ def tpl_tuili_v8(tpl_content: str, tiankong_data: dict, config_filename: str, pr
     # 这里直接返回所有的参数，默认这里就不处理了，提取阶段已经处理的default_data
     # tiankong_data 就是提取阶段提取的所有值，**huitu_data, **jisuan_data, **tuili_data, **table_data 这些都是后续更新的，需要覆盖前面的
     all_data = {
-        "全部": {**default_data, **tiankong_data, **jisuan_data, **tuili_data, **table_data, **huitu_data, **preview_data},
+        "全部": {**default_data, **tiankong_data, **jisuan_data, **tuili_data, **table_data, **huitu_data,
+                 **preview_data, **js},
     }
 
     all_data = align_options_excluding_selected(all_data, scheme_type)
 
     return key_map_origin_key, all_data
+
 
 def build_preview_data(ctx, need_html, scheme_type, type_name, version):
     # 渲染表格，填充 ctx['_table_vals']
@@ -1173,7 +1201,9 @@ def build_preview_data(ctx, need_html, scheme_type, type_name, version):
         vals.update({type_name: _html})
     return vals
 
+
 _LITERAL_PREFIXES = ("const:", "literal:")
+
 
 def _is_literal_display_key(s: object) -> bool:
     """判断 display_key 是否表示字面常量"""
@@ -1185,6 +1215,7 @@ def _is_literal_display_key(s: object) -> bool:
         return True
     return False
 
+
 def _unwrap_literal(s: str) -> str:
     """把字面常量写法还原成值"""
     if s.startswith(_LITERAL_PREFIXES):
@@ -1192,6 +1223,7 @@ def _unwrap_literal(s: str) -> str:
     if len(s) >= 2 and s[0] == s[-1] and s[0] in ("'", '"', "`"):
         return s[1:-1]
     return s
+
 
 def generic_request(
         url: str,
@@ -1252,6 +1284,7 @@ def generic_request(
         logger.error(f"参数错误: {e}")
         return None
 
+
 def _should_replace_by_priority(key, old_plugin, new_plugin, priorities):
     """判断是否应该用新插件值替换旧值"""
     priority_config = priorities.get(key)
@@ -1270,6 +1303,7 @@ def _should_replace_by_priority(key, old_plugin, new_plugin, priorities):
 
     # 优先级数字越小优先级越高
     return new_priority < old_priority
+
 
 if __name__ == '__main__':
     pass
