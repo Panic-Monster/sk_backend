@@ -15,7 +15,6 @@ from flask import current_app
 
 from app.config.prompt_engine import render_prompt, bind_canonical_after_merge
 from app.utils.docReadUtil import read_docx_to_lines_and_tables
-from app.utils.fmtUtil import remove_units_except_special_shapes
 from app.utils.llm_client import LLMClient
 from app.utils.wireUtil import extract_conductor_models, extract_by_model_from_tables, extract_cable_models_in_order
 
@@ -227,6 +226,67 @@ def _pick_ice(text: str) -> str:
     if m:
         return f"{m.group(1)}mm"
     return ""
+
+
+def remove_units_except_special_shapes(data: dict) -> dict:
+    """
+    去除字典中所有字符串值的单位（如 米、m/s、kV、° 等），但保留含 Φ/□ 等规格描述的完整字符串。
+    结果仍为字符串，不转数值类型。
+    """
+    # 直径/方形等标记
+    SHAPE_PATTERN = r'[ΦφØø∅⌀□]'
+
+    # 常见单位列表（可扩展）
+    UNITS = [
+        r'米',  # 中文
+        r'm(?:\s*/\s*s)?',  # m, m/s
+        r'kV',  # 千伏
+        r'°',  # 度
+        r'度',  # “角度”
+        r's',  # 秒（配合 m/s）
+        r'千伏',  # 全称
+        r'秒',
+        r'高程',  # 有时出现
+        r'海拔',
+    ]
+
+    # 编译单位正则：匹配这些单位（独立出现或连写），但不破坏数字
+    unit_regex = re.compile(r'|'.join(UNITS), re.I)
+
+    def clean_value(s: str) -> str:
+        s_trim = s.strip()
+
+        # 规格描述：含 Φ/□ 等标记 → 不处理，原样返回
+        if re.search(SHAPE_PATTERN, s_trim):
+            return s_trim
+
+        # 去除单位：在去除单位时，保留数字、点、×、-、# 等有效字符
+        # 先替换掉所有匹配的单位为空
+        cleaned = unit_regex.sub('', s_trim)
+
+        # 可选：去除单位后可能留下多余空格或符号，可进一步清理
+        # 例如： " 30 ° " → "30"，但保留 "N1669" 这类编号
+        # 我们不去动结构，只删单位，所以直接返回
+        return cleaned.strip()
+
+    # 遍历字典
+    result = {}
+    for key, value in data.items():
+        # 这个字段不格式化，保留原值
+        if key == '导线计算重量_单位':
+            result[key] = value
+            continue
+        if value is None:
+            result[key] = None
+        elif isinstance(value, str):
+            result[key] = clean_value(value)
+        else:
+            # 非字符串、非 None，转成字符串再处理（可选）
+            # 如果你希望跳过非字符串，可以直接赋原值
+            result[key] = str(value)  # 或保留原值：value
+
+    return result
+
 
 # —— 轻量清洗 —— #
 _ORG_LIKE = re.compile(r"(公司|集团|设计院|研究院|监理|咨询|送变电|供电|电力|工程|局|院|所|中心)")

@@ -10,7 +10,7 @@ from typing import Optional, Dict, Any, Union
 
 import requests
 from pathlib import Path
-from app.utils.fmtUtil import remove_units_except_special_shapes
+
 from app.config.extract_config import EXTRACT_CONFIG
 from app.config.field_rules import FIELD_RULES
 from app.extensions.registry_plugin import REGISTRY, load_plugins, detect_and_run_plugins_v2
@@ -807,15 +807,15 @@ def tpl_tiqu_v8(tpl_content: str, file_infos: list, tiankong_data: dict, config_
         preview_data["施工工器具配置表类型"] = "适用于承力索受力小于30kN的施工工况"
 
     # 9、OCR识别
-    logger.info('OCR识别开始')
-    ocr_data = process_pool.apply(ocr_thread_pool_executor, [ctx])
-    logger.info(f'ocr_data ={json.dumps(ocr_data, ensure_ascii=False, indent=4)}')
-    logger.info(json.dumps(ocr_data, ensure_ascii=False, indent=4))
-    logger.info('OCR识别完成')
+    # logger.info('OCR识别开始')
+    # ocr_data = process_pool.apply(ocr_thread_pool_executor, [ctx])
+    # logger.info(f'ocr_data ={json.dumps(ocr_data, ensure_ascii=False, indent=4)}')
+    # logger.info(json.dumps(ocr_data, ensure_ascii=False, indent=4))
+    # logger.info('OCR识别完成')
 
     # 返回全部参数
     all_data = {
-        "全部": {**sankua_dict, **default_data, **tiankong_data, **tiqu_data, **table_data, **preview_data, **ocr_data},
+        "全部": {**sankua_dict, **default_data, **tiankong_data, **tiqu_data, **table_data, **preview_data},
     }
     all_data = fill_options_from_config(all_data, scheme_type)
     # all_data = {
@@ -1066,10 +1066,7 @@ def tpl_tuili_v8(tpl_content: str, tiankong_data: dict, config_filename: str, pr
             logger.info(f"承载力值为 {bearing_capacity:.2f}kN ≤ 30kN，使用适用于承力索受力小于30kN的施工工况")
             preview_data = build_preview_data({}, True, "跨高速", "施工工器具配置表", "适用于承力索受力小于30kN的施工工况")
             preview_data["施工工器具配置表类型"] = "适用于承力索受力小于30kN的施工工况"
-    # 跨铁路特殊情况处理：计算完成需要单位进行处理
-    js = {}
-    if scheme_type == "3":
-        js = remove_units_except_special_shapes(jisuan_data)
+
     if progress_callback:
         progress_callback({'status': 'pending', 'progress': 80, 'message': '绘图中...'})
 
@@ -1122,7 +1119,7 @@ def tpl_tuili_v8(tpl_content: str, tiankong_data: dict, config_filename: str, pr
     # 这里直接返回所有的参数，默认这里就不处理了，提取阶段已经处理的default_data
     # tiankong_data 就是提取阶段提取的所有值，**huitu_data, **jisuan_data, **tuili_data, **table_data 这些都是后续更新的，需要覆盖前面的
     all_data = {
-        "全部": {**default_data, **tiankong_data, **jisuan_data, **tuili_data, **table_data, **huitu_data, **preview_data, **js},
+        "全部": {**default_data, **tiankong_data, **jisuan_data, **tuili_data, **table_data, **huitu_data, **preview_data},
     }
 
     all_data = align_options_excluding_selected(all_data, scheme_type)

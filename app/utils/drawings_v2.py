@@ -628,7 +628,7 @@ _RW_DRAW4_FIELDS = [
     {"payload": "length", "keys": ["临时横梁钢抱杆长度", "length"], "type": "str"}
 ]
 
-# draw5 起始塔临时横梁吊装示意图
+# draw5 起始临时横梁吊装示意图
 _RW_DRAW5_FIELDS = [
     {"payload": "name", "keys": ["起始杆塔图纸型号", "name"], "type": "str"},
     {"payload": "beamLength", "keys": ["临时横梁钢抱杆长度", "beamLength"], "type": "str"},
@@ -638,7 +638,7 @@ _RW_DRAW5_FIELDS = [
     {"payload": "HeightOfBeam", "keys": ["跨越线路起始桩号临时横梁与横担距离", "HeightOfBeam"], "type": "str"}
 ]
 
-# draw6 终止塔临时横梁吊装示意图
+# draw6 终止临时横梁吊装示意图
 _RW_DRAW6_FIELDS = [
     {"payload": "name", "keys": ["终止杆塔图纸型号", "name"], "type": "str"},
     {"payload": "beamLength", "keys": ["临时横梁钢抱杆长度", "beamLength"], "type": "str"},
@@ -760,31 +760,15 @@ def v2_rw_draw4(ctx: dict):
     url = f"{app_config.DRAW_SERVICE}/v2/rw/draw4"
     return _post_draw(url, "v2_rw_draw4", payload_obj)
 
-def type_rw_full(ctx, type_key):
-    type_str = ctx.get(type_key)
-    full_type = type_str if isinstance(type_str, str) else ""
-    voltage = ""
-    if full_type:
-        voltage = full_type.strip().split("-", 1)[0].strip()
-    voltage_with_kv = voltage + "kV" if voltage else ""
-    type_with_png = full_type + ".png" if full_type else ""
-    return voltage_with_kv,type_with_png
-
-# 起始塔临时横梁布置示意图
+# 起始临时横梁布置示意图
 def v2_rw_draw5(ctx: dict):
     payload_obj = _build_payload(ctx, _RW_DRAW5_FIELDS)
-    _, type_with_png = type_rw_full(ctx, "起始杆塔图纸型号")
-    # 更新跨越线路起始桩号
-    payload_obj.update({"name": type_with_png})
     url = f"{app_config.DRAW_SERVICE}/v2/rw/draw5"
     return _post_draw(url, "v2_rw_draw5", payload_obj)
 
-# 终止塔临时横梁布置示意图
+# 终止临时横梁布置示意图
 def v2_rw_draw6(ctx: dict):
     payload_obj = _build_payload(ctx, _RW_DRAW6_FIELDS)
-    _, type_with_png = type_rw_full(ctx, "终止杆塔图纸型号")
-    # 更新跨越线路终止桩号
-    payload_obj.update({"name": type_with_png})
     url = f"{app_config.DRAW_SERVICE}/v2/rw/draw6"
     return _post_draw(url, "v2_rw_draw6", payload_obj)
 
@@ -812,23 +796,15 @@ def v2_rw_draw9_2(ctx: dict):
     url = f"{app_config.DRAW_SERVICE}/v2/rw/draw9/2"
     return _post_draw(url, "v2_rw_draw9_2", payload_obj)
 
-
 # 起始临时横梁吊装示意图
 def v2_rw_draw10(ctx: dict):
     payload_obj = _build_payload(ctx, _RW_DRAW10_FIELDS)
-    _, type_with_png = type_rw_full(ctx, "起始杆塔图纸型号")
-    # 更新跨越线路起始桩号
-    payload_obj.update({"towerName": type_with_png})
     url = f"{app_config.DRAW_SERVICE}/v2/rw/draw10"
     return _post_draw(url, "v2_rw_draw10", payload_obj)
 
 # 终止临时横梁吊装示意图
 def v2_rw_draw11(ctx: dict):
     payload_obj = _build_payload(ctx, _RW_DRAW11_FIELDS)
-    _, type_with_png = type_rw_full(ctx, "终止杆塔图纸型号")
-    # 更新跨越线路起始桩号
-    payload_obj.update({"towerName": type_with_png})
-
     url = f"{app_config.DRAW_SERVICE}/v2/rw/draw11"
     return _post_draw(url, "v2_rw_draw11", payload_obj)
 
@@ -972,7 +948,7 @@ def _build_payload_rw_draw3(ctx: dict) -> dict:
         "distance1": _num_str(_pick_ctx(ctx, ["交叉点封网与被跨越线路垂直距离"]))
     }
     payload["crossed"] = [_normalize_rw_draw3_item(crossed_item)]
-    payload["crossed"]["hugao"] = _s(_pick_ctx(ctx, ["施工线路电压等级"]) + "kV"),
+
     end_item = {
         "code": _s(_pick_ctx(ctx, ["跨越线路终止桩号"])),
         "height": _num_str(_pick_ctx(ctx, ["跨越线路终止桩全高"])),
@@ -981,8 +957,8 @@ def _build_payload_rw_draw3(ctx: dict) -> dict:
         "distance": _num_str(_pick_ctx(ctx, ["跨越档档距"])),
         "distance1": "0",
     }
-    #payload["end"] = [_normalize_rw_draw3_item(end_item)]
-    payload["end"] = [end_item]
+    payload["end"] = [_normalize_rw_draw3_item(end_item)]
+
     crossing_frame_item = {
         "height": _num_str(_pick_ctx(ctx, ["跨越架高度"])),
         "width": _num_str(_pick_ctx(ctx, ["跨越架宽度"])),
