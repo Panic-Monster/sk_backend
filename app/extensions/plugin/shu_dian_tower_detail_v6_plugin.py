@@ -191,12 +191,12 @@ def run_tower_detail(file_info: dict, ctx: dict) -> Dict[str, Any]:
         return {}
 
     res = {}
-    pulling_start_raw = (ctx or {}).get("放线段起始桩号")
-    pulling_end_raw = (ctx or {}).get("放线段终止桩号")
-    if pulling_start_raw and pulling_end_raw:
-        print(f"杆塔明细表----放线段起始桩号:{pulling_start_raw},放线段终止桩号:{pulling_end_raw}")
+    laying_start_raw = (ctx or {}).get("放线段起始桩号")
+    laying_end_raw = (ctx or {}).get("放线段终止桩号")
+    if laying_start_raw and laying_end_raw:
+        print(f"杆塔明细表----放线段起始桩号:{laying_start_raw},放线段终止桩号:{laying_end_raw}")
         # 2) 文档顺序上扩展边界（J + 有角）
-        s_edge, e_edge = _expand_range_by_J_edges_ordered(towers, order, pulling_start_raw, pulling_end_raw)
+        s_edge, e_edge = _expand_range_by_J_edges_ordered(towers, order, laying_start_raw, laying_end_raw)
 
         # 3) 生成错位表（新版实现：基于文档顺序；区间末行不跨下一档）
         table = build_misaligned_table(path, s_edge, e_edge)  # {"headers": [...], "rows": [...]}

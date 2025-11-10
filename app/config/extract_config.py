@@ -19,11 +19,14 @@ cable_keys = ["光缆型号", "光缆总截面", "光缆外径", "光缆弹性�
               "光缆计算重量", "光缆额定拉断力", "光缆安全系数", "光缆最大使用应力",
               "光缆平均使用应力"]
 
+# 放线段
+laying_line_keys = ["放线段起始桩号", "放线段终止桩号"]
+
 EXTRACT_CONFIG = {
     "跨输电线": {
         "plugins": {
             "site_survey_v6": ["跨越线路起始桩号", "跨越线路终止桩号", "跨越档档距", "跨越地点设计风速"],
-            "line_sections_v1": ["放线段起始桩号", "放线段终止桩号",
+            "line_sections_v1": [*laying_line_keys,
                                  *unit_keys,
                                  *cable_all_keys],
             "tower_detail_v6": ["跨越档档距"],
@@ -37,7 +40,7 @@ EXTRACT_CONFIG = {
     "跨高速": {
         "plugins": {
             "gao_su_site_survey_v6": ["跨越起始桩号", "跨越终止桩号", "跨越档档距"],
-            "gao_su_line_sections_v1": ['牵张段起始桩号', '牵张段终止桩号',
+            "gao_su_line_sections_v1": [*laying_line_keys,
                                         *unit_keys,
                                         *cable_all_keys],
             "gao_su_tower_detail_v6": ["跨越档档距"],
@@ -51,7 +54,7 @@ EXTRACT_CONFIG = {
     "跨铁路": {
         "plugins": {
             "tie_lu_site_survey_v6": ["跨越线路起始桩号", "跨越线路终止桩号", "跨越档档距"],
-            "tie_lu_line_sections_v1": ['放线段起始桩号', '放线段终止桩号',
+            "tie_lu_line_sections_v1": [*laying_line_keys,
                                         *unit_keys,
                                         *cable_keys],
             "tie_lu_tower_detail_v6": ["跨越档档距"],

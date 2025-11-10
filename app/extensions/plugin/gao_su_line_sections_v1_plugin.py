@@ -3,7 +3,7 @@
 line_sections_v1 插件
 - 命中《架线施工方案》类文件，抽取放线区段表；
 - 结合 ctx 中“跨越线路起始桩号/跨越线路终止桩号”，计算：
-  牵张段起始桩号 / 牵张段终止桩号 / 牵张段长度(km) / 放线段含铁塔数量
+  放线段起始桩号 / 放线段终止桩号 / 放线段长度(km) / 放线段含铁塔数量
 """
 from __future__ import annotations
 
@@ -22,9 +22,9 @@ logger = logging.getLogger(__name__)
 
 # 插件处理的基础字段
 PROVIDES = {
-    "牵张段起始桩号",
-    "牵张段终止桩号",
-    "牵张段长度",
+    "放线段起始桩号",
+    "放线段终止桩号",
+    "放线段长度",
     "放线段含铁塔数量",
     "工程简介",
     "落网分裂导线数量",
@@ -355,9 +355,9 @@ def run_line_sections(file_info: dict, ctx: dict) -> Dict[str, Any]:
 
     out.update(
         {
-            "牵张段起始桩号": line_start,
-            "牵张段终止桩号": line_end,
-            "牵张段长度": _as_km(hit.get("长度")),
+            "放线段起始桩号": line_start,
+            "放线段终止桩号": line_end,
+            "放线段长度": _as_km(hit.get("长度")),
             "放线段含铁塔数量": tower_cnt,
         }
     )
