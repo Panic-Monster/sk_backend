@@ -276,7 +276,6 @@ def html_to_word(out_path, file_content, img_dict):
                 # 新增：检查是否是"附件二"标题，设置标志位
                 for i, para in enumerate(doc.paragraphs):
                     if "附件二" in para.text and para.style.name.startswith("Heading"):
-                        print("888888888888888888888")
                         after_attachment_two = True
             if not text:
                 continue  # 跳过空内容
@@ -394,34 +393,45 @@ def html_to_word(out_path, file_content, img_dict):
                         continue  # 跳过空内容
 
                     # 新增：处理sub标签（仅在附件二之后应用）
-                    if after_attachment_two:
-                        # 清除段落现有内容
-                        paragraph.clear()
-                        # 遍历标签内所有子节点
-                        for child in tag.contents:
-                            if isinstance(child, NavigableString):
-                                # 处理文本节点
-                                text_content = str(child).replace("\n", "").strip().replace(" ", "")
-                                if text_content:
-                                    run = paragraph.add_run(text_content)
-                                    set_font_style(run, level=None)
-                            elif child.name == 'sub':
-                                # 处理sub标签（下标）
-                                sub_text = child.get_text().replace("\n", "").strip().replace(" ", "")
-                                if sub_text:
-                                    run = paragraph.add_run(sub_text)
-                                    set_font_style(run, level=None)
-                                    # 设置为下标
-                                    rPr = run._element.get_or_add_rPr()
-                                    vertAlign = OxmlElement("w:vertAlign")
-                                    vertAlign.set(qn("w:val"), "subscript")  # 下标
-                                    rPr.append(vertAlign)
-                            else:
-                                # 处理其他标签，仅提取文本
-                                other_text = child.get_text().replace("\n", "").strip().replace(" ", "")
-                                if other_text:
-                                    run = paragraph.add_run(other_text)
-                                    set_font_style(run, level=None)
+                    # if after_attachment_two:
+                    # 清除段落现有内容
+                    paragraph.clear()
+                    # 遍历标签内所有子节点
+                    for child in tag.contents:
+                        # if isinstance(child, NavigableString):
+                        #     # 处理文本节点
+                        #     text_content = str(child).replace("\n", "").strip().replace(" ", "")
+                        #     if text_content:
+                        #         run = paragraph.add_run(text_content)
+                        #         set_font_style(run, level=None)
+                        if child.name == 'sub':
+                            # 处理sub标签（下标）
+                            sub_text = child.get_text().replace("\n", "").strip().replace(" ", "")
+                            if sub_text:
+                                run = paragraph.add_run(sub_text)
+                                set_font_style(run, level=None)
+                                # 设置为下标
+                                rPr = run._element.get_or_add_rPr()
+                                vertAlign = OxmlElement("w:vertAlign")
+                                vertAlign.set(qn("w:val"), "subscript")  # 下标
+                                rPr.append(vertAlign)
+                        elif child.name == 'sup':
+                            # 处理sub标签（下标）
+                            sub_text = child.get_text().replace("\n", "").strip().replace(" ", "")
+                            if sub_text:
+                                run = paragraph.add_run(sub_text)
+                                set_font_style(run, level=None)
+                                # 设置为下标
+                                rPr = run._element.get_or_add_rPr()
+                                vertAlign = OxmlElement("w:vertAlign")
+                                vertAlign.set(qn("w:val"), "superscript")  # 下标
+                                rPr.append(vertAlign)
+                        # else:
+                        #     # 处理其他标签，仅提取文本
+                        #     other_text = child.get_text().replace("\n", "").strip().replace(" ", "")
+                        #     if other_text:
+                        #         run = paragraph.add_run(other_text)
+                        #         set_font_style(run, level=None)
                     else:
                         # 不处理sub标签的情况
                         run = paragraph.add_run(text.replace("\n", "").strip().replace(" ", "").strip())
@@ -1091,7 +1101,7 @@ def html_to_word(out_path, file_content, img_dict):
                     'special_cols': calculation_special_cols,
                     'col_widths': col_widths.copy()
                 })
-                print(f"已设置计算相关表格特殊列宽度")
+                # print(f"已设置计算相关表格特殊列宽度")
 
             else:
                 # 普通表格按最大内容长度分配列宽
@@ -2226,7 +2236,6 @@ def set_page_header_from_page5(out_path, soup):
         current_line = ""
         for char in text:
             current_line += char
-            print("3333333333333", current_line, len(current_line), max_chars)
             # 如果达到最大字符数，强制换行
             if len(current_line) >= max_chars:
                 # 尝试在标点符号处换行
@@ -2237,11 +2246,9 @@ def set_page_header_from_page5(out_path, soup):
                     # 如果没有标点，强制换行
                     lines.append(current_line)
                     current_line = char
-        print("44444444444444444", current_line)
         if current_line:
             lines.append(current_line)
         # 最多允许2行
-        print("222222222", lines)
         if len(lines) > 2:
             # 如果超过2行，合并前两行或截断
             if len(lines[0]) + len(lines[1]) <= max_chars * 1.3:
@@ -2294,7 +2301,6 @@ def set_page_header_from_page5(out_path, soup):
         else:
             text1 = "默认页眉"
         text2 = p_tags[0].text.replace("\n", "").strip().replace(" ", "").strip() if p_tags else ""
-        # print("1111111111111111",text2,text1,len(text2),len(text1))
         # 更可靠的页面方向判断方法
         is_landscape = False
 
@@ -2370,7 +2376,6 @@ def set_page_header_from_page5(out_path, soup):
 
         # 对text1进行换行处理
         text1_wrapped, needs_wrap = smart_text_wrap(text1, text1_max_chars)
-        print("111111111111", text1_wrapped)
 
         # 清除并重新设置制表位
         tab_stops = header_paragraph.paragraph_format.tab_stops
@@ -3518,12 +3523,12 @@ if __name__ == "__main__":
         "跨越架正面示意图_小号侧": "<img src=\"/data/draw/out10_f9b0e19d-0b14-4557-b939-9a8d0ef1bc23.png\" />",
         "跨越高速公路侧面示意图": "<img src=\"/data/draw/out9_358f70ac-6f5c-4616-bfc4-7505b293939c.png\" />"
     }
-    docx_name_prefix = '跨高速施工方案1'
-    html_path = Path(f'{docx_name_prefix}.html').resolve()
+    docx_name_prefix = '1.跨越高速铁路施工方案模板-20251106修改'
+    html_path = Path(f'static/test1/', f'{docx_name_prefix}.html').resolve()
     images_dir = Path(f"app/static/images/", docx_name_prefix).resolve()
     img_dir = "http://120.26.193.92:90/data/draw/"
     img_dict = {"static": images_dir, "draw": img_dir}
-    docx_path = Path(f'{docx_name_prefix}_{str(uuid.uuid4())}.docx').resolve()
+    docx_path = Path(f'static/test1/', f'{docx_name_prefix}_{str(uuid.uuid4())}.docx').resolve()
 
     # 打开并读取HTML文件
     with open(html_path, 'r', encoding='utf-8') as file:

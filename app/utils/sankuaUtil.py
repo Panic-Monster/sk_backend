@@ -256,71 +256,66 @@ def huitu_thread_pool_executor(args):
 
 
 # OCR线程池
+# 修改sankuaUtil.py中的ocr_thread_pool_executor函数
 def ocr_thread_pool_executor(ctx):
     files = ctx['batch_files']
     if not files or len(files) == 0:
         return {}
 
-    results = {}
+    # 初始化结果字典，确保所有参数都有初始值"未识别"
+    all_params = set()
+    for plugin, param_list in OCR_CONFIG.get(ctx['scene']).items():
+        all_params.update(param_list)
+    results = {param: "未识别" for param in all_params}  # 初始化所有参数为"未识别"
+
     # 遍历需要提取的参数列表
     for plugin, param_list in OCR_CONFIG.get(ctx['scene']).items():
-        ocr_param = []
-        for param in param_list:
-            if ctx.get(param) is None:
-                ocr_param.append(param)
-
-        if len(ocr_param) == 0:
+        ocr_param = [param for param in param_list if ctx.get(param) is None]
+        if not ocr_param:
             continue
 
         # 筛选需要OCR识别的file
         for file in files:
-            if file.get('plugin') and file.get('plugin') == plugin:
-                logger.info(f"开始OCR识别文件：{file.get('name')}")
+            if file.get('plugin') != plugin:
+                continue
+            logger.info(f"开始OCR识别文件：{file.get('name')}")
 
-                # 创建临时目录用于存储提取的图片
-                with tempfile.TemporaryDirectory() as temp_dir:
-                    try:
-                        # 检查文件路径是否存在
-                        file_path = file.get('url')
-                        if not file_path or not os.path.exists(file_path):
-                            logger.warning(f"文件路径不存在或无效：{file_path}")
-                            continue
+            with tempfile.TemporaryDirectory() as temp_dir:
+                try:
+                    file_path = file.get('url')
+                    if not file_path or not os.path.exists(file_path):
+                        logger.warning(f"文件路径不存在或无效：{file_path}")
+                        continue
 
-                        # 提取图片到临时目录
-                        logger.info(f"开始从文件提取图片：{file.get('name')}")
-                        images_info = extract_images(file_path, output_dir=temp_dir)
-                        logger.info(f"成功提取{len(images_info)}张图片")
+                    logger.info(f"开始从文件提取图片：{file.get('name')}")
+                    images_info = extract_images(file_path, output_dir=temp_dir)
+                    logger.info(f"成功提取{len(images_info)}张图片")
 
-                        # 如果没有提取到图片，尝试直接OCR原文件
-                        if images_info:
-                            # 批量处理提取到的图片
-                            with ThreadPoolExecutor(max_workers=3) as executor:
-                                futures = {}
-                                # 为每张图片创建一个任务
-                                for img_info in images_info:
-                                    img_file = {
-                                        'name': os.path.basename(img_info['path']),
-                                        'path': img_info['path'],
-                                        'plugin': plugin
-                                    }
-                                    future = executor.submit(post_ocr, img_file, ocr_param)
-                                    futures[future] = img_file
+                    if images_info:
+                        with ThreadPoolExecutor(max_workers=3) as executor:
+                            futures = {}
+                            for img_info in images_info:
+                                img_file = {
+                                    'name': os.path.basename(img_info['path']),
+                                    'path': img_info['path'],
+                                    'plugin': plugin
+                                }
+                                future = executor.submit(post_ocr, img_file, ocr_param)
+                                futures[future] = img_file
 
-                                # 等待所有任务完成
-                                for future in as_completed(futures):
-                                    img_file = futures[future]
-                                    try:
-                                        result = future.result()
-                                        if isinstance(result, tuple) and len(result) == 2:
-                                            key, value = result
-                                            if key is not None and value is not None:
+                            for future in as_completed(futures):
+                                img_file = futures[future]
+                                try:
+                                    result = future.result()
+                                    # 累加合并结果：只更新"未识别"的字段
+                                    if isinstance(result, dict):
+                                        for key, value in result.items():
+                                            if key in results and results[key] == "未识别" and value != "未识别":
                                                 results[key] = value
-                                    except Exception as e:
-                                        logger.error(f"OCR图片失败：{img_file.get('name')}，错误：{str(e)}")
-
-                    except Exception as e:
-                        logger.error(f"处理文件时出错：{file.get('name')}，错误：{str(e)}")
-                    # 临时目录会在with语句结束后自动删除，无需手动清理
+                                except Exception as e:
+                                    logger.error(f"OCR图片失败：{img_file.get('name')}，错误：{str(e)}")
+                except Exception as e:
+                    logger.error(f"处理文件时出错：{file.get('name')}，错误：{str(e)}")
     return results
 
 
