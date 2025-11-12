@@ -825,11 +825,15 @@ def tpl_tiqu_v8(tpl_content: str, file_infos: list, tiankong_data: dict, config_
     logger.info(f'ocr_data ={json.dumps(ocr_data, ensure_ascii=False, indent=4)}')
     logger.info(json.dumps(ocr_data, ensure_ascii=False, indent=4))
     logger.info('OCR识别完成')
-
-    # 返回全部参数
-    all_data = {
-        "全部": {**sankua_dict, **default_data, **tiankong_data, **tiqu_data, **table_data, **preview_data, **ocr_data},
-    }
+    if ocr_data:
+        # 返回全部参数
+        all_data = {
+            "全部": {**sankua_dict, **default_data, **tiankong_data, **tiqu_data, **table_data, **preview_data, **ocr_data},
+        }
+    else:
+        all_data = {
+            "全部": {**sankua_dict, **default_data, **tiankong_data, **tiqu_data, **table_data, **preview_data}
+        }
     all_data = fill_options_from_config(all_data, scheme_type)
     # all_data = {
     #     "默认": default_data,

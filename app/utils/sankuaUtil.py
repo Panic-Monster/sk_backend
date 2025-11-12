@@ -266,7 +266,7 @@ def ocr_thread_pool_executor(ctx):
     all_params = set()
     for plugin, param_list in OCR_CONFIG.get(ctx['scene']).items():
         all_params.update(param_list)
-    results = {param: "未识别" for param in all_params}  # 初始化所有参数为"未识别"
+    results = {param: "" for param in all_params if ctx.get(param) is None}  # 初始化没有值参数为空
 
     # 遍历需要提取的参数列表
     for plugin, param_list in OCR_CONFIG.get(ctx['scene']).items():
@@ -310,7 +310,7 @@ def ocr_thread_pool_executor(ctx):
                                     # 累加合并结果：只更新"未识别"的字段
                                     if isinstance(result, dict):
                                         for key, value in result.items():
-                                            if key in results and results[key] == "未识别" and value != "未识别":
+                                            if key in results and results[key] == "" and value != "":
                                                 results[key] = value
                                 except Exception as e:
                                     logger.error(f"OCR图片失败：{img_file.get('name')}，错误：{str(e)}")
