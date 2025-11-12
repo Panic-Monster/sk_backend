@@ -966,13 +966,12 @@ def _build_payload_rw_draw3(ctx: dict) -> dict:
     crossed_item = {
         "code": _s(_pick_ctx(ctx, ["被跨越高速铁路名称"])),
         "height": _num_str(_pick_ctx(ctx, ["被跨越电力线高度"])),
-        "hugao": _s(_pick_ctx(ctx, ["施工线路电压等级"])),
+        "hugao": _s(_pick_ctx(ctx, ["施工线路电压等级"]) + "kV"),
         "altitude": _num_str(_pick_ctx(ctx, ["跨越地点海拔高度"])),
         "distance": _num_str(_pick_ctx(ctx, ["跨越档起始桩号距离高铁边缘距离"])),
         "distance1": _num_str(_pick_ctx(ctx, ["交叉点封网与被跨越线路垂直距离"]))
     }
-    payload["crossed"] = [_normalize_rw_draw3_item(crossed_item)]
-    payload["crossed"]["hugao"] = _s(_pick_ctx(ctx, ["施工线路电压等级"]) + "kV")
+    payload["crossed"] = [crossed_item]
     end_item = {
         "code": _s(_pick_ctx(ctx, ["跨越线路终止桩号"])),
         "height": _num_str(_pick_ctx(ctx, ["跨越线路终止桩全高"])),
