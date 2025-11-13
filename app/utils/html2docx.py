@@ -58,7 +58,7 @@ def insert_image_to_paragraph(paragraph, img_path, max_width, is_first_image=Fal
         from io import BytesIO
         from docx.shared import Inches
         import requests  # 用于下载远程图片
-
+        import traceback
         def download_remote_image(url):
             """下载远程图片并返回Image对象"""
             try:
@@ -68,7 +68,6 @@ def insert_image_to_paragraph(paragraph, img_path, max_width, is_first_image=Fal
             except Exception as e:
                 print(f"下载图片失败: {e}")
                 return None
-
         if img_path.startswith('http'):
             img = download_remote_image(img_path)
             if img is None:
@@ -108,6 +107,7 @@ def insert_image_to_paragraph(paragraph, img_path, max_width, is_first_image=Fal
         return True
     except Exception as e:
         print(f"图片插入失败: {e}")
+        traceback.print_exc()
         return False
 
 
@@ -509,7 +509,10 @@ def html_to_word(out_path, file_content, img_dict):
             img_path = ""
             for key, value in img_dict.items():
                 if key in src_url:
-                    img_path = os.path.join(value, src_url.split("/")[-1])
+                    if key == "img":
+                        img_path = src_url
+                    else:
+                        img_path = os.path.join(value, src_url.split("/")[-1])
             print("图片地址：", img_path)
             if not img_path:
                 print(f"找不到图片: {img_path} 检查图片地址！")

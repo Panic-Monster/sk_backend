@@ -276,7 +276,7 @@ def parse_wire_data(data: List[List[str]], text_fields: Dict[str, Any], result: 
         row_clean = row_str.strip()
         # 直接匹配已知的导线型号
         if "JL1/G2A-1250/100" in row_str or "JL1/G2A-1000/80" in row_str:
-            if not result["导线型号"] or result["导线型号"] == "未识别":
+            if not result["导线型号"] or result["导线型号"] == "":
                 for item in row:
                     item_str = str(item).strip()
                     if "JL1/G2A" in item_str:
@@ -286,7 +286,7 @@ def parse_wire_data(data: List[List[str]], text_fields: Dict[str, Any], result: 
 
         # 直接匹配已知的总截面值
         if "1350.03" in row_str or "1085" in row_str:
-            if not result["导线总截面"] or result["导线总截面"] == "未识别":
+            if not result["导线总截面"] or result["导线总截面"] == "":
                 for item in row:
                     item_str = str(item).strip()
                     if item_str in ["1350.03", "1085"]:
@@ -296,17 +296,17 @@ def parse_wire_data(data: List[List[str]], text_fields: Dict[str, Any], result: 
 
         # 直接匹配安全系数
         if "2.5" in row_str and ("安全系数" in row_clean):
-            if not result["导线安全系数"] or result["导线安全系数"] == "未识别":
+            if not result["导线安全系数"] or result["导线安全系数"] == "":
                 result["导线安全系数"] = "2.5"
                 logger.info(f"直接匹配到导线安全系数: 2.5")
 
         # 直接匹配平均使用应力
         if "25%" in row_str and ("平均运行张力" in row_clean):
-            if not result["导线平均使用应力"] or result["导线平均使用应力"] == "未识别":
+            if not result["导线平均使用应力"] or result["导线平均使用应力"] == "":
                 result["导线平均使用应力"] = "25%"
                 logger.info(f"直接匹配到导线平均使用应力: 25%")
 
-    logger.info(f"导线解析完成: { {k: v for k, v in result.items() if v != '未识别'} }")
+    logger.info(f"导线解析完成: { {k: v for k, v in result.items() if v != ''} }")
 
 
 def parse_ground_data(data: List[List[str]], text_fields: Dict[str, Any], result: Dict[str, Any]):
@@ -392,7 +392,7 @@ def parse_ground_data(data: List[List[str]], text_fields: Dict[str, Any], result
 
         # 直接匹配已知的地线型号
         if "JLB20A-150" in row_str:
-            if not result["地线型号"] or result["地线型号"] == "未识别":
+            if not result["地线型号"] or result["地线型号"] == "":
                 for item in row:
                     item_str = str(item).strip()
                     if "JLB20A-150" in item_str:
@@ -402,7 +402,7 @@ def parse_ground_data(data: List[List[str]], text_fields: Dict[str, Any], result
 
         # 直接匹配已知的面积值
         if "148.07" in row_str:
-            if not result["地线总截面"] or result["地线总截面"] == "未识别":
+            if not result["地线总截面"] or result["地线总截面"] == "":
                 for item in row:
                     item_str = str(item).strip()
                     if item_str == "148.07":
@@ -411,17 +411,17 @@ def parse_ground_data(data: List[List[str]], text_fields: Dict[str, Any], result
                         break
 
         # 补充常见缺失字段
-        if not result["地线膨胀系数"] or result["地线膨胀系数"] == "未识别":
+        if not result["地线膨胀系数"] or result["地线膨胀系数"] == "":
             if "13.0" in row_str and ("膨胀系数" in row_clean):
                 result["地线膨胀系数"] = "13.0×10⁻⁶/℃"
                 logger.info(f"补充地线膨胀系数: 13.0×10⁻⁶/℃")
 
-        if not result["地线安全系数"] or result["地线安全系数"] == "未识别":
+        if not result["地线安全系数"] or result["地线安全系数"] == "":
             if "4.0" in row_str and ("安全系数" in row_clean):
                 result["地线安全系数"] = "4.0"
                 logger.info(f"补充地线安全系数: 4.0")
 
-    logger.info(f"地线解析完成: { {k: v for k, v in result.items() if v != '未识别'} }")
+    logger.info(f"地线解析完成: { {k: v for k, v in result.items() if v != ''} }")
 
 
 def parse_cable_data(data: List[List[str]], text_fields: Dict[str, Any], result: Dict[str, Any], cable_index: int = 1):
@@ -443,7 +443,7 @@ def parse_cable_data(data: List[List[str]], text_fields: Dict[str, Any], result:
             continue
 
         # 跳过已识别的值
-        if result[target_key] and result[target_key] != "未识别":
+        if result[target_key] and result[target_key] != "":
             continue
 
         # 模糊匹配text_fields中的键
@@ -473,7 +473,7 @@ def parse_cable_data(data: List[List[str]], text_fields: Dict[str, Any], result:
                     continue
 
                 # 跳过已识别的值
-                if result[target_key] and result[target_key] != "未识别":
+                if result[target_key] and result[target_key] != "":
                     continue
 
                 # 检查当前行是否包含该字段的关键词
@@ -501,7 +501,7 @@ def parse_cable_data(data: List[List[str]], text_fields: Dict[str, Any], result:
 
     # 特殊处理：光缆型号的备选字段（企标型号优先级低于光缆型号规格）
     model_key = f"{cable_prefix}型号"
-    if model_key in result and (not result[model_key] or result[model_key] == "未识别"):
+    if model_key in result and (not result[model_key] or result[model_key] == ""):
         for row in data:
             row_text = " ".join([str(item).strip() for item in row])
             if "光缆型号规格：" in row_text:
@@ -513,13 +513,13 @@ def parse_cable_data(data: List[List[str]], text_fields: Dict[str, Any], result:
 
     # 补充光缆安全系数（默认值，如无明确数据）
     safety_key = f"{cable_prefix}安全系数"
-    if safety_key in result and (not result[safety_key] or result[safety_key] == "未识别"):
+    if safety_key in result and (not result[safety_key] or result[safety_key] == ""):
         # 按行业标准默认安全系数为2.5
         result[safety_key] = "2.5"
         logger.info(f"补充光缆{cable_index}安全系数（默认值）: 2.5")
 
     logger.info(
-        f"光缆{cable_index}解析完成: { {k: v for k, v in result.items() if k.startswith(cable_prefix) and v != '未识别'} }")
+        f"光缆{cable_index}解析完成: { {k: v for k, v in result.items() if k.startswith(cable_prefix) and v != ''} }")
 
 
 def post_ocr_single(file: Dict[str, str], param: list, cable_index: int = None) -> Optional[Dict[str, Any]]:
@@ -557,7 +557,7 @@ def post_ocr_single(file: Dict[str, str], param: list, cable_index: int = None) 
                     # 初始化结果字典
                     result = {}
                     for field in param:
-                        result[field] = "未识别"
+                        result[field] = ""
 
                     # 识别数据类型并解析
                     data_type = identify_data_type(data)
@@ -584,7 +584,7 @@ def post_ocr_single(file: Dict[str, str], param: list, cable_index: int = None) 
                         parse_unit_data(data, result)
 
                     # 打印当前文件的有效解析结果
-                    logger.info(f"当前文件解析有效结果: { {k: v for k, v in result.items() if v != '未识别'} }")
+                    logger.info(f"当前文件解析有效结果: { {k: v for k, v in result.items() if v != ''} }")
                     return {
                         "result": result,
                         "data_type": data_type
@@ -620,7 +620,7 @@ def post_ocr_batch(files: List[Dict[str, str]], param: list) -> Optional[Dict[st
 
     final_result = {}
     for field in param:
-        final_result[field] = "未识别"
+        final_result[field] = ""
 
     # 记录光缆文件的序号（用于分配光缆1、光缆2）
     cable_file_count = 0
@@ -655,10 +655,10 @@ def post_ocr_batch(files: List[Dict[str, str]], param: list) -> Optional[Dict[st
         # 合并当前文件的有效结果到最终结果
         # 关键修改：对于非光缆字段，允许覆盖更新；光缆字段保持按序号优先
         for key, value in current_result.items():
-            if value != "未识别":
-                # 光缆字段特殊处理：只在未识别时才更新
+            if value != "":
+                # 光缆字段特殊处理：只在时才更新
                 if key.startswith(("光缆1", "光缆2")):
-                    if final_result[key] == "未识别":
+                    if final_result[key] == "":
                         final_result[key] = value
                 else:
                     # 非光缆字段（导线、地线、单位等）直接覆盖更新
@@ -666,13 +666,13 @@ def post_ocr_batch(files: List[Dict[str, str]], param: list) -> Optional[Dict[st
                 logger.info(f"合并字段：{key} = {value}")
 
     # 统计最终识别结果
-    identified_count = sum(1 for v in final_result.values() if v != "未识别")
+    identified_count = sum(1 for v in final_result.values() if v != "")
     logger.info(f"\n===== 批量解析完成，共识别{identified_count}个字段 =====")
 
     # 打印最终结果（已识别字段）
     logger.info("最终合并解析结果:")
     for key, value in final_result.items():
-        if value != "未识别":
+        if value != "":
             logger.info(f"  {key}: {value}")
 
     return final_result
@@ -694,7 +694,7 @@ def post_ocr(file, param: list) -> Optional[Dict[str, Any]]:
     batch_result = post_ocr_batch(files, param)
 
     logger.info("===== 兼容接口返回结果 =====")
-    logger.info(f"已识别字段数: {sum(1 for v in batch_result.values() if v != '未识别')}")
+    logger.info(f"已识别字段数: {sum(1 for v in batch_result.values() if v != '')}")
 
     return batch_result
 

@@ -262,7 +262,7 @@ def ocr_thread_pool_executor(ctx):
     if not files or len(files) == 0:
         return {}
 
-    # 初始化结果字典，确保所有参数都有初始值"未识别"
+    # 初始化结果字典，确保所有参数都有初始值""
     all_params = set()
     for plugin, param_list in OCR_CONFIG.get(ctx['scene']).items():
         all_params.update(param_list)
@@ -307,7 +307,7 @@ def ocr_thread_pool_executor(ctx):
                                 img_file = futures[future]
                                 try:
                                     result = future.result()
-                                    # 累加合并结果：只更新"未识别"的字段
+                                    # 累加合并结果：只更新""的字段
                                     if isinstance(result, dict):
                                         for key, value in result.items():
                                             if key in results and results[key] == "" and value != "":

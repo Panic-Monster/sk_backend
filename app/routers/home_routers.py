@@ -71,7 +71,8 @@ def app_download():
     images_dir = Path(f'app/static/images/{scheme_type}').resolve()
     img_dict = {
         "static":images_dir,
-        "draw": current_app.config.get('DRAW_IMAGE_SERVICE')
+        "draw": current_app.config.get('DRAW_IMAGE_SERVICE'),
+        "img": ""
     }
 
     html_to_word(docx_path, html_data, img_dict)
