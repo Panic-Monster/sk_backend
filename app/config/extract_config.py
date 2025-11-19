@@ -25,16 +25,18 @@ laying_line_keys = ["放线段起始桩号", "放线段终止桩号"]
 EXTRACT_CONFIG = {
     "跨输电线": {
         "plugins": {
-            "site_survey_v6": ["跨越线路起始桩号", "跨越线路终止桩号", "跨越档档距", "跨越地点设计风速"],
-            "line_sections_v1": [*laying_line_keys,
+            "site_survey_v6": ["跨越线路起始桩号", "跨越线路终止桩号", "跨越档档距", "跨越地点设计风速", *laying_line_keys, "放线段总长度", "跨越地点覆冰厚度"],
+            "line_sections_v1": [*laying_line_keys, "放线段总长度",
                                  *unit_keys,
                                  *cable_all_keys],
             "tower_detail_v6": ["跨越档档距"],
-            "design_spec_v2": [*unit_keys, *cable_all_keys]
+            "design_spec_v2": [*unit_keys, *cable_all_keys, "跨越地点覆冰厚度"]
         },
         "priorities": {
             "跨越档档距": ["tower_detail_v6", "site_survey_v6"],
-            **{key: ["design_spec_v2", "line_sections_v1"] for key in cable_all_keys}
+            **{key: ["design_spec_v2", "line_sections_v1"] for key in cable_all_keys},
+            **{key: ["line_sections_v1", "site_survey_v6"] for key in [*laying_line_keys, "放线段总长度"]},
+            "跨越地点覆冰厚度": ["design_spec_v2", "site_survey_v6"]
         }
     },
     "跨高速": {

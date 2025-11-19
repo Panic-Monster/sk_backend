@@ -1,9 +1,14 @@
 # -*- coding: utf-8 -*-
 from __future__ import annotations
-import re, json, argparse
-from pathlib import Path
+
+import json
+import re
 from typing import List, Tuple
+
 from docx import Document
+from pathlib import Path
+
+from app.utils.fmtUtil import remove_units_except_special_shapes
 
 # ========= 新增字段 =========
 PARAMS = [
@@ -146,7 +151,7 @@ def _find_dist_pairs(text: str) -> list[tuple[str, float]]:
     抓取文中所有“<塔号>中心桩距…<数值>(m|米)”的对儿，返回[(token, value_float)]。
     """
     pairs = re.findall(
-        r"([A-Za-z]+[\s\-]?\d+)\s*(?:中心桩)?距[^\n，。；;]*?(\d+(?:\.\d+)?)\s*(?:m|米)",
+        r"([A-Za-z]+[\s\-]?\d+)\s*(?:塔位)?(?:中心桩)?距[^\n，。；;]*?(\d+(?:\.\d+)?)\s*(?:m|米)",
         text, flags=re.I
     )
     out = []
@@ -359,60 +364,6 @@ def extract(doc_path: str | Path) -> dict:
     # 单位归一
     return remove_units_except_special_shapes(res)
 
-def remove_units_except_special_shapes(data: dict) -> dict:
-    """
-    去除字典中所有字符串值的单位（如 米、m/s、kV、° 等），但保留含 Φ/□ 等规格描述的完整字符串。
-    结果仍为字符串，不转数值类型。
-    """
-    # 直径/方形等标记
-    SHAPE_PATTERN = r'[ΦφØø∅⌀□]'
-
-    # 常见单位列表（可扩展）
-    UNITS = [
-        r'米',  # 中文
-        r'm(?:\s*/\s*s)?',  # m, m/s
-        r'kV',  # 千伏
-        r'°',  # 度
-        r'度',  # “角度”
-        r's',  # 秒（配合 m/s）
-        r'千伏',  # 全称
-        r'秒',
-        r'高程',  # 有时出现
-        r'海拔',
-    ]
-
-    # 编译单位正则：匹配这些单位（独立出现或连写），但不破坏数字
-    unit_regex = re.compile(r'|'.join(UNITS), re.I)
-
-    def clean_value(s: str) -> str:
-        s_trim = s.strip()
-
-        # 规格描述：含 Φ/□ 等标记 → 不处理，原样返回
-        if re.search(SHAPE_PATTERN, s_trim):
-            return s_trim
-
-        # 去除单位：在去除单位时，保留数字、点、×、-、# 等有效字符
-        # 先替换掉所有匹配的单位为空
-        cleaned = unit_regex.sub('', s_trim)
-
-        # 可选：去除单位后可能留下多余空格或符号，可进一步清理
-        # 例如： " 30 ° " → "30"，但保留 "N1669" 这类编号
-        # 我们不去动结构，只删单位，所以直接返回
-        return cleaned.strip()
-
-    # 遍历字典
-    result = {}
-    for key, value in data.items():
-        if value is None:
-            result[key] = None
-        elif isinstance(value, str):
-            result[key] = clean_value(value)
-        else:
-            # 非字符串、非 None，转成字符串再处理（可选）
-            # 如果你希望跳过非字符串，可以直接赋原值
-            result[key] = str(value)  # 或保留原值：value
-
-    return result
 
 def main():
     doc_path = r"/Users/aid/Documents/政务云/电网/业务/跨高速/验证文件-高速/6.现场勘察记录（二广高速）.docx"

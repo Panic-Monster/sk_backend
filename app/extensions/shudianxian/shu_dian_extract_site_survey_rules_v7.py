@@ -1,9 +1,14 @@
 # -*- coding: utf-8 -*-
 from __future__ import annotations
-import re, json, argparse
-from pathlib import Path
+
+import json
+import re
 from typing import List, Tuple
+
 from docx import Document
+from pathlib import Path
+
+from app.utils.fmtUtil import remove_units_except_special_shapes
 
 # ========= 新增字段 =========
 PARAMS = [
@@ -32,7 +37,13 @@ PARAMS = [
     "起始桩海拔高度",
     "终止桩海拔高度",
     "跨越线路电压等级",  # 2025-09-03 新增
-    "跨越档档距"  # 2025-09-04 新增
+    "跨越档档距",  # 2025-09-04 新增
+
+    # 2025-11-18 新增
+    "放线段起始桩号",
+    "放线段终止桩号",
+    "放线段总长度",
+    "跨越地点覆冰厚度",
 ]
 
 
@@ -111,6 +122,12 @@ WIND_DESIGN_PAT = re.compile(
     re.I
 )
 
+NUM = r"[0-9]+(?:\.[0-9]+)?"
+RE_ICE_PAT = re.compile(
+    r"覆冰厚度(?:(?:为|[:：]|取值为|取值|约)\s*|.{0,12}?)(" + NUM + r")\s*(?:mm|毫米)",
+    re.I,
+)
+
 # 线高/线宽（补充“地线最高点”）
 HEIGHT_PATS = [
     re.compile(r"(?:被跨越线路|被跨越处)?(?:导线|地线)?(?:线)?(?:最高点|线高)[:：]?\s*" + NUM_M, re.I),
@@ -171,7 +188,7 @@ def _find_dist_pairs(text: str) -> list[tuple[str, float]]:
     抓取文中所有“<塔号>中心桩距…<数值>(m|米)”的对儿，返回[(token, value_float)]。
     """
     pairs = re.findall(
-        r"([A-Za-z]+[\s\-]?\d+)\s*(?:中心桩)?距[^\n，。；;]*?(\d+(?:\.\d+)?)\s*(?:m|米)",
+        r"([A-Za-z]+[\s\-]?\d+)\s*(?:塔位)?(?:中心桩)?距[^\n，。；;]*?(\d+(?:\.\d+)?)\s*(?:m|米)",
         text, flags=re.I
     )
     out = []
@@ -406,6 +423,9 @@ def extract(doc_path: str | Path) -> dict:
     mw = WIND_DESIGN_PAT.search(text)
     res["跨越地点设计风速"] = (mw.group(1) + "m/s") if mw else None
 
+    hd = RE_ICE_PAT.search(text)
+    res["跨越地点覆冰厚度"] = (hd.group(1) + "mm") if hd else None
+
     # 未明确给规则的字段保持 None
     # res["跨越线路与被跨越线路交叉点垂直距离"] = None
     # res["被跨越物至邻近杆塔距离"] = None
@@ -419,64 +439,97 @@ def extract(doc_path: str | Path) -> dict:
     except (ValueError, TypeError, AttributeError):
         res["被跨越物至邻近杆塔距离"] = None
 
+    # ===== 2025-11-18新增：放线段 =====
+    result = extract_section_info(text)
+    res.update(result)
+    
     # 单位归一
     return remove_units_except_special_shapes(res)
 
 
-def remove_units_except_special_shapes(data: dict) -> dict:
-    """
-    去除字典中所有字符串值的单位（如 米、m/s、kV、° 等），但保留含 Φ/□ 等规格描述的完整字符串。
-    结果仍为字符串，不转数值类型。
-    """
-    # 直径/方形等标记
-    SHAPE_PATTERN = r'[ΦφØø∅⌀□]'
+def extract_section_info(text):
+    res = {
+        "放线段起始桩号": "",
+        "放线段终止桩号": "",
+        "放线段总长度": ""
+    }
 
-    # 常见单位列表（可扩展）
-    UNITS = [
-        r'米',  # 中文
-        r'm(?:\s*/\s*s)?',  # m, m/s
-        r'kV',  # 千伏
-        r'°',  # 度
-        r'度',  # “角度”
-        r's',  # 秒（配合 m/s）
-        r'千伏',  # 全称
-        r'秒',
-        r'高程',  # 有时出现
-        r'海拔',
+    # 优化后的模式 - 更灵活和健壮
+    section_patterns = [
+        # 模式1：完整格式，包含勘察信息和放线段定义
+        r".*?(?:根据现场勘察及牵张场选择，)?(?:计划选择|选择)[^，。]*?([A-Za-z]*\d+[A-Za-z]?)[号#]?塔?\s*(?:～|至|到)\s*([A-Za-z]*\d+[A-Za-z]?)[号#]?塔\s*为一个?放线段[，。]?\s*(?:放线段)?长度[为]?\s*([\d.]+)\s*公里"
+
+        # 模式2：简化格式，直接匹配放线段定义
+        r".*?([A-Za-z]*\d+[A-Za-z]?)[号#]?塔?\s*(?:～|至|到)\s*([A-Za-z]*\d+[A-Za-z]?)[号#]?塔?\s*[为是]?\s*一?个?放线段[，。]?\s*(?:放线段)?长度[为是]?\s*([\d.×～]+)\s*公里",
+
+        # 模式3：放线段在前格式
+        r".*?放线段\s*[为是]?\s*([A-Za-z]*\d+[A-Za-z]?)[号#]?塔?\s*(?:～|至|到)\s*([A-Za-z]*\d+[A-Za-z]?)[号#]?塔?[，。]?\s*(?:放线段)?长度[为是]?\s*([\d.×～]+)\s*公里",
+
+        # 模式4：分步匹配，先匹配桩号范围，再在附近找长度
+        r".*?([A-Za-z]*\d+[A-Za-z]?)[号#]?塔?\s*(?:～|至|到)\s*([A-Za-z]*\d+[A-Za-z]?)[号#]?塔?\s*[为是]?\s*一?个?放线段"
     ]
 
-    # 编译单位正则：匹配这些单位（独立出现或连写），但不破坏数字
-    unit_regex = re.compile(r'|'.join(UNITS), re.I)
+    # 长度模式 - 单独提取
+    length_patterns = [
+        r"放线段长度[为是]?\s*([\d.×～]+)\s*公里?",
+        r"长度[为是]?\s*([\d.×～]+)\s*公里?[^，。]*?(?:放线段|塔)",
+        r"(?:放线段)?长度\s*[：:为是]?\s*([\d.×～]+)\s*公里?"
+    ]
 
-    def clean_value(s: str) -> str:
-        s_trim = s.strip()
+    # 尝试匹配完整信息
+    section_match = None
+    for i, pattern in enumerate(section_patterns):
+        section_match = re.search(pattern, text, re.DOTALL)
+        if section_match:
+            if i < 3:  # 前三个模式包含完整信息
+                res["放线段起始桩号"] = clean_pile_number(section_match.group(1))
+                res["放线段终止桩号"] = clean_pile_number(section_match.group(2))
+                res["放线段总长度"] = clean_length(section_match.group(3))
+                return res
+            else:  # 第四个模式只匹配桩号范围
+                res["放线段起始桩号"] = clean_pile_number(section_match.group(1))
+                res["放线段终止桩号"] = clean_pile_number(section_match.group(2))
+                break
 
-        # 规格描述：含 Φ/□ 等标记 → 不处理，原样返回
-        if re.search(SHAPE_PATTERN, s_trim):
-            return s_trim
+    # 如果只有桩号信息，尝试单独提取长度
+    if res["放线段起始桩号"] and not res["放线段总长度"]:
+        for pattern in length_patterns:
+            length_match = re.search(pattern, text)
+            if length_match:
+                res["放线段总长度"] = clean_length(length_match.group(1))
+                break
 
-        # 去除单位：在去除单位时，保留数字、点、×、-、# 等有效字符
-        # 先替换掉所有匹配的单位为空
-        cleaned = unit_regex.sub('', s_trim)
+    # 如果还没有长度，尝试在桩号匹配后的文本中查找长度
+    if res["放线段起始桩号"] and not res["放线段总长度"]:
+        # 在桩号匹配位置后的100个字符内查找长度
+        if section_match:
+            subsequent_text = text[section_match.end():section_match.end() + 100]
+            for pattern in length_patterns:
+                length_match = re.search(pattern, subsequent_text)
+                if length_match:
+                    res["放线段总长度"] = clean_length(length_match.group(1))
+                    break
 
-        # 可选：去除单位后可能留下多余空格或符号，可进一步清理
-        # 例如： " 30 ° " → "30"，但保留 "N1669" 这类编号
-        # 我们不去动结构，只删单位，所以直接返回
-        return cleaned.strip()
+    return res
 
-    # 遍历字典
-    result = {}
-    for key, value in data.items():
-        if value is None:
-            result[key] = None
-        elif isinstance(value, str):
-            result[key] = clean_value(value)
-        else:
-            # 非字符串、非 None，转成字符串再处理（可选）
-            # 如果你希望跳过非字符串，可以直接赋原值
-            result[key] = str(value)  # 或保留原值：value
 
-    return result
+def clean_pile_number(pile_str):
+    """清理桩号，移除多余的字符"""
+    if not pile_str:
+        return ""
+    # 移除号、#等后缀，保留核心桩号
+    cleaned = pile_str.strip().rstrip('号').rstrip('#').strip()
+    return cleaned
+
+
+def clean_length(length_str):
+    """清理长度字符串"""
+    if not length_str:
+        return ""
+    # 标准化长度表示
+    cleaned = length_str.strip()
+    # 可以在这里添加更多的长度格式化逻辑
+    return cleaned
 
 
 def main():

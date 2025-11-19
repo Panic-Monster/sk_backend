@@ -161,7 +161,7 @@ def _find_dist_pairs(text: str) -> list[tuple[str, float]]:
     抓取文中所有“<塔号>中心桩距…<数值>(m|米)”的对儿，返回[(token, value_float)]。
     """
     pairs = re.findall(
-        r"([A-Za-z]+[\s\-]?\d+)\s*(?:中心桩)?距[^\n，。；;]*?(\d+(?:\.\d+)?)\s*(?:m|米)",
+        r"([A-Za-z]+[\s\-]?\d+)\s*(?:塔位)?(?:中心桩)?距[^\n，。；;]*?(\d+(?:\.\d+)?)\s*(?:m|米)",
         text, flags=re.I
     )
     out = []
