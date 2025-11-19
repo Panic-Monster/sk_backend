@@ -68,6 +68,7 @@ def insert_image_to_paragraph(paragraph, img_path, max_width, is_first_image=Fal
             except Exception as e:
                 print(f"下载图片失败: {e}")
                 return None
+
         if img_path.startswith('http'):
             img = download_remote_image(img_path)
             if img is None:
@@ -151,14 +152,15 @@ def html_to_word(out_path, file_content, img_dict):
             tag.decompose()
 
     doc_title_name = "default_filename"
-    first_p_processed = False  # 添加标志位来跟踪是否已处理第一个p标签
+    first_p_processed = False
     print("=============开始处理html=============")
-    p_counter = 0  # 初始化计数器
-    img_counter = 0  # 添加图片计数器
-    processed_captions = set()  # 用于记录已处理的图片说明段落
-    last_text = None  # 新增：记录上一个非空文本段落内容
-    table_counter = 0  # 添加表格计数器，用于识别第一个表格
-    processed_tables = set()  # 用于记录已处理的表格说明段落
+    p_counter = 0
+    img_counter = 0
+    processed_captions = set()
+    last_text = None
+    table_counter = 0
+    processed_tables = set()
+
     # 保存原始页面设置，用于恢复
     original_orientation = None
     original_page_width = None
@@ -172,8 +174,48 @@ def html_to_word(out_path, file_content, img_dict):
     # 新增：标记是否处理到"附件二"之后的内容
     after_attachment_two = False
 
-    for tag in soup.find_all():
-        # 新增：处理图片容器（并排显示的图片）
+    # 第一步：分析HTML结构，找出所有需要特殊格式的段落
+    all_tags = list(soup.find_all())
+    print(f"总共找到 {len(all_tags)} 个标签")
+
+    # 记录需要特殊格式的段落
+    special_format_tags = set()
+    kcjl_position = None
+
+    # 查找勘察记录的位置
+    for i, tag in enumerate(all_tags):
+        if tag.name in ['h1']:
+            text = tag.get_text().strip()
+            if "勘察记录" in text:
+                kcjl_position = i
+                print(f"发现勘察记录在第 {i} 个位置: {text[:50]}")
+                break
+    # 标记勘察记录之前的所有表格前段落
+    if kcjl_position is not None:
+        # 修复：检查勘察记录之前的所有标签，不限制数量
+        for i in range(kcjl_position):
+            tag = all_tags[i]
+            if tag.name == 'p' and tag.get_text().strip().startswith('表'):
+                next_tag = tag.find_next_sibling()
+
+                # 跳过p标签和table标签之间的所有空内容标签
+                while next_tag is not None:
+                    # 如果遇到表格标签，停止跳过
+                    if next_tag.name == 'table':
+                        break
+                    # 如果是空内容标签，继续跳过
+                    if not next_tag.get_text().strip():
+                        next_tag = next_tag.find_next_sibling()
+                    else:
+                        # 如果遇到非空内容标签，说明这不是直接指向表格的段落
+                        next_tag = None
+                        break
+                if next_tag and next_tag.name == 'table':
+                    special_format_tags.add(tag)
+
+    # 第二步：处理所有标签
+    for i, tag in enumerate(all_tags):
+        # 处理图片容器（并排显示的图片）
         if tag.name == 'div' and tag.get('class') == ['image-container']:
             image_items = tag.find_all('div', class_='image-item')
             if len(image_items) <= 1:
@@ -201,7 +243,7 @@ def html_to_word(out_path, file_content, img_dict):
             tblPr.append(tblBorders)
 
             # 向表格中添加图片
-            for i, item in enumerate(image_items):
+            for j, item in enumerate(image_items):
                 img_tag = item.find('img')
                 if not img_tag:
                     continue
@@ -218,7 +260,7 @@ def html_to_word(out_path, file_content, img_dict):
                     continue
 
                 # 获取单元格并插入图片
-                cell = table.cell(0, i)
+                cell = table.cell(0, j)
                 cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
                 paragraph = cell.add_paragraph()
                 paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.CENTER
@@ -245,68 +287,73 @@ def html_to_word(out_path, file_content, img_dict):
         if tag.name == 'img' and tag.get('processed') == 'true':
             continue
 
-        # 以下是原有的其他内容处理逻辑...
         if tag.name == 'title':
             doc_title_name = tag.text.strip()
             continue
+
         # 处理段落（p、div等非表格/标题内容）
         if tag.name in ['p', 'div'] and not tag.find('img'):
             # 检查是否已被作为图片说明处理过
             if tag in processed_captions:
                 continue
-            # 检查是否已被作为图片说明处理过
+            # 检查是否已被作为表格说明处理过
             if tag in processed_tables:
                 continue
-            text = tag.get_text().replace(" ", "").strip().replace("\n", "").strip()
-            if text:
-                last_text = text  # 记录上一个非空文本段落内容
-                # 新增：检查是否是"现场勘察记录"段落
-                if "现场勘察记录" in text:
-                    is_following_kcjl = True  # 下一个表格将被标记为现场勘察记录表
-                    kcjl_title_pos = len(doc.paragraphs)  # 记录勘察记录标题位置
-                else:
-                    # 如果不是勘察记录相关段落，且距离上一个勘察记录段落已经过了一定内容
-                    # 则重置标志（避免后续所有表格都被视为勘察记录表）
-                    if is_following_kcjl:
-                        # 检查当前段落是否距离勘察记录段落已经有一定距离
-                        # 简单判断：如果当前段落不包含"勘察"相关词汇，则重置标志
-                        if "勘察" not in text and "记录" not in text:
-                            is_following_kcjl = False
 
-                # 新增：检查是否是"附件二"标题，设置标志位
-                for i, para in enumerate(doc.paragraphs):
-                    if "附件二" in para.text and para.style.name.startswith("Heading"):
-                        after_attachment_two = True
+            text = tag.get_text().strip()
             if not text:
-                continue  # 跳过空内容
+                continue
+
             paragraph = doc.add_paragraph()
             set_fixed_line_spacing(paragraph)
 
             # 检查是否是标题后的第一个段落
             if len(doc.paragraphs) > 1 and doc.paragraphs[-2].style.name.startswith("Heading"):
                 paragraph.paragraph_format.space_before = Pt(0)
+
             if tag.name == 'p':
-                p_counter += 1  # 每次遇到p标签计数器加1
-                # 如果是第一个p标签且尚未处理
-                if not first_p_processed:
-                    [new_paragraph := paragraph.insert_paragraph_before() for _ in range(2)]
+                p_counter += 1
+
+                # 关键部分：检查是否需要特殊格式
+                if tag in special_format_tags:
                     run = paragraph.add_run(text)
-                    # 设置第一个p标签的特殊样式
+                    # 明确设置段落格式 - 居中
+                    paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.CENTER
+                    # 取消首行缩进
+                    paragraph.paragraph_format.first_line_indent = Pt(0)
+                    # 设置段落间距
+                    paragraph.paragraph_format.space_before = Pt(6)
+                    paragraph.paragraph_format.space_after = Pt(6)
+
+                    # 明确设置字体格式 - 宋体五号
                     run.font.name = "SimSun"
                     run._element.rPr.rFonts.set(qn("w:eastAsia"), "宋体")
-                    run.font.size = Pt(18)  # 二号字对应22磅
-                    run.font.bold = False  # 不加粗
-                    paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.CENTER  # 居中
-                    first_p_processed = True  # 标记已处理
-                    [run.add_break(WD_BREAK.LINE) for _ in range(6)]
+                    run.font.size = Pt(9)  # 五号字对应10.5磅
+                    run.font.bold = False
+
+                # 原有的其他条件处理
+                elif not first_p_processed:
+                    for _ in range(2):
+                        paragraph.insert_paragraph_before()
+                    run = paragraph.add_run(text)
+                    run.font.name = "SimSun"
+                    run._element.rPr.rFonts.set(qn("w:eastAsia"), "宋体")
+                    run.font.size = Pt(18)
+                    run.font.bold = False
+                    paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.CENTER
+                    first_p_processed = True
+                    for _ in range(6):
+                        run.add_break(WD_BREAK.LINE)
+
                 elif p_counter == 2:
                     run = paragraph.add_run(text)
                     set_font_style(run, level=None)
                     text_alignment_normal(tag.get('style', '').split(";"), paragraph)
                     run.font.name = "SimSun"
                     run._element.rPr.rFonts.set(qn("w:eastAsia"), "宋体")
-                    run.font.size = Pt(18)  # 二号字对应22磅
-                    run.font.bold = False  # 不加粗
+                    run.font.size = Pt(18)
+                    run.font.bold = False
+
                 elif p_counter == 3:
                     run = paragraph.add_run(text)
                     set_font_style(run, level=None)
@@ -315,34 +362,36 @@ def html_to_word(out_path, file_content, img_dict):
                     run._element.rPr.rFonts.set(qn("w:eastAsia"), "宋体")
                     run.font.size = Pt(18)
                     run.font.bold = False
+
                 elif p_counter == 4:
                     run = paragraph.add_run(text)
                     set_font_style(run, level=None)
                     text_alignment_normal(tag.get('style', '').split(";"), paragraph)
                     run.font.name = "SimSun"
                     run._element.rPr.rFonts.set(qn("w:eastAsia"), "宋体")
-                    run.font.size = Pt(18)  # 二号字对应22磅
-                    run.font.bold = False  # 不加粗
-                    [new_paragraph := paragraph.insert_paragraph_before() for _ in range(10)]
+                    run.font.size = Pt(18)
+                    run.font.bold = False
+                    for _ in range(10):
+                        paragraph.insert_paragraph_before()
+
                 elif p_counter == 5:
                     run = paragraph.add_run(text)
                     set_font_style(run, level=None)
                     text_alignment_normal(tag.get('style', '').split(";"), paragraph)
                     run.font.name = "SimSun"
                     run._element.rPr.rFonts.set(qn("w:eastAsia"), "宋体")
-                    run.font.size = Pt(18)  # 二号字对应22磅
-                    run.font.bold = False  # 不加粗
-                    # 添加连续分节符
-                    # section = doc.add_section(WD_SECTION_START.CONTINUOUS)
+                    run.font.size = Pt(18)
+                    run.font.bold = False
+
                 elif "日期" in text and "年" in text and "月" in text:
-                    run = paragraph.add_run(text.replace("\n", "").strip().replace("_", "_").strip())
-                    # 固定段落格式
+                    run = paragraph.add_run(text)
                     paragraph.paragraph_format.keep_together = True
                     paragraph.paragraph_format.keep_with_next = True
                     run.font.name = "SimSun"
                     run._element.rPr.rFonts.set(qn("w:eastAsia"), "宋体")
                     run.font.size = Pt(14)
-                    # === 关键设置1：段落格式 ===
+
+                    # 关键设置1：段落格式
                     pPr = paragraph._element.get_or_add_pPr()
 
                     # 1.1 禁止所有自动换行
@@ -365,7 +414,7 @@ def html_to_word(out_path, file_content, img_dict):
                     widow.set(qn("w:val"), "0")
                     pPr.append(widow)
 
-                    # === 关键设置2：字符间距 ===
+                    # 关键设置2：字符间距
                     rPr = run._element.get_or_add_rPr()
 
                     # 2.1 压缩字符间距
@@ -378,63 +427,47 @@ def html_to_word(out_path, file_content, img_dict):
                     scale.set(qn("w:val"), "100")  # 100%不缩放
                     rPr.append(scale)
 
-                    # === 关键设置3：页面边距 ===
+                    # 关键设置3：页面边距
                     sectPr = doc.sections[0]._sectPr
                     pgMar = OxmlElement("w:pgMar")
                     pgMar.set(qn("w:left"), "720")  # 1英寸左边距
                     pgMar.set(qn("w:right"), "720")  # 1英寸右边距
                     sectPr.append(pgMar)
 
-                    paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.CENTER  # 居中
-                    [new_paragraph := paragraph.insert_paragraph_before() for _ in range(3)]
-                else:
-                    # 处理普通正文文本内容
-                    if text == "":
-                        continue  # 跳过空内容
+                    paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.CENTER
+                    for _ in range(3):
+                        paragraph.insert_paragraph_before()
 
-                    # 新增：处理sub标签（仅在附件二之后应用）
-                    # if after_attachment_two:
-                    # 清除段落现有内容
-                    paragraph.clear()
-                    # 遍历标签内所有子节点
-                    for child in tag.contents:
-                        # if isinstance(child, NavigableString):
-                        #     # 处理文本节点
-                        #     text_content = str(child).replace("\n", "").strip().replace(" ", "")
-                        #     if text_content:
-                        #         run = paragraph.add_run(text_content)
-                        #         set_font_style(run, level=None)
-                        if child.name == 'sub':
-                            # 处理sub标签（下标）
-                            sub_text = child.get_text().replace("\n", "").strip().replace(" ", "")
-                            if sub_text:
-                                run = paragraph.add_run(sub_text)
-                                set_font_style(run, level=None)
-                                # 设置为下标
-                                rPr = run._element.get_or_add_rPr()
-                                vertAlign = OxmlElement("w:vertAlign")
-                                vertAlign.set(qn("w:val"), "subscript")  # 下标
-                                rPr.append(vertAlign)
-                        elif child.name == 'sup':
-                            # 处理sub标签（下标）
-                            sub_text = child.get_text().replace("\n", "").strip().replace(" ", "")
-                            if sub_text:
-                                run = paragraph.add_run(sub_text)
-                                set_font_style(run, level=None)
-                                # 设置为下标
-                                rPr = run._element.get_or_add_rPr()
-                                vertAlign = OxmlElement("w:vertAlign")
-                                vertAlign.set(qn("w:val"), "superscript")  # 下标
-                                rPr.append(vertAlign)
-                        # else:
-                        #     # 处理其他标签，仅提取文本
-                        #     other_text = child.get_text().replace("\n", "").strip().replace(" ", "")
-                        #     if other_text:
-                        #         run = paragraph.add_run(other_text)
-                        #         set_font_style(run, level=None)
+                else:
+                    # 普通段落处理
+                    if after_attachment_two:
+                        paragraph.clear()
+                        for child in tag.contents:
+                            if child.name == 'sub':
+                                sub_text = child.get_text().strip()
+                                if sub_text:
+                                    run = paragraph.add_run(sub_text)
+                                    set_font_style(run, level=None)
+                                    rPr = run._element.get_or_add_rPr()
+                                    vertAlign = OxmlElement("w:vertAlign")
+                                    vertAlign.set(qn("w:val"), "subscript")
+                                    rPr.append(vertAlign)
+                            elif child.name == 'sup':
+                                sup_text = child.get_text().strip()
+                                if sup_text:
+                                    run = paragraph.add_run(sup_text)
+                                    set_font_style(run, level=None)
+                                    rPr = run._element.get_or_add_rPr()
+                                    vertAlign = OxmlElement("w:vertAlign")
+                                    vertAlign.set(qn("w:val"), "superscript")
+                                    rPr.append(vertAlign)
+                            elif isinstance(child, NavigableString):
+                                plain_text = str(child).strip()
+                                if plain_text:
+                                    run = paragraph.add_run(plain_text)
+                                    set_font_style(run, level=None)
                     else:
-                        # 不处理sub标签的情况
-                        run = paragraph.add_run(text.replace("\n", "").strip().replace(" ", "").strip())
+                        run = paragraph.add_run(text)
                         set_font_style(run, level=None)
 
                     text_alignment_normal(tag.get('style', '').split(";"), paragraph)
@@ -472,6 +505,138 @@ def html_to_word(out_path, file_content, img_dict):
             src_url = img_tag.get("src")
             PAGE_MAX_WIDTH = Cm(14.5)
             PAGE_MAX_HEIGHT = Cm(22.5)
+
+            # 关键修改：检查图片是否是"施工区域标牌及设施布设图"
+            is_special_image = False
+            special_image_caption = "施工区域标牌及设施布设图"
+
+            # 先检查图片标签本身的文本或相邻标签是否包含特殊图名
+            tag_text = tag.get_text().replace(" ", "").strip().replace("\n", "").strip()
+            if special_image_caption in tag_text:
+                is_special_image = True
+            else:
+                # 检查下一个兄弟标签是否是该图片的说明文字
+                next_tag = tag.find_next_sibling()
+                while next_tag is not None:
+                    if not next_tag.get_text().strip():
+                        next_tag = next_tag.find_next_sibling()
+                    else:
+                        next_caption = next_tag.get_text().replace(" ", "").strip().replace("\n", "").strip()
+                        if special_image_caption in next_caption:
+                            is_special_image = True
+                        break
+
+            # 处理特殊图片（单独占页+横向）
+            if is_special_image:
+                # 保存当前章节设置（用于后续恢复）
+                current_section = doc.sections[-1]
+                original_orientation = current_section.orientation
+                original_page_width = current_section.page_width
+                original_page_height = current_section.page_height
+                original_left_margin = current_section.left_margin
+                original_right_margin = current_section.right_margin
+                original_top_margin = current_section.top_margin
+                original_bottom_margin = current_section.bottom_margin
+
+                # 添加新的横向章节（单独页面）
+                new_section = doc.add_section()
+                new_section.orientation = WD_ORIENT.LANDSCAPE  # 设置横向
+
+                # 调整横向页面的边距和尺寸（保持合适的显示空间）
+                new_section.page_width = Cm(29.7)  # A4横向宽度
+                new_section.page_height = Cm(21)  # A4横向高度
+                new_section.left_margin = Cm(1.5)
+                new_section.right_margin = Cm(1.5)
+                new_section.top_margin = Cm(1.5)
+                new_section.bottom_margin = Cm(1.5)
+
+                # 创建图片段落（居中显示，占满可用空间）
+                paragraph = doc.add_paragraph()
+                paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.CENTER
+
+                # 清除所有缩进
+                paragraph_format = paragraph.paragraph_format
+                paragraph_format.left_indent = Pt(0)
+                paragraph_format.right_indent = Pt(0)
+                paragraph_format.first_line_indent = Pt(0)
+                paragraph_format.space_before = Pt(0)
+                paragraph_format.space_after = Pt(0)
+                paragraph_format.keep_together = True
+
+                # 计算图片最大尺寸（适应横向页面）
+                page_width = new_section.page_width - new_section.left_margin - new_section.right_margin
+                page_height = new_section.page_height - new_section.top_margin - new_section.bottom_margin
+                max_width = min(page_width * 0.9, Cm(25))  # 占页面宽度90%，最大25cm
+                max_height = min(page_height * 0.8, Cm(16))  # 占页面高度90%，最大17cm
+
+                # 查找图片路径
+                img_path = ""
+                for key, value in img_dict.items():
+                    if key in src_url:
+                        if key == "img":
+                            img_path = src_url
+                        else:
+                            img_path = os.path.join(value, src_url.split("/")[-1])
+                print("特殊图片地址：", img_path)
+
+                if not img_path:
+                    print(f"找不到特殊图片: {img_path} 检查图片地址！")
+                    # 恢复页面设置
+                    next_section = doc.add_section()
+                    next_section.orientation = original_orientation
+                    next_section.page_width = original_page_width
+                    next_section.page_height = original_page_height
+                    next_section.left_margin = original_left_margin
+                    next_section.right_margin = original_right_margin
+                    next_section.top_margin = original_top_margin
+                    next_section.bottom_margin = original_bottom_margin
+                    continue
+
+                print(f"正在处理特殊图片（单独页面+横向）: {img_path}")
+
+                try:
+                    # 插入特殊图片
+                    run = paragraph.add_run()
+                    run.add_picture(img_path, width=max_width, height=max_height)
+
+                    # 处理图片说明文字
+                    caption_text = special_image_caption
+                    # 查找并获取完整的说明文字
+                    next_tag = tag.find_next_sibling()
+                    while next_tag is not None:
+                        if not next_tag.get_text().strip():
+                            next_tag = next_tag.find_next_sibling()
+                        else:
+                            caption_text = next_tag.get_text().replace(" ", "").strip().replace("\n", "").strip()
+                            processed_captions.add(next_tag)  # 标记为已处理
+                            break
+
+                    # 添加图片说明（居中，宋体，9号字）
+                    caption_paragraph = doc.add_paragraph()
+                    caption_paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                    run = caption_paragraph.add_run(caption_text)
+                    run.font.name = 'SimSun'
+                    run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
+                    run.font.size = Pt(9)
+
+                except Exception as e:
+                    print(f"特殊图片处理失败: {e}")
+                    paragraph.add_run(f"[特殊图片加载失败：{special_image_caption}]")
+
+                # 恢复纵向页面设置（为后续内容）
+                restore_section = doc.add_section()
+                restore_section.orientation = original_orientation
+                restore_section.page_width = original_page_width
+                restore_section.page_height = original_page_height
+                restore_section.left_margin = original_left_margin
+                restore_section.right_margin = original_right_margin
+                restore_section.top_margin = original_top_margin
+                restore_section.bottom_margin = original_bottom_margin
+
+                img_counter += 1
+                continue  # 跳过常规图片处理逻辑
+
+            # 常规图片处理逻辑（保持原有代码不变）
             paragraph = doc.add_paragraph()
             # 检查是否是第一张图片
             is_first_image = True
@@ -601,7 +766,7 @@ def html_to_word(out_path, file_content, img_dict):
 
             # 检查是否是风险识别表
             is_risk_table = False
-            risk_caption_paragraph = None
+            risk_caption_para = None  # 存储风险识别表的标题段落（Word对象）
             risk_caption_text = ""
 
             # 新增：检查是否是施工计划表
@@ -624,15 +789,20 @@ def html_to_word(out_path, file_content, img_dict):
 
             # 查找表格前面的标题
             prev_tag = tag.find_previous_sibling()
+            target_para = None  # 存储要设置格式的表格上方段落
             if prev_tag and prev_tag.name in ['p', 'div']:
                 prev_text = prev_tag.get_text().strip()
                 # 检查是否是风险识别表
                 if "风险识别" in prev_text and prev_text.startswith('表'):
                     is_risk_table = True
                     risk_caption_text = prev_text
-                    risk_caption_paragraph = prev_tag
+                    target_para = prev_tag
                     processed_tables.add(prev_tag)
-
+                    # 查找该标题在Word文档中的对应段落（模糊匹配，避免索引问题）
+                    for para in doc.paragraphs:
+                        if para.text.strip() == prev_text:
+                            risk_caption_para = para
+                            break
                 # 新增：检查是否是施工计划表
                 if ("施工计划" in prev_text or "进度计划" in prev_text) and prev_text.startswith('表'):
                     is_construction_table = True
@@ -646,8 +816,67 @@ def html_to_word(out_path, file_content, img_dict):
                     tension_caption_text = prev_text
                     tension_caption_paragraph = prev_tag
                     processed_tables.add(prev_tag)
+                # 如果不是特定表格，但上方段落是表格标题格式（以"表"开头），也设置格式
+                if not target_para and prev_text.startswith('表'):
+                    target_para = prev_tag
+            # 如果前面没找到，向上查找非空段落（跳过空行）
+            if not target_para:
+                temp_prev_tag = tag.find_previous_sibling()
+                while temp_prev_tag is not None:
+                    if temp_prev_tag.name in ['p', 'div']:
+                        temp_text = temp_prev_tag.get_text().strip()
+                        if temp_text:  # 找到非空段落
+                            if temp_text.startswith('表'):
+                                target_para = temp_prev_tag
+                                # 如果是风险识别表，记录标题段落
+                                if "风险识别" in temp_text:
+                                    is_risk_table = True
+                                    risk_caption_text = temp_text
+                                    # 查找Word中的对应段落（模糊匹配）
+                                    for para in doc.paragraphs:
+                                        if para.text.strip() == temp_text:
+                                            risk_caption_para = para
+                                            break
+                                break
+                    temp_prev_tag = temp_prev_tag.find_previous_sibling()
 
-            # 如果前面没有找到，检查后面的标题
+            # 设置表格上方目标段落的文字格式为宋体五号（非风险识别表标题先处理）
+            if target_para and not (is_risk_table and risk_caption_para):
+                para_text = target_para.get_text().strip().replace("\n", "")
+
+                # 查找该文本在文档中的位置
+                found_para = None
+                for para in doc.paragraphs:
+                    if para.text.strip() == para_text:
+                        found_para = para
+                        break
+
+                if found_para:
+                    # 对已有段落设置格式
+                    for run in found_para.runs:
+                        run.font.name = 'SimSun'
+                        run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
+                        run.font.size = Pt(9)  # 五号字
+                    found_para.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                else:
+                    # 非风险识别表，正常插入标题
+                    caption_para = doc.add_paragraph(para_text)
+                    for run in caption_para.runs:
+                        run.font.name = 'SimSun'
+                        run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
+                        run.font.size = Pt(9)  # 五号字
+                    caption_para.alignment = WD_ALIGN_PARAGRAPH.CENTER
+
+                    # 移动到表格前面
+                    if doc.tables:
+                        table_element = doc.tables[-1]._element if doc.tables else None
+                        if table_element:
+                            parent = table_element.getparent()
+                            caption_element = caption_para._element
+                            parent.insert(parent.index(table_element), caption_element)
+
+                print(f"已设置表格上方段落格式：宋体五号 - 内容：{para_text}")
+                # 如果前面没有找到，检查后面的标题
             if not is_risk_table or not is_construction_table or not is_tension_table:
                 next_tag = tag.find_next_sibling()
                 if next_tag and next_tag.name in ['p', 'div']:
@@ -690,6 +919,7 @@ def html_to_word(out_path, file_content, img_dict):
 
             # 处理风险识别表的页面设置
             original_section = None
+            risk_section = None  # 存储横向节
             if is_risk_table:
                 print("检测到风险识别表，设置为单独横向页面")
 
@@ -715,21 +945,66 @@ def html_to_word(out_path, file_content, img_dict):
                 risk_section.bottom_margin = Cm(3)
 
                 # 如果有标题段落，重新添加到新节
-                if risk_caption_paragraph:
-                    # 创建标题段落
-                    caption_para = doc.add_paragraph()
-                    caption_para.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                    # run = caption_para.add_run(risk_caption_text)
-                    run.font.name = 'SimSun'
-                    run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
-                    run.font.size = Pt(9)
+                # if risk_caption_paragraph:
+                #     # 创建标题段落
+                #     caption_para = doc.add_paragraph()
+                #     caption_para.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                #     # run = caption_para.add_run(risk_caption_text)
+                #     run.font.name = 'SimSun'
+                #     run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
+                #     run.font.size = Pt(9)
+                if risk_caption_para:
+                    # 2.1 从原位置删除标题段落（避免重复）
+                    para_element = risk_caption_para._element
+                    parent = para_element.getparent()
+                    if parent is not None:  # 修复FutureWarning：使用is not None判断
+                        parent.remove(para_element)
+                        print(f"已从原位置移除风险识别表标题：{risk_caption_text}")
 
+                    # 2.2 在横向页面创建新的标题段落（保留格式）
+                    # 先添加到文档末尾，后续通过表格位置调整
+                    new_caption_para = doc.add_paragraph()
+                    new_caption_para.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                    # 复制原标题的文本和格式
+                    for run in risk_caption_para.runs:
+                        new_run = new_caption_para.add_run(run.text)
+                        new_run.font.name = run.font.name if run.font.name else 'SimSun'
+                        new_run.font.size = run.font.size if run.font.size else Pt(9)
+                        new_run.font.bold = run.font.bold
+                        # 确保中文字体为宋体
+                        new_run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
+
+                    print(f"已创建风险识别表标题副本：{risk_caption_text}")
+                else:
+                    # 未找到标题，创建默认标题
+                    default_caption_text = f"表{table_counter} 风险识别表"
+                    new_caption_para = doc.add_paragraph(default_caption_text)
+                    new_caption_para.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                    for run in new_caption_para.runs:
+                        run.font.name = 'SimSun'
+                        run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
+                        run.font.size = Pt(9)
+                    risk_caption_text = default_caption_text
+                    print(f"未找到风险识别表标题，已创建默认标题：{default_caption_text}")
+
+                # 步骤3：确保标题在表格上方（通过文档结构调整，不依赖Section XML）
+                # 先记录当前文档状态，后续创建表格后调整位置
+                caption_element = new_caption_para._element
             # 创建Word表格
             table = doc.add_table(rows=num_rows, cols=num_cols)
             table.style = 'Table Grid'
             table.autofit = True  # 启用自动适应
             table.allow_autofit = True  # 允许自动适应
-
+            # 关键调整：如果是风险识别表，将标题移动到表格上方
+            if is_risk_table and 'caption_element' in locals():
+                # 获取表格的XML元素
+                table_element = table._element
+                # 获取表格的父元素（文档body或节body）
+                parent = table_element.getparent()
+                if parent is not None:
+                    # 将标题元素插入到表格元素前面
+                    parent.insert(parent.index(table_element), caption_element)
+                    print(f"已将风险识别表标题移动到表格上方：{risk_caption_text}")
             # 对于现场勘察记录表格，不设置表头样式，保留原始样式
             if not is_kcjl_table:
                 # 设置表头样式 - 只设置第一行（非勘察记录表）
@@ -1595,14 +1870,14 @@ def html_to_word(out_path, file_content, img_dict):
                         col in next_tag.get_text().strip() for col in calculation_special_cols.keys()))
             ):
                 caption_text = next_tag.get_text().replace("\n", "").strip()
-                caption_paragraph = doc.add_paragraph()
-                caption_paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                run = caption_paragraph.add_run(caption_text)
-                # 表格标题设置为宋体五号
-                run.font.name = 'SimSun'
-                run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
-                run.font.size = Pt(9)  # 五号字
-                processed_tables.add(next_tag)
+                # caption_paragraph = doc.add_paragraph()
+                # caption_paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                # run = caption_paragraph.add_run(caption_text)
+                # # 表格标题设置为宋体五号
+                # run.font.name = 'SimSun'
+                # run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
+                # run.font.size = Pt(9)  # 五号字
+                # processed_tables.add(next_tag)
 
                 # 确保表格和标题在同一页 - 修复错误部分
                 table_parent = table._element.getparent()
@@ -1617,19 +1892,19 @@ def html_to_word(out_path, file_content, img_dict):
                         if hasattr(table_paragraph, 'paragraph_format'):
                             table_paragraph.paragraph_format.keep_with_next = True
 
-                caption_paragraph.paragraph_format.keep_with_previous = True
+                # caption_paragraph.paragraph_format.keep_with_previous = True
 
             # 如果是风险识别表，添加表格标题并恢复页面设置
             if is_risk_table:
                 # 如果标题在表格后面，添加它
-                if risk_caption_paragraph is None and risk_caption_text:
-                    caption_para = doc.add_paragraph()
-                    caption_para.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                    run = caption_para.add_run(risk_caption_text)
-                    run.font.name = 'SimSun'
-                    run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
-                    run.font.size = Pt(9)
-                    processed_tables.add(next_tag)
+                # if risk_caption_paragraph is None and risk_caption_text:
+                #     caption_para = doc.add_paragraph()
+                #     caption_para.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                #     run = caption_para.add_run(risk_caption_text)
+                #     run.font.name = 'SimSun'
+                #     run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
+                #     run.font.size = Pt(9)
+                #     processed_tables.add(next_tag)
 
                 # 添加分页符确保风险识别表单独占一页
                 para = doc.add_paragraph()
@@ -3526,7 +3801,7 @@ if __name__ == "__main__":
         "跨越架正面示意图_小号侧": "<img src=\"/data/draw/out10_f9b0e19d-0b14-4557-b939-9a8d0ef1bc23.png\" />",
         "跨越高速公路侧面示意图": "<img src=\"/data/draw/out9_358f70ac-6f5c-4616-bfc4-7505b293939c.png\" />"
     }
-    docx_name_prefix = '1.跨越高速铁路施工方案模板-20251106修改'
+    docx_name_prefix = '1.跨越高速公路模版（参数标注版）V3-1118'
     html_path = Path(f'static/test1/', f'{docx_name_prefix}.html').resolve()
     images_dir = Path(f"app/static/images/", docx_name_prefix).resolve()
     img_dir = "http://120.26.193.92:90/data/draw/"

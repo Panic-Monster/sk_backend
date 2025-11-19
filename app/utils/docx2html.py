@@ -150,17 +150,13 @@ def process_paragraph_text(para):
 
 
 def word_to_html(docx_path, images_dir, images_proxy, tables_dir):
-    # 创建images目录（如果不存在）
+    # 创建目录
     if not os.path.exists(images_dir):
         os.makedirs(images_dir)
-
     if not os.path.exists(tables_dir):
         os.makedirs(tables_dir)
 
-    # 打开docx文件
     doc = Document(docx_path)
-
-    # 用于存储处理后的内容
     content = ['<meta charset="UTF-8">',
                '<style>',
                '.image-container { display: flex; justify-content: center; align-items: center; gap: 10px; margin: 10px 0; }',
@@ -168,125 +164,129 @@ def word_to_html(docx_path, images_dir, images_proxy, tables_dir):
                'sub { vertical-align: sub; font-size: smaller; }',
                'sup { vertical-align: super; font-size: smaller; }',
                '</style>']
-    image_index = 0
     image__logo_index = 0
-    found_calculation_book = False  # 是否遇到现场勘察记录标题
-    found_survey_record = False  # 是否遇到计算书标题
-    between_titles_placeholder_added = False
-    after_survey_placeholder_added = False
-    table_count = 0  # 添加表格计数器
-    # 处理所有元素（按顺序）
-    for element in doc.element.body:
-        # 如果已经处理到现场勘察记录后面的内容，直接跳出
-        if after_survey_placeholder_added:
-            break
 
+    # 关键标志位（控制每个标题只处理一次）
+    found_survey_record = False  # 现场勘察记录（第一个出现）
+    found_calculation_book = False  # 计算书（第二个出现）
+    found_highway_permit = False  # 跨越高速公路许可文件（第三个出现）
+    table_count = 0
+
+    # 处理所有元素（按文档原生顺序）
+    for element in doc.element.body:
         # 处理段落
         if element.tag.endswith('p'):
+            # 找到当前段落对象
             para_index = 0
             for i, para in enumerate(doc.paragraphs):
                 if para._element == element:
                     para_index = i
                     break
             para = doc.paragraphs[para_index]
+            formatted_text = process_paragraph_text(para)
 
-            # 检查段落中是否包含图片（只在计算书前内容处理图片）
-            if not found_calculation_book:
-                # 收集当前段落中的所有图片
-                images_in_paragraph = []
-                for run in para.runs:
-                    if run._element.find('.//pic:pic', {
-                        'pic': 'http://schemas.openxmlformats.org/drawingml/2006/picture'}) is not None:
-                        image_caption = ""
-                        for rel in doc.part.rels.values():
-                            if "image" in rel.reltype and rel.rId in run._element.xpath('.//a:blip/@r:embed'):
-                                image_data = rel.target_part.blob
-                                image = Image.open(io.BytesIO(image_data))
-                                if i + 1 < len(doc.paragraphs):
-                                    next_para = doc.paragraphs[i + 1]
-                                    image_caption = next_para.text.strip().split(" ")[-1]
-                                    cleaned_text = re.sub(r'\${.*?}|～', '', image_caption)
-                                    image__logo_index += 1
-                        image_style = f"max-width: {image.width / 2}px; max-height: {image.height / 2}px; height: auto;"
-                        image_name = f'{cleaned_text}.png' if cleaned_text else f'logo_{image__logo_index}.png'
-                        image_path = os.path.join(images_dir, image_name)
-                        image_url = f'{images_proxy}/{image_name}'
-                        image.save(image_path, format='PNG')
-                        image.close()
+            # 1. 优先处理三个核心标题（避免重复，每个标题只处理一次）
+            is_core_title = False
+            if para.style.name.startswith("Heading") and formatted_text.strip():
+                # 1.1 现场勘察记录（第一个出现）
+                if "现场勘察记录" in para.text and not found_survey_record:
+                    found_survey_record = True
+                    is_core_title = True
+                    # 保留标题格式
+                    text_alignment_normal_style = text_alignment_normal(para, 'Heading')
+                    text_alignment_title_style = text_alignment_title(para, text_alignment_normal_style, formatted_text)
+                    content.append(text_alignment_title_style)
+                    # 插入占位符（只插一次）
+                    content.append('<p style="text-align: center;">${现场勘察记录}</p>')
 
-                        # 存储图片信息
-                        images_in_paragraph.append({
-                            'style': image_style,
-                            'url': image_url,
-                            'name': image_name,
-                            'caption': cleaned_text
-                        })
+                # 1.2 计算书（第二个出现，在勘察记录之后）
+                elif "计算书" in para.text and found_survey_record and not found_calculation_book:
+                    found_calculation_book = True
+                    is_core_title = True
+                    # 保留标题格式
+                    text_alignment_normal_style = text_alignment_normal(para, 'Heading')
+                    text_alignment_title_style = text_alignment_title(para, text_alignment_normal_style, formatted_text)
+                    content.append(text_alignment_title_style)
+                    # 插入占位符（只插一次）
+                    content.append('<p style="text-align: center;">${计算书}</p>')
 
-                # 处理段落中的图片（如果有的话）
-                if images_in_paragraph:
-                    # 如果有多个图片，使用弹性容器并排显示
-                    if len(images_in_paragraph) > 1:
-                        content.append('<div class="image-container">')
-                        for img_info in images_in_paragraph:
+                # 1.3 跨越高速公路许可文件（第三个出现，在计算书之后）
+                elif "跨越高速公路许可文件" in para.text and found_calculation_book and not found_highway_permit:
+                    found_highway_permit = True
+                    is_core_title = True
+                    # 保留标题格式
+                    text_alignment_normal_style = text_alignment_normal(para, 'Heading')
+                    text_alignment_title_style = text_alignment_title(para, text_alignment_normal_style, formatted_text)
+                    content.append(text_alignment_title_style)
+                    # 插入占位符（只插一次）
+                    content.append('<p style="text-align: center;">${跨越高速公路许可文件}</p>')
+
+            # 2. 处理非核心标题的段落（避免重复处理）
+            if not is_core_title:
+                # 2.1 处理标题前的图片（只在第一个核心标题前处理）
+                if not found_survey_record and not found_calculation_book and not found_highway_permit:
+                    images_in_paragraph = []
+                    for run in para.runs:
+                        if run._element.find('.//pic:pic', {
+                            'pic': 'http://schemas.openxmlformats.org/drawingml/2006/picture'}) is not None:
+                            image_caption = ""
+                            for rel in doc.part.rels.values():
+                                if "image" in rel.reltype and rel.rId in run._element.xpath('.//a:blip/@r:embed'):
+                                    image_data = rel.target_part.blob
+                                    image = Image.open(io.BytesIO(image_data))
+                                    if i + 1 < len(doc.paragraphs):
+                                        next_para = doc.paragraphs[i + 1]
+                                        image_caption = next_para.text.strip().split(" ")[-1]
+                                        cleaned_text = re.sub(r'\${.*?}|～', '', image_caption)
+                                        image__logo_index += 1
+                            image_style = f"max-width: {image.width / 2}px; max-height: {image.height / 2}px; height: auto;"
+                            image_name = f'{cleaned_text}.png' if cleaned_text else f'logo_{image__logo_index}.png'
+                            image_path = os.path.join(images_dir, image_name)
+                            image_url = f'{images_proxy}/{image_name}'
+                            image.save(image_path, format='PNG')
+                            image.close()
+
+                            images_in_paragraph.append({
+                                'style': image_style,
+                                'url': image_url,
+                                'name': image_name,
+                                'caption': cleaned_text
+                            })
+
+                    # 渲染图片
+                    if images_in_paragraph:
+                        if len(images_in_paragraph) > 1:
+                            content.append('<div class="image-container">')
+                            for img_info in images_in_paragraph:
+                                if "logo" in img_info['name']:
+                                    content.append(
+                                        f"""<div class="image-item"><img style="{img_info['style']}" src="{img_info['url']}" alt="Image"></div>""")
+                                elif "公式" in img_info['caption']:
+                                    continue
+                                else:
+                                    content.append(
+                                        f"""<div class="image-item"><img style="{img_info['style']}" src="{img_info['url']}" alt="Image"></div>""")
+                            content.append('</div>')
+                        else:
+                            img_info = images_in_paragraph[0]
                             if "logo" in img_info['name']:
                                 content.append(
-                                    f"""<div class="image-item"><img style="{img_info['style']}" src="{img_info['url']}" alt="Image"></div>""")
+                                    f"""<div style="text-align: center"><img style="{img_info['style']}" src="{img_info['url']}" alt="Image"></div>""")
                             elif "公式" in img_info['caption']:
                                 continue
                             else:
-                                cleaned_text = "${" + img_info['caption'] + "}"
                                 content.append(
-                                    f"""<div class="image-item"><img style="{img_info['style']}" src="{img_info['url']}" alt="Image"></div>""")
-                        content.append('</div>')
-                    # 单个图片，保持原有样式
-                    else:
-                        img_info = images_in_paragraph[0]
-                        if "logo" in img_info['name']:
-                            content.append(
-                                f"""<div style="text-align: center"><img style="{img_info['style']}" src="{img_info['url']}" alt="Image"></div>""")
-                        elif "公式" in img_info['caption']:
-                            continue
-                        else:
-                            cleaned_text = "${" + img_info['caption'] + "}"
-                            content.append(
-                                f"""<div style="text-align: center;"><img style="{img_info['style']}" src="{img_info['url']}" alt="Image"></div>""")
+                                    f"""<div style="text-align: center;"><img style="{img_info['style']}" src="{img_info['url']}" alt="Image"></div>""")
 
-                # 处理段落文本（如果不是空的）
-                formatted_text = process_paragraph_text(para)
-                if formatted_text.strip() or para.text.strip():
-                    # 先检查是否是"计算书"标题（调整检测顺序，确保优先处理）
-                    if para.style.name.startswith("Heading") and "计算书" in para.text:
-                        found_calculation_book = True
-                        text_alignment_normal_style = text_alignment_normal(para, 'Heading')
-                        text_alignment_title_style = text_alignment_title(para, text_alignment_normal_style,
-                                                                          formatted_text)
-                        text = text_alignment_title_style
-                        content.append(text)
-                        # 插入计算书占位符
-                        content.append('<p style="text-align: center;">${计算书}</p>')
-                        after_calculation_placeholder_added = True
-
-                    # 再检查是否是"现场勘察记录"标题
-                    elif para.style.name.startswith("Heading") and "现场勘察记录" in para.text:
-                        found_survey_record = True
-                        text_alignment_normal_style = text_alignment_normal(para, 'Heading')
-                        text_alignment_title_style = text_alignment_title(para, text_alignment_normal_style,
-                                                                          formatted_text)
-                        text = text_alignment_title_style
-                        content.append(text)
-                        content.append('<p style="text-align: center;">${现场勘察记录}</p>')
-                        between_titles_placeholder_added = False
-
-                    # 只保留计算书前的内容
-                    elif not found_calculation_book and not found_survey_record:
-                        # 原有逻辑
-                        if para.style.name == "Normal":  # 正文
+                # 2.2 处理标题前的普通文本（非核心标题）
+                if not found_survey_record and not found_calculation_book and not found_highway_permit:
+                    if formatted_text.strip() or para.text.strip():
+                        if para.style.name == "Normal":
                             text_alignment_normal_style = text_alignment_normal(para, 'Normal')
                             if "年      月     日" in para.text:
-                                # 处理日期格式时保留原有的格式
                                 formatted_text = formatted_text.replace(" ", "_")
                             text = f"""<p style=\"{text_alignment_normal_style}\">{formatted_text}</p>"""
-                        elif para.style.name.startswith("Heading"):  # 标题
+                        elif para.style.name.startswith("Heading"):  # 其他非核心标题
                             text_alignment_normal_style = text_alignment_normal(para, 'Heading')
                             text_alignment_title_style = text_alignment_title(para, text_alignment_normal_style,
                                                                               formatted_text)
@@ -298,11 +298,24 @@ def word_to_html(docx_path, images_dir, images_proxy, tables_dir):
                             text_alignment_normal_style = text_alignment_normal(para, '')
                             text = f"""<p style=\"{text_alignment_normal_style}\">{formatted_text}</p>"""
                         content.append(text)
-                    else:
-                        # 计算书和现场勘察记录之间的内容全部跳过
-                        continue
-        # 处理表格（只在计算书前内容处理表格）
-        elif element.tag.endswith('tbl') and not found_calculation_book and not found_survey_record:
+
+                # # 2.3 处理三个核心标题之间的普通文本（如果有）
+                # elif found_survey_record and not found_highway_permit:
+                #     if formatted_text.strip() or para.text.strip():
+                #         if para.style.name == "Normal":
+                #             text_alignment_normal_style = text_alignment_normal(para, 'Normal')
+                #             text = f"""<p style=\"{text_alignment_normal_style}\">{formatted_text}</p>"""
+                #         elif para.style.name.startswith("Heading"):  # 其他非核心标题
+                #             text_alignment_normal_style = text_alignment_normal(para, 'Heading')
+                #             text_alignment_title_style = text_alignment_title(para, text_alignment_normal_style, formatted_text)
+                #             text = text_alignment_title_style
+                #         else:
+                #             text_alignment_normal_style = text_alignment_normal(para, '')
+                #             text = f"""<p style=\"{text_alignment_normal_style}\">{formatted_text}</p>"""
+                #         content.append(text)
+        # 处理表格（只在三个标题之前处理表格）
+        elif element.tag.endswith(
+                'tbl') and not found_calculation_book and not found_highway_permit and not found_survey_record:
             # 使用表格的XML元素来查找对应的表格对象
             table_index = 0
             for i, table in enumerate(doc.tables):
@@ -576,7 +589,7 @@ def word_to_html(docx_path, images_dir, images_proxy, tables_dir):
                 return True
         return False
 
-    # 注意：这里需要定义docx2html_speed函数
+    # 注意：这里需要定义docx2html_speed函数（已在下方定义）
     html_content = docx2html_speed(str(docx_path), images_dir, image_enable_callback=image_enable_callback)
 
     with open(survey_html_path, "w", encoding="utf-8") as f:
@@ -798,7 +811,8 @@ def docx2html(docx: str | IO[bytes], images_dir: str = '', filename: str = '', s
     }
 
     found_title = False  # 标志是否找到"现场勘察记录"标题
-    found_calculation_book = False  # 新增：标志是否找到"计算书"标题
+    found_calculation_book = False  # 标志是否找到"计算书"标题
+    found_highway_permit = False  # 新增：标志是否找到"跨越高速公路许可文件"标题
 
     content.append(f"<h1 style='text-align: left;text-indent: 2em;'>现场勘察记录</h1>")
     for element in doc.element.body:
@@ -810,17 +824,26 @@ def docx2html(docx: str | IO[bytes], images_dir: str = '', filename: str = '', s
             if element.tag.endswith('p'):
                 para = para_map.get(element, None)
                 if para and para.text.strip():
+                    # 同时检查三个标题
                     if para.style.name.startswith("Heading") and "现场勘察记录" in para.text.strip():
                         found_title = True
-            continue  # 没找到"现场勘察记录"标题前，跳过后续处理
+                    elif para.style.name.startswith("Heading") and "跨越高速公路许可文件" in para.text.strip():
+                        found_highway_permit = True
+                    elif para.style.name.startswith("Heading") and "计算书" in para.text.strip():
+                        found_calculation_book = True
+            continue  # 没找到目标标题前，跳过后续处理
 
-        # 下面的内容只会在找到"现场勘察记录"标题后执行
+        # 下面的内容只会在找到目标标题后执行
         if element.tag.endswith('p'):
             para = para_map.get(element, None)
             if para and para.text.strip():
-                # 新增：检查是否是"计算书"标题
+                # 检查是否是"计算书"标题
                 if para.style.name.startswith("Heading") and "计算书" in para.text.strip():
                     found_calculation_book = True
+                    continue  # 跳过这个标题本身
+                # 检查是否是"跨越高速公路许可文件"标题
+                elif para.style.name.startswith("Heading") and "跨越高速公路许可文件" in para.text.strip():
+                    found_highway_permit = True
                     continue  # 跳过这个标题本身
 
                 align_style = text_alignment_normal(para, para.style.name) if style_enable else ''
