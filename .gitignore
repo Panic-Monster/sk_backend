@@ -1,7 +1,6 @@
 /.idea
 /.venv
 __pycache__/
-/app/static/*
 !/app/static/
 /app/utils/app/
 /app/utils/templates/

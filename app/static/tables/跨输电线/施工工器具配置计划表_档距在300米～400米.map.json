@@ -1,0 +1,290 @@
+{
+  "临时横梁__根据临时横梁长度确定数量（4m）__规格": {
+    "row_label": "临时横梁",
+    "col": "规格",
+    "where_col": "备注",
+    "where_value": "根据临时横梁长度确定数量（4m）"
+  },
+  "临时横梁__根据临时横梁长度确定数量（2m）__规格": {
+    "row_label": "临时横梁",
+    "col": "规格",
+    "where_col": "备注",
+    "where_value": "根据临时横梁长度确定数量（2m）"
+  },
+  "迪尼玛绳__承载索__规格": {
+    "row_label": "迪尼玛绳",
+    "col": "规格",
+    "where_col": "备注",
+    "where_value": "承载索"
+  },
+  "迪尼玛绳__承载索__数量": {
+    "row_label": "迪尼玛绳",
+    "col": "数量",
+    "where_col": "备注",
+    "where_value": "承载索"
+  },
+  "迪尼玛绳__牵网绳__规格": {
+    "row_label": "迪尼玛绳",
+    "col": "规格",
+    "where_col": "备注",
+    "where_value": "牵网绳"
+  },
+  "迪尼玛绳__牵网绳__数量": {
+    "row_label": "迪尼玛绳",
+    "col": "数量",
+    "where_col": "备注",
+    "where_value": "牵网绳"
+  },
+  "眼镜滑车__眼镜滑车__规格": {
+    "row_label": "眼镜滑车",
+    "col": "规格",
+    "where_col": "备注",
+    "where_value": "眼镜滑车"
+  },
+  "眼镜滑车__眼镜滑车__数量": {
+    "row_label": "眼镜滑车",
+    "col": "数量",
+    "where_col": "备注",
+    "where_value": "眼镜滑车"
+  },
+  "绝缘撑杆__组合网装置__规格": {
+    "row_label": "绝缘撑杆",
+    "col": "规格",
+    "where_col": "备注",
+    "where_value": "组合网装置"
+  },
+  "绝缘撑杆__组合网装置__数量": {
+    "row_label": "绝缘撑杆",
+    "col": "数量",
+    "where_col": "备注",
+    "where_value": "组合网装置"
+  },
+  "封网绳__组合网装置__规格": {
+    "row_label": "封网绳",
+    "col": "规格",
+    "where_col": "备注",
+    "where_value": "组合网装置"
+  },
+  "封网绳__组合网装置__数量": {
+    "row_label": "封网绳",
+    "col": "数量",
+    "where_col": "备注",
+    "where_value": "组合网装置"
+  },
+  "限位绳__组合网装置__规格": {
+    "row_label": "限位绳",
+    "col": "规格",
+    "where_col": "备注",
+    "where_value": "组合网装置"
+  },
+  "限位绳__组合网装置__数量": {
+    "row_label": "限位绳",
+    "col": "数量",
+    "where_col": "备注",
+    "where_value": "组合网装置"
+  },
+  "承托滑车__组合网装置__规格": {
+    "row_label": "承托滑车",
+    "col": "规格",
+    "where_col": "备注",
+    "where_value": "组合网装置"
+  },
+  "承托滑车__组合网装置__数量": {
+    "row_label": "承托滑车",
+    "col": "数量",
+    "where_col": "备注",
+    "where_value": "组合网装置"
+  },
+  "D型扣__组合网装置__规格": {
+    "row_label": "D型扣",
+    "col": "规格",
+    "where_col": "备注",
+    "where_value": "组合网装置"
+  },
+  "D型扣__组合网装置__数量": {
+    "row_label": "D型扣",
+    "col": "数量",
+    "where_col": "备注",
+    "where_value": "组合网装置"
+  },
+  "手扳葫芦__承载索锚固与临时横梁悬挂__规格": {
+    "row_label": "手扳葫芦",
+    "col": "规格",
+    "where_col": "备注",
+    "where_value": "承载索锚固与临时横梁悬挂"
+  },
+  "手扳葫芦__承载索锚固与临时横梁悬挂__数量": {
+    "row_label": "手扳葫芦",
+    "col": "数量",
+    "where_col": "备注",
+    "where_value": "承载索锚固与临时横梁悬挂"
+  },
+  "手扳葫芦__补强用__规格": {
+    "row_label": "手扳葫芦",
+    "col": "规格",
+    "where_col": "备注",
+    "where_value": "补强用"
+  },
+  "手扳葫芦__补强用__数量": {
+    "row_label": "手扳葫芦",
+    "col": "数量",
+    "where_col": "备注",
+    "where_value": "补强用"
+  },
+  "8字环__承载索锚固__规格": {
+    "row_label": "8字环",
+    "col": "规格",
+    "where_col": "备注",
+    "where_value": "承载索锚固"
+  },
+  "8字环__承载索锚固__数量": {
+    "row_label": "8字环",
+    "col": "数量",
+    "where_col": "备注",
+    "where_value": "承载索锚固"
+  },
+  "卸扣__卸扣__规格": {
+    "row_label": "卸扣",
+    "col": "规格",
+    "where_col": "备注",
+    "where_value": "卸扣"
+  },
+  "卸扣__卸扣__数量": {
+    "row_label": "卸扣",
+    "col": "数量",
+    "where_col": "备注",
+    "where_value": "卸扣"
+  },
+  "起重滑车__起吊用__规格": {
+    "row_label": "起重滑车",
+    "col": "规格",
+    "where_col": "备注",
+    "where_value": "起吊用"
+  },
+  "起重滑车__起吊用__数量": {
+    "row_label": "起重滑车",
+    "col": "数量",
+    "where_col": "备注",
+    "where_value": "起吊用"
+  },
+  "机动绞磨__机动绞磨__规格": {
+    "row_label": "机动绞磨",
+    "col": "规格",
+    "where_col": "备注",
+    "where_value": "机动绞磨"
+  },
+  "机动绞磨__机动绞磨__数量": {
+    "row_label": "机动绞磨",
+    "col": "数量",
+    "where_col": "备注",
+    "where_value": "机动绞磨"
+  },
+  "地锚__承载索锚固及机动绞磨锚固__规格": {
+    "row_label": "地锚",
+    "col": "规格",
+    "where_col": "备注",
+    "where_value": "承载索锚固及机动绞磨锚固"
+  },
+  "地锚__承载索锚固及机动绞磨锚固__数量": {
+    "row_label": "地锚",
+    "col": "数量",
+    "where_col": "备注",
+    "where_value": "承载索锚固及机动绞磨锚固"
+  },
+  "钢丝绳套__吊装__规格": {
+    "row_label": "钢丝绳套",
+    "col": "规格",
+    "where_col": "备注",
+    "where_value": "吊装"
+  },
+  "钢丝绳套__吊装__数量": {
+    "row_label": "钢丝绳套",
+    "col": "数量",
+    "where_col": "备注",
+    "where_value": "吊装"
+  },
+  "钢丝绳套__临时横梁与塔身固定__规格": {
+    "row_label": "钢丝绳套",
+    "col": "规格",
+    "where_col": "备注",
+    "where_value": "临时横梁与塔身固定"
+  },
+  "钢丝绳套__临时横梁与塔身固定__数量": {
+    "row_label": "钢丝绳套",
+    "col": "数量",
+    "where_col": "备注",
+    "where_value": "临时横梁与塔身固定"
+  },
+  "钢丝绳套__地锚套__规格": {
+    "row_label": "钢丝绳套",
+    "col": "规格",
+    "where_col": "备注",
+    "where_value": "地锚套"
+  },
+  "钢丝绳套__地锚套__数量": {
+    "row_label": "钢丝绳套",
+    "col": "数量",
+    "where_col": "备注",
+    "where_value": "地锚套"
+  },
+  "钢丝绳套__眼镜滑车悬吊__规格": {
+    "row_label": "钢丝绳套",
+    "col": "规格",
+    "where_col": "备注",
+    "where_value": "眼镜滑车悬吊"
+  },
+  "钢丝绳套__眼镜滑车悬吊__数量": {
+    "row_label": "钢丝绳套",
+    "col": "数量",
+    "where_col": "备注",
+    "where_value": "眼镜滑车悬吊"
+  },
+  "钢丝绳套1__临时横梁悬吊__规格": {
+    "row_label": "钢丝绳套1",
+    "col": "规格",
+    "where_col": "备注",
+    "where_value": "临时横梁悬吊"
+  },
+  "钢丝绳套1__临时横梁悬吊__数量": {
+    "row_label": "钢丝绳套1",
+    "col": "数量",
+    "where_col": "备注",
+    "where_value": "临时横梁悬吊"
+  },
+  "钢丝绳套2__临时横梁悬吊__规格": {
+    "row_label": "钢丝绳套2",
+    "col": "规格",
+    "where_col": "备注",
+    "where_value": "临时横梁悬吊"
+  },
+  "钢丝绳套2__临时横梁悬吊__数量": {
+    "row_label": "钢丝绳套2",
+    "col": "数量",
+    "where_col": "备注",
+    "where_value": "临时横梁悬吊"
+  },
+  "钢丝绳套3__临时横梁悬吊__规格": {
+    "row_label": "钢丝绳套3",
+    "col": "规格",
+    "where_col": "备注",
+    "where_value": "临时横梁悬吊"
+  },
+  "钢丝绳套3__临时横梁悬吊__数量": {
+    "row_label": "钢丝绳套3",
+    "col": "数量",
+    "where_col": "备注",
+    "where_value": "临时横梁悬吊"
+  },
+  "钢丝绳套__承载索非绝缘段__规格": {
+    "row_label": "钢丝绳套",
+    "col": "规格",
+    "where_col": "备注",
+    "where_value": "承载索非绝缘段"
+  },
+  "钢丝绳套__承载索非绝缘段__数量": {
+    "row_label": "钢丝绳套",
+    "col": "数量",
+    "where_col": "备注",
+    "where_value": "承载索非绝缘段"
+  }
+}
