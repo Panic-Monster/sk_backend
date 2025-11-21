@@ -491,22 +491,237 @@ def html_to_word(out_path, file_content, img_dict):
                     # 插入唯一标识的空段落，便于后续插入分页符
                     toc_break_paragraph = doc.add_paragraph("__TOC_BREAK__")
 
-        # 处理图片（div下有img）
-        elif (tag.name == 'div' or tag.name == 'p') and tag.find('img'):
+        # 处理图片（div或p标签包含img）
+        elif (tag.name == 'div' or tag.name == 'p'):
+            # 查找当前标签下所有未处理的img
+            img_tags = tag.find_all('img', attrs={'processed': lambda x: x != 'true'})
+            if not img_tags:
+                continue
+
             # 检查是否是图片容器内的图片（已处理）
             if tag.find_parent('div', class_='image-container'):
                 continue
 
-            img_tag = tag.find('img')
-            # 检查是否已处理
-            if img_tag.get('processed') == 'true':
-                continue
+            # 检查是否包含多个图片
+            if len(img_tags) > 1:
+                print(f"发现一个标签包含 {len(img_tags)} 张图片，将垂直排列显示")
 
-            src_url = img_tag.get("src")
-            PAGE_MAX_WIDTH = Cm(14.5)
-            PAGE_MAX_HEIGHT = Cm(22.5)
+                # 检查是否是特殊图片组（施工区域标牌及设施布设图）
+                is_special_image_group = False
+                special_image_caption = "施工区域标牌及设施布设图"
 
-            # 关键修改：检查图片是否是"施工区域标牌及设施布设图"
+                # 检查标签文本或相邻标签是否包含特殊图名
+                tag_text = tag.get_text().replace(" ", "").strip().replace("\n", "").strip()
+                if special_image_caption in tag_text:
+                    is_special_image_group = True
+                else:
+                    next_tag = tag.find_next_sibling()
+                    while next_tag is not None:
+                        if not next_tag.get_text().strip():
+                            next_tag = next_tag.find_next_sibling()
+                        else:
+                            next_caption = next_tag.get_text().replace(" ", "").strip().replace("\n", "").strip()
+                            if special_image_caption in next_caption:
+                                is_special_image_group = True
+                            break
+
+                # 特殊图片组处理（横向页面，垂直排列）
+                if is_special_image_group:
+                    # 保存当前章节设置
+                    current_section = doc.sections[-1]
+                    original_orientation = current_section.orientation
+                    original_page_width = current_section.page_width
+                    original_page_height = current_section.page_height
+                    original_left_margin = current_section.left_margin
+                    original_right_margin = current_section.right_margin
+                    original_top_margin = current_section.top_margin
+                    original_bottom_margin = current_section.bottom_margin
+
+                    # 添加新的横向章节
+                    new_section = doc.add_section()
+                    new_section.orientation = WD_ORIENT.LANDSCAPE
+                    new_section.page_width = Cm(29.7)
+                    new_section.page_height = Cm(21)
+                    new_section.left_margin = Cm(1.5)
+                    new_section.right_margin = Cm(1.5)
+                    new_section.top_margin = Cm(1.5)
+                    new_section.bottom_margin = Cm(1.5)
+
+                    # 计算图片最大尺寸
+                    page_width = new_section.page_width - new_section.left_margin - new_section.right_margin
+                    page_height = new_section.page_height - new_section.top_margin - new_section.bottom_margin
+                    max_width = min(page_width * 0.9, Cm(25))
+                    max_height = min(page_height * 0.4, Cm(10))  # 每张图片高度不超过页面40%
+
+                    # 垂直排列特殊图片
+                    for j, img_tag in enumerate(img_tags):
+                        src_url = img_tag.get("src")
+                        img_path = ""
+                        for key, value in img_dict.items():
+                            if key in src_url:
+                                if key == "img":
+                                    img_path = src_url
+                                else:
+                                    img_path = os.path.join(value, src_url.split("/")[-1])
+
+                        if not img_path:
+                            print(f"找不到特殊图片: {src_url}")
+                            continue
+
+                        # 创建独立段落插入图片
+                        paragraph = doc.add_paragraph()
+                        paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.CENTER
+
+                        # 清除缩进
+                        paragraph_format = paragraph.paragraph_format
+                        paragraph_format.left_indent = Pt(0)
+                        paragraph_format.right_indent = Pt(0)
+                        paragraph_format.first_line_indent = Pt(0)
+                        paragraph_format.space_before = Pt(12) if j > 0 else Pt(0)
+                        paragraph_format.space_after = Pt(6)
+
+                        # 插入图片
+                        try:
+                            run = paragraph.add_run()
+                            run.add_picture(img_path, width=max_width, height=max_height)
+                            img_tag['processed'] = 'true'
+                            img_counter += 1
+
+                            # 为每张图片添加序号说明
+                            img_caption = f"{special_image_caption}（{j + 1}/{len(img_tags)}）"
+                            caption_paragraph = doc.add_paragraph()
+                            caption_paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.CENTER
+                            run = caption_paragraph.add_run(img_caption)
+                            run.font.name = 'SimSun'
+                            run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
+                            run.font.size = Pt(9)
+
+                        except Exception as e:
+                            print(f"特殊图片组中图片处理失败: {e}")
+                            paragraph.add_run(f"[图片加载失败：{special_image_caption}（{j + 1}/{len(img_tags)}）]")
+
+                    # 处理整体图片说明
+                    caption_text = special_image_caption
+                    next_tag = tag.find_next_sibling()
+                    while next_tag is not None:
+                        if not next_tag.get_text().strip():
+                            next_tag = next_tag.find_next_sibling()
+                        else:
+                            caption_text = next_tag.get_text().replace(" ", "").strip().replace("\n", "").strip()
+                            processed_captions.add(next_tag)
+                            break
+
+                    # 整体说明（居中，加粗）
+                    main_caption_paragraph = doc.add_paragraph()
+                    main_caption_paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.CENTER
+                    main_caption_paragraph.paragraph_format.space_before = Pt(12)
+                    run = main_caption_paragraph.add_run(caption_text)
+                    run.font.name = 'SimSun'
+                    run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
+                    run.font.size = Pt(10.5)
+                    run.font.bold = True
+
+                    # 恢复纵向页面设置
+                    restore_section = doc.add_section()
+                    restore_section.orientation = original_orientation
+                    restore_section.page_width = original_page_width
+                    restore_section.page_height = original_page_height
+                    restore_section.left_margin = original_left_margin
+                    restore_section.right_margin = original_right_margin
+                    restore_section.top_margin = original_top_margin
+                    restore_section.bottom_margin = original_bottom_margin
+
+                    continue
+
+                # 普通多图片处理（垂直排列）
+                else:
+                    # 检查是否是第一张图片组
+                    is_first_image_group = True
+                    for p in doc.paragraphs:
+                        for r in p.runs:
+                            if r._element.xpath('.//a:blip'):
+                                is_first_image_group = False
+                                break
+                        if not is_first_image_group:
+                            break
+
+                    # 垂直排列图片
+                    for j, img_tag in enumerate(img_tags):
+                        src_url = img_tag.get("src")
+                        img_path = ""
+                        for key, value in img_dict.items():
+                            if key in src_url:
+                                if key == "img":
+                                    img_path = src_url
+                                else:
+                                    img_path = os.path.join(value, src_url.split("/")[-1])
+
+                        if not img_path:
+                            print(f"找不到图片: {src_url}")
+                            continue
+
+                        # 创建独立段落插入图片
+                        paragraph = doc.add_paragraph()
+
+                        # 第一张图片特殊处理（右对齐）
+                        if is_first_image_group and j == 0:
+                            paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.RIGHT
+                        else:
+                            paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.CENTER
+
+                        # 清除缩进
+                        paragraph_format = paragraph.paragraph_format
+                        paragraph_format.left_indent = Pt(0)
+                        paragraph_format.right_indent = Pt(0)
+                        paragraph_format.first_line_indent = Pt(0)
+                        paragraph_format.space_before = Pt(12) if j > 0 else Pt(0)
+                        paragraph_format.space_after = Pt(6)
+                        paragraph_format.keep_together = True
+                        paragraph_format.keep_with_next = True
+
+                        # 计算图片尺寸
+                        section = doc.sections[0]
+                        page_width = section.page_width - section.left_margin - section.right_margin
+                        max_width = min(page_width, Inches(6.5))
+                        page_height = section.page_height - section.top_margin - section.bottom_margin
+                        max_height = min(page_height * 0.4, Inches(4))
+
+                        # 插入图片
+                        insert_image_to_paragraph(paragraph, img_path, max_width, is_first_image_group and j == 0)
+                        img_tag['processed'] = 'true'
+                        img_counter += 1
+
+                    # 处理图片说明（如果有）
+                    next_tag = tag.find_next_sibling()
+                    while next_tag is not None:
+                        if not next_tag.get_text().strip():
+                            next_tag = next_tag.find_next_sibling()
+                        else:
+                            if next_tag.get_text().strip().startswith('图'):
+                                caption_text = next_tag.get_text().replace(" ", "").strip().replace("\n", "").strip()
+                                # 如果是多图共用一个说明
+                                if f"图{img_counter - len(img_tags) + 1}-{img_counter}" not in caption_text:
+                                    caption_text = f"图{img_counter - len(img_tags) + 1}-{img_counter} {caption_text.lstrip('图').lstrip()}"
+
+                                caption_paragraph = doc.add_paragraph()
+                                caption_paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.CENTER
+                                run = caption_paragraph.add_run(caption_text)
+                                run.font.name = 'SimSun'
+                                run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
+                                run.font.size = Pt(9)
+                                processed_captions.add(next_tag)
+                            break
+
+                    # 添加间距
+                    para = doc.add_paragraph()
+                    para.paragraph_format.space_before = Pt(3)
+                    para.paragraph_format.space_after = Pt(3)
+
+                    continue
+
+            # 单张图片处理（原有逻辑）
+            img_tag = img_tags[0]
+            # 检查是否是特殊图片（施工区域标牌及设施布设图）
             is_special_image = False
             special_image_caption = "施工区域标牌及设施布设图"
 
@@ -571,6 +786,7 @@ def html_to_word(out_path, file_content, img_dict):
 
                 # 查找图片路径
                 img_path = ""
+                src_url = img_tag.get("src")
                 for key, value in img_dict.items():
                     if key in src_url:
                         if key == "img":
@@ -598,6 +814,7 @@ def html_to_word(out_path, file_content, img_dict):
                     # 插入特殊图片
                     run = paragraph.add_run()
                     run.add_picture(img_path, width=max_width, height=max_height)
+                    img_tag['processed'] = 'true'
 
                     # 处理图片说明文字
                     caption_text = special_image_caption
@@ -613,7 +830,7 @@ def html_to_word(out_path, file_content, img_dict):
 
                     # 添加图片说明（居中，宋体，9号字）
                     caption_paragraph = doc.add_paragraph()
-                    caption_paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                    caption_paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.CENTER
                     run = caption_paragraph.add_run(caption_text)
                     run.font.name = 'SimSun'
                     run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
@@ -671,7 +888,10 @@ def html_to_word(out_path, file_content, img_dict):
             paragraph_format.first_line_indent = Pt(0)
             paragraph_format.space_before = Pt(0)
             paragraph_format.space_after = Pt(0)
+
+            # 查找图片路径
             img_path = ""
+            src_url = img_tag.get("src")
             for key, value in img_dict.items():
                 if key in src_url:
                     if key == "img":
@@ -683,6 +903,7 @@ def html_to_word(out_path, file_content, img_dict):
                 print(f"找不到图片: {img_path} 检查图片地址！")
                 continue
             print(f"正在处理图片: {img_path}")
+
             try:
                 section = doc.sections[0]
                 page_width = section.page_width - section.left_margin - section.right_margin
@@ -691,6 +912,7 @@ def html_to_word(out_path, file_content, img_dict):
                 max_height = min(page_height * 0.4, Inches(4))
 
                 insert_image_to_paragraph(paragraph, img_path, max_width, is_first_image)
+                img_tag['processed'] = 'true'
             except Exception as e:
                 print(f"图片处理失败: {e}")
                 try:
@@ -704,6 +926,7 @@ def html_to_word(out_path, file_content, img_dict):
                         img_paragraph.paragraph_format.space_after = Pt(6)
                         run = img_paragraph.add_run()
                         run.add_picture(img_path, width=Inches(5.5))
+                        img_tag['processed'] = 'true'
                         print("使用保底方案插入图片成功")
                     else:
                         print(f"图片文件不存在: {img_path}")
@@ -713,11 +936,13 @@ def html_to_word(out_path, file_content, img_dict):
                     if 'img_path' in locals() and os.path.exists(img_path):
                         run = paragraph.add_run()
                         run.add_picture(img_path, width=Inches(5.5))
+                        img_tag['processed'] = 'true'
                     else:
                         paragraph.add_run("[图片加载失败]")
                 except Exception as e:
                     print(f"无法插入图片: {e}")
             img_counter += 1
+
             # 查找下一个标签
             next_tag = tag.find_next_sibling()
             # 循环跳过空行标签
@@ -735,7 +960,7 @@ def html_to_word(out_path, file_content, img_dict):
             ):
                 caption_text = next_tag.get_text().replace(" ", "").strip().replace("\n", "").strip()
                 caption_paragraph = doc.add_paragraph()
-                caption_paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                caption_paragraph.alignment = WD_PARAGRAPH_ALIGNMENT.CENTER
                 run = caption_paragraph.add_run(caption_text)
                 run.font.name = 'SimSun'
                 run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
