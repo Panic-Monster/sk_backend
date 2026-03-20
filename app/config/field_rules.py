@@ -327,22 +327,22 @@ FIELD_RULES = {
         },
         {
             "raw_key": "卸扣规格",
-            "display_key": "卸扣__NA__规格",
+            "display_key": "卸扣__100kN__规格",
             "formula": "fmt_num(value)"
         },
         {
             "raw_key": "承载索地锚规格",
-            "display_key": "地锚__NA__规格",
+            "display_key": "地锚__100kN__规格",
             "formula": "fmt_num(value)"
         },
         {
             "raw_key": "承载索调节用手扳葫芦规格",
-            "display_key": "手扳葫芦__NA__规格",
+            "display_key": "手扳葫芦__60kN__规格",
             "formula": "fmt_num(value)"
         },
         {
             "raw_key": "8字环",
-            "display_key": "8字环__NA__规格",
+            "display_key": "8字环__50kN__规格",
             "formula": "fmt_num(value)"
         },
         {
@@ -352,17 +352,17 @@ FIELD_RULES = {
         },
         {
             "raw_key": "拉线地锚规格",
-            "display_key": "地锚__NA__规格",
+            "display_key": "地锚__100kN__规格",
             "formula": "fmt_num(value)"
         },
         {
             "raw_key": "拉线调节用手扳葫芦规格",
-            "display_key": "手扳葫芦__NA__规格",
+            "display_key": "手扳葫芦__60kN__规格",
             "formula": "fmt_num(value)"
         },
         {
             "raw_key": "眼镜滑车规格",
-            "display_key": "眼镜滑车__NA__规格",
+            "display_key": "眼镜滑车__60kN__规格",
             "formula": "fmt_num(value)"
         },
         {
@@ -419,22 +419,22 @@ FIELD_RULES = {
         },
         {
             "raw_key": "卸扣规格",
-            "display_key": "卸扣__NA__规格",
+            "display_key": "卸扣__50kN__规格",
             "formula": "fmt_num(value)"
         },
         {
             "raw_key": "承载索地锚规格",
-            "display_key": "地锚__NA__规格",
+            "display_key": "地锚__100kN__规格",
             "formula": "fmt_num(value)"
         },
         {
             "raw_key": "承载索调节用手扳葫芦规格",
-            "display_key": "手扳葫芦__NA__规格",
+            "display_key": "手扳葫芦__60kN__规格",
             "formula": "fmt_num(value)"
         },
         {
             "raw_key": "8字环",
-            "display_key": "8字环__NA__规格",
+            "display_key": "8字环__50kN__规格",
             "formula": "fmt_num(value)"
         },
         {
@@ -444,23 +444,44 @@ FIELD_RULES = {
         },
         {
             "raw_key": "拉线地锚规格",
-            "display_key": "地锚__NA__规格",
+            "display_key": "地锚__100kN__规格",
             "formula": "fmt_num(value)"
         },
         {
             "raw_key": "拉线调节用手扳葫芦规格",
-            "display_key": "手扳葫芦__NA__规格",
+            "display_key": "手扳葫芦__60kN__规格",
             "formula": "fmt_num(value)"
         },
         {
             "raw_key": "眼镜滑车规格",
-            "display_key": "眼镜滑车__NA__规格",
+            "display_key": "眼镜滑车__60kN__规格",
             "formula": "fmt_num(value)"
         },
         {
             "raw_key": "承载索公称直径",
             "display_key": "迪尼玛绳__承载索__规格",
             "formula": "fmt_pick(value,'left')"
+        }
+    ],
+    ('跨铁路_施工人员配置计划表', '单回路交流线路'): [
+        {
+            "raw_key": "投入施工班组总人数数量",
+            "display_key": "合计__合计__数量",
+            "formula": ""
+        }
+    ],
+    ('跨铁路_施工人员配置计划表', '同塔双回交流线路'): [
+        {
+            "raw_key": "投入施工班组总人数数量",
+            "display_key": "合计__合计__数量",
+            "formula": ""
+        }
+    ],
+    ('跨铁路_施工人员配置计划表', '直流线路'): [
+        {
+            "raw_key": "投入施工班组总人数数量",
+            "display_key": "合计__合计__数量",
+            "formula": ""
         }
     ],
 }

@@ -29,13 +29,17 @@
     "where_col": "备注",
     "where_value": "配套相应扣件"
   },
-  "眼镜滑车__NA__规格": {
+  "眼镜滑车__60kN__规格": {
     "row_label": "眼镜滑车",
-    "col": "规格"
+    "col": "规格",
+    "where_col": "规格",
+    "where_value": "60kN"
   },
-  "眼镜滑车__NA__数量": {
+  "眼镜滑车__60kN__数量": {
     "row_label": "眼镜滑车",
-    "col": "数量"
+    "col": "数量",
+    "where_col": "规格",
+    "where_value": "60kN"
   },
   "绝缘撑杆__组合网装置__规格": {
     "row_label": "绝缘撑杆",
@@ -97,37 +101,53 @@
     "where_col": "备注",
     "where_value": "组合网装置"
   },
-  "手扳葫芦__NA__规格": {
+  "手扳葫芦__60kN__规格": {
     "row_label": "手扳葫芦",
-    "col": "规格"
+    "col": "规格",
+    "where_col": "规格",
+    "where_value": "60kN"
   },
-  "手扳葫芦__NA__数量": {
+  "手扳葫芦__60kN__数量": {
     "row_label": "手扳葫芦",
-    "col": "数量"
+    "col": "数量",
+    "where_col": "规格",
+    "where_value": "60kN"
   },
-  "地锚__NA__规格": {
+  "地锚__100kN__规格": {
     "row_label": "地锚",
-    "col": "规格"
+    "col": "规格",
+    "where_col": "规格",
+    "where_value": "100kN"
   },
-  "地锚__NA__数量": {
+  "地锚__100kN__数量": {
     "row_label": "地锚",
-    "col": "数量"
+    "col": "数量",
+    "where_col": "规格",
+    "where_value": "100kN"
   },
-  "卸扣__NA__规格": {
+  "卸扣__50kN__规格": {
     "row_label": "卸扣",
-    "col": "规格"
+    "col": "规格",
+    "where_col": "规格",
+    "where_value": "50kN"
   },
-  "卸扣__NA__数量": {
+  "卸扣__50kN__数量": {
     "row_label": "卸扣",
-    "col": "数量"
+    "col": "数量",
+    "where_col": "规格",
+    "where_value": "50kN"
   },
-  "钢丝绳套__NA__规格": {
+  "钢丝绳套__Φ15×2m__规格": {
     "row_label": "钢丝绳套",
-    "col": "规格"
+    "col": "规格",
+    "where_col": "规格",
+    "where_value": "Φ15×2m"
   },
-  "钢丝绳套__NA__数量": {
+  "钢丝绳套__Φ15×2m__数量": {
     "row_label": "钢丝绳套",
-    "col": "数量"
+    "col": "数量",
+    "where_col": "规格",
+    "where_value": "Φ15×2m"
   },
   "钢丝绳套__地锚套__规格": {
     "row_label": "钢丝绳套",
@@ -169,57 +189,81 @@
     "row_label": "钢丝绳卡",
     "col": "数量"
   },
-  "铁丝__NA__规格": {
+  "铁丝__8#__规格": {
     "row_label": "铁丝",
-    "col": "规格"
+    "col": "规格",
+    "where_col": "规格",
+    "where_value": "8#"
   },
-  "铁丝__NA__数量": {
+  "铁丝__8#__数量": {
     "row_label": "铁丝",
-    "col": "数量"
+    "col": "数量",
+    "where_col": "规格",
+    "where_value": "8#"
   },
-  "绞磨__NA__规格": {
+  "绞磨__50kN__规格": {
     "row_label": "绞磨",
-    "col": "规格"
+    "col": "规格",
+    "where_col": "规格",
+    "where_value": "50kN"
   },
-  "绞磨__NA__数量": {
+  "绞磨__50kN__数量": {
     "row_label": "绞磨",
-    "col": "数量"
+    "col": "数量",
+    "where_col": "规格",
+    "where_value": "50kN"
   },
   "经纬仪__NA__数量": {
     "row_label": "经纬仪",
     "col": "数量"
   },
-  "8字环__NA__规格": {
+  "8字环__50kN__规格": {
     "row_label": "8字环",
-    "col": "规格"
+    "col": "规格",
+    "where_col": "规格",
+    "where_value": "50kN"
   },
-  "8字环__NA__数量": {
+  "8字环__50kN__数量": {
     "row_label": "8字环",
-    "col": "数量"
+    "col": "数量",
+    "where_col": "规格",
+    "where_value": "50kN"
   },
-  "工具绳__NA__规格": {
+  "工具绳__10m__规格": {
     "row_label": "工具绳",
-    "col": "规格"
+    "col": "规格",
+    "where_col": "规格",
+    "where_value": "10m"
   },
-  "工具绳__NA__数量": {
+  "工具绳__10m__数量": {
     "row_label": "工具绳",
-    "col": "数量"
+    "col": "数量",
+    "where_col": "规格",
+    "where_value": "10m"
   },
-  "塔尺__NA__规格": {
+  "塔尺__5m__规格": {
     "row_label": "塔尺",
-    "col": "规格"
+    "col": "规格",
+    "where_col": "规格",
+    "where_value": "5m"
   },
-  "塔尺__NA__数量": {
+  "塔尺__5m__数量": {
     "row_label": "塔尺",
-    "col": "数量"
+    "col": "数量",
+    "where_col": "规格",
+    "where_value": "5m"
   },
-  "软梯__NA__规格": {
+  "软梯__7m__规格": {
     "row_label": "软梯",
-    "col": "规格"
+    "col": "规格",
+    "where_col": "规格",
+    "where_value": "7m"
   },
-  "软梯__NA__数量": {
+  "软梯__7m__数量": {
     "row_label": "软梯",
-    "col": "数量"
+    "col": "数量",
+    "where_col": "规格",
+    "where_value": "7m"
   },
   "看护帐篷__NA__数量": {
     "row_label": "看护帐篷",

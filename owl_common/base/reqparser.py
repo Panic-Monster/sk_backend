@@ -216,6 +216,12 @@ class UploadFileFormReqParser(FormReqParser):
 
     def data(self) -> Dict:
         data = self.validate_request()
+        # 确保返回的数据中包含file键
+        if 'file' not in data:
+            data['file'] = []
+        # 如果file值不是列表，转换为列表
+        elif not isinstance(data['file'], list):
+            data['file'] = [data['file']]
         return data
     
             

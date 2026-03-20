@@ -166,6 +166,12 @@ def process_upload_file(file):
         filename = file.filename
         ext = os.path.splitext(filename)[1].lower()
 
+        # 重置文件流位置，确保每次都能从头读取
+        try:
+            file.stream.seek(0)
+        except Exception:
+            pass
+
         # 创建临时文件保存原文件
         with tempfile.NamedTemporaryFile(delete=False, suffix=ext) as temp_file:
             file.save(temp_file)

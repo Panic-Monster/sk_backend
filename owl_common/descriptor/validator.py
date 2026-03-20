@@ -276,7 +276,7 @@ class FileUploadValidator(BaseValidator):
     def __post_init__(self):
         self.schema_factory = ArbitrarySchemaFactory()
         self.data_parser = UploadFileFormReqParser(
-            is_form=False, is_query=True, is_file=True
+            is_form=True, is_query=False, is_file=True
         )
 
 

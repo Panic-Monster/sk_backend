@@ -87,7 +87,7 @@ def detect_and_run_plugins(file_infos: List[dict],
                         out[k] = v
             except Exception as e:
                 logger.exception(f"[plugin.run] {best_p.id} error: {e}")
-    print(f"返回的数据：{json.dumps(out, ensure_ascii=False)}")
+    print(f"返回的数据1：{json.dumps(out, ensure_ascii=False)}")
     return out
 
 

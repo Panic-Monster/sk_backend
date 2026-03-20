@@ -1,5 +1,5 @@
 import logging
-from flask import request, Blueprint
+from flask import request, Blueprint, jsonify
 from app.models.conversation_out import ConversationOut
 from app.services.conversation_service import ConversationService
 from owl_common.base.model import AjaxResponse, PaginationResponse
@@ -11,7 +11,6 @@ bp = Blueprint('conversation', __name__, url_prefix='/v6/conversation')
 
 # 获取logger，可以选择使用蓝图的名字作为logger的名字
 logger = logging.getLogger(__name__)
-
 @bp.route('/list', methods=['GET'])
 @JsonSerializer()
 def list_conv():

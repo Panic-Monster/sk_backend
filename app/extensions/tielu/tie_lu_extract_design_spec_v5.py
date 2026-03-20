@@ -17,7 +17,7 @@ from app.config.prompt_engine import render_prompt, bind_canonical_after_merge
 from app.utils.docReadUtil import read_docx_to_lines_and_tables
 from app.utils.fmtUtil import remove_units_except_special_shapes
 from app.utils.llm_client import LLMClient
-from app.utils.wireUtil import extract_conductor_models, extract_by_model_from_tables, extract_cable_models_in_order
+from app.utils.wireUtil import extract_conductor_models, extract_by_model_from_tables, extract_cable_models_in_order, extract_jlb_models
 
 
 def uniq_keep_order(items: List[str]) -> List[str]:
@@ -40,12 +40,12 @@ NUM = r"[0-9]+(?:\.[0-9]+)?"
 
 RE_WIND_LIST = re.compile(
     # 如：风速 27m/s 、29m/s 、31m/s   或  基本风速 27m/s/29m/s/31m/s   或  基本风速取为27m/s
-    r"(?:基本)?风速(?:取为|均取|为|[:：]|取值|取值为|取为)?[^。\n\r]*?((?:" + NUM + r")\s*(?:m\s*/\s*s|m/?s|米/?秒)(?:\s*[、/,；;]\s*(?:" + NUM + r")\s*(?:m\s*/\s*s|m/?s|米/?秒))*)",
+    r"(?:基本|最大)?风速(?:取为|均取|为|[:：]|取值|取值为|取为)?[^。\n\r]*?((?:" + NUM + r")\s*(?:m\s*/\s*s|m/?s|米/?秒)(?:\s*[、/,；;]\s*(?:" + NUM + r")\s*(?:m\s*/\s*s|m/?s|米/?秒))*)",
     re.I,
 )
 
 RE_WIND_SINGLE = re.compile(
-    r"设计风速(?:(?:为|[:：]|取值为|取值|取为|均取|约)\s*|.{0,12}?)(" + NUM + r")\s*(?:m\s*/\s*s|m/?s|米/?秒)",
+    r"(?:设计|最大)风速(?:(?:为|[:：]|取值为|取值|取为|均取|约)\s*|.{0,12}?)(" + NUM + r")\s*(?:m\s*/\s*s|m/?s|米/?秒)",
     re.I,
 )
 
@@ -189,6 +189,11 @@ PARAMS = [
     "导线计算重量",
     "导线计算重量_单位",
     "导线额定拉断力", "导线安全系数", "导线最大使用应力", "导线平均使用应力",
+
+    # 地线
+    "地线型号",
+    "地线总截面", "地线外径", "地线弹性模量", "地线膨胀系数",
+    "地线计算重量", "地线额定拉断力", "地线安全系数", "地线最大使用应力", "地线平均使用应力",
 
     # 光缆
     "光缆型号",
@@ -516,6 +521,13 @@ def extract(doc_path: str) -> Dict[str, str]:
 
     # 地线：优先 JLB…，否则退 OPGW/ADSS
     # jlbs = extract_jlb_models(text)
+    # 地线：优先 JLB…，否则退 OPGW/ADSS
+    jlbs = extract_jlb_models(text)
+    cables = extract_cable_models_in_order(text)
+
+    picked_gw = jlbs[0] if jlbs else (cables[0] if cables else "")
+    if picked_gw:
+        out["地线型号"] = picked_gw
     cables = extract_cable_models_in_order(text)
 
     # picked_gw = jlbs[0] if jlbs else (cables[0] if cables else "")
@@ -542,7 +554,19 @@ def extract(doc_path: str) -> Dict[str, str]:
             out["光缆安全系数"] = vals.get("安全系数", "")
             out["光缆最大使用应力"] = vals.get("最大使用张力", "")
             out["光缆平均使用应力"] = vals.get("平均使用张力", "")
-
+    # 地线参数
+    if out["地线型号"]:
+        vals = extract_by_model_from_tables(tables, out["地线型号"])
+        if vals:
+            out["地线总截面"] = vals.get("总截面", "")
+            out["地线外径"] = vals.get("外径", "")
+            out["地线弹性模量"] = vals.get("弹性模量", "")
+            out["地线膨胀系数"] = vals.get("膨胀系数", "")
+            out["地线计算重量"] = vals.get("计算重量", "")
+            out["地线额定拉断力"] = vals.get("额定拉断力", "")
+            out["地线安全系数"] = vals.get("安全系数", "")
+            out["地线最大使用应力"] = vals.get("最大使用张力", "")
+            out["地线平均使用应力"] = vals.get("平均使用张力", "")
     # # 光缆1参数
     # if out["光缆1型号"]:
     #     vals = extract_by_model_from_tables(tables, out["光缆1型号"])
@@ -570,10 +594,10 @@ def extract(doc_path: str) -> Dict[str, str]:
     # 施工单位名称、建设管理单位名称、 设计单位名称、监理单位名称
     org_str = extract_org_fields_for_doc(text)
     out.update(org_str)
+    # 这里统一计算书单位，主要是根据 导线计算重量_单位 kg/km  反算 导线计算重量
+    out = normalize_conductor_weight(out)
     # 去除单位
     out = remove_units_except_special_shapes(out)
-    # 这里统一计算书单位，主要是根据 导线计算重量_单位 kg/km  反算 导线计算重量
-    _weight = normalize_conductor_weight(out)
     return out
 
 

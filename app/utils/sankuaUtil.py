@@ -359,6 +359,14 @@ class CountSetJSONEncoder(json.JSONEncoder):
             return obj.strftime("%Y年%m月%d日")
         return super().default(obj)
 
+def convert_value(value):
+    try:
+        num = float(value)
+        if num.is_integer():
+            return int(num)
+        return num
+    except (ValueError, TypeError):
+        return value
 
 def count_set(args):
     """
@@ -383,7 +391,8 @@ def count_set(args):
         merged = {}
         for k, v in data.items():
             if isinstance(v, dict):
-                merged.update(v)  # 如“其他计算参数”
+                res = {k: str(convert_value(v)) for k, v in v.items()}
+                merged.update(res)  # 如“其他计算参数”
             else:
                 merged[k] = v  # 如“计算书”“封顶网数量表”等
         return merged

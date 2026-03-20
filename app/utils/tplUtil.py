@@ -935,7 +935,6 @@ def tpl_tuili(tpl_content: str, tiankong_data: dict, config_filename: str, proce
     # count_param.update({"type":scheme_type,"paramName":"计算参数","paramValue":"50"})
     jisuanshu_data = process_pool.apply(count_set, (count_param,))
 
-    logger.info("jisuanshu_data =")
     logger.info(json.dumps(jisuanshu_data, ensure_ascii=False, indent=4))
     jisuan_data = {**jisuan_data, **jisuanshu_data}
     logger.info('计算书完成')
@@ -1010,7 +1009,7 @@ def tpl_tuili_v8(tpl_content: str, tiankong_data: dict, config_filename: str, pr
     jisuan_data = fmt_param_data(jisuan_data, fmt_config)
     jisuan_keys_loss = [k for k, v in jisuan_key_dict.items() if k not in jisuan_data]
     logger.info(f'jisuan_keys_loss = {jisuan_keys_loss}')
-    logger.info('jisuan_data =')
+    logger.info(f'jisuan_data = {jisuan_data}')
     logger.info(json.dumps(jisuan_data, ensure_ascii=False, indent=4))
     logger.info('计算完成')
     if progress_callback:
@@ -1072,9 +1071,14 @@ def tpl_tuili_v8(tpl_content: str, tiankong_data: dict, config_filename: str, pr
     jisuan_data = {**jisuan_data, **jisuanshu_data}
     logger.info('计算书完成')
 
-    # 跨高速特殊情况处理：计算完成需要对施工工器具配置进行更新
+    # 特殊情况处理
     preview_data = {}
-    if scheme_type == "2":
+    if scheme_type == "1":
+        # 跨输电线——手动对字段“放线段跨越及线体概述”赋值
+        preview_data = build_preview_data(tiankong_data, True, "跨输电线", "放线段跨越及线体概述",
+                                          tiankong_data['导地线参数表类型'])
+    elif scheme_type == "2":
+        # 跨高速——计算完成需要对施工工器具配置进行更新
         # 获取承载力大小字段的值并从N转换为kN
         try:
             value = float(jisuan_data.get('事故动载状态承载索水平张力', 0))
@@ -1096,7 +1100,18 @@ def tpl_tuili_v8(tpl_content: str, tiankong_data: dict, config_filename: str, pr
     # 跨铁路特殊情况处理：计算完成需要单位进行处理
     js = {}
     if scheme_type == "3":
+        html_table = count_param.get("施工人员配置计划表")
+        logger.info(html_table)
+        totals = re.findall(r'<td[^>]*>合计</td>\s*<td[^>]*>(\d+)</td>', html_table)
+        total_people = 0
+        if totals:
+            total1 = int(totals[0])  # 第一个合计值
+            total2 = int(totals[1])  # 第二个合计值
+            total_people = total1 + total2
+        else:
+            logger.info("未找到合计值")
         js = remove_units_except_special_shapes(jisuan_data)
+        js.update({"投入施工班组总人数数量": str(total_people)})
     if progress_callback:
         progress_callback({'status': 'pending', 'progress': 80, 'message': '绘图中...'})
 

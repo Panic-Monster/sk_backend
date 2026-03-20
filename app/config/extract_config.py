@@ -68,3 +68,40 @@ EXTRACT_CONFIG = {
         }
     }
 }
+
+
+ORIGINAL_DATA = [
+    {"label": "跨越封网侧面示意图", "value": 1},
+    {"label": "绝缘网组装示意图", "value": 2},
+    {"label": "交叉跨越俯视示意图", "value": 3},
+    {"label": "承力索地锚埋设示意图", "value": 4},
+    {"label": "导线展放示意图", "value": 5},
+    {"label": "临锚示意图", "value": 6},
+    {"label": "杆塔临时横梁悬挂示意图", "value": 7},
+    {"label": "跨越铁路和高速公路封网俯视示意图", "value": 8},
+    {"label": "跨越高速公路、铁路侧面示意图", "value": 9},
+    {"label": "跨越架拉线及地锚设置示意图", "value": 11},
+    {"label": "扣件示意图", "value": 13},
+    {"label": "跨越架钢管示意图", "value": 15},
+    {"label": "防护网展放示意图", "value": 18},
+    {"label": "索桥跨越架封网拆除示意图", "value": 19},
+    {"label": "单线图", "value": 'v2et1'},
+    {"label": "平面示意图", "value": 'v2et2'},
+    {"label": "跨越装置布置正视图", "value": 'v2ethw32'},
+    {"label": "跨越装置布置正视图（俯视图）", "value": 'v2ethw43'},
+    {"label": "临时横梁悬挂示意图", "value": 'v2et5'},
+    {"label": "封网示意图", "value": 'v2ethw7'},
+    {"label": "敷设示意图", "value": 'v2ethw8'},
+    {"label": "承载索锚固示意图", "value": 'v2ethw9'},
+    {"label": "临时横梁吊装示意图", "value": 'v2et10'},
+    {"label": "施工组织机构图", "value": 'v2et12'},
+    {"label": "跨越高速公路：跨越架搭设示意图", "value": 'v2hw4'},
+    {"label": "跨越架正面示意图", "value": 'v2rw13'},
+    {"label": "跨越架侧视示意图", "value": 'v2rw14'},
+    {"label": "跨越架拉线设置示意图", "value": 'v2rw15'},
+    {"label": "跨越高速公路：封道施工期间交通布控区示意图", "value": 12},
+    {"label": "承插型盘扣式钢管脚手架示意图", "value": 14},
+    {"label": "拉线绑扎示意图", "value": 16},
+    {"label": "搭接示意图", "value": 17},
+    {"label": "跨越高速公路：施工区域标牌及设施布设图", "value": 59}
+]

@@ -126,7 +126,8 @@ def get_formatted_text(run):
 
     # 处理格式
     if run.bold:
-        text = f"<b>{text}</b>"
+        if "$" not in text:
+            text = f"<b>{text}</b>"
     if run.italic:
         text = f"<i>{text}</i>"
     if run.underline:
@@ -764,7 +765,7 @@ def get_cell_text(cell, images_dir, cell_cache, doc=None, g_opts: dict = {}):
             txt = get_formatted_text(run)
             paragraph_text.append(txt)
         text_parts.append(''.join(paragraph_text))
-    final_text = ' '.join(text_parts).strip()
+    final_text = ''.join(text_parts).strip()
     cell_cache[getattr(cell, '_id')] = final_text
     return final_text
 

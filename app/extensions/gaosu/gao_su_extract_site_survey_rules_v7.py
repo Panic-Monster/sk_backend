@@ -28,7 +28,13 @@ PARAMS = [
     "被跨高速公路高度",
     "跨越档小号侧塔位中心桩至跨越点的水平距离",
     "被跨越物高程",
-    "被跨越高速海拔"
+    "被跨越高速海拔",
+
+    # 2025-11-24 新增
+    "跨越高速起始桩边导线距离",
+    "跨越高速终止桩边导线距离",
+    "接地线编号1",
+    "接地线编号2",
 ]
 
 def norm(s: str) -> str:
@@ -360,10 +366,45 @@ def extract(doc_path: str | Path) -> dict:
     m = BASE_LEN_PAT.search(text)
     res["70℃验算条件下导线距高速公路路基面距离"] = (m.group(1) + "°") if m else None
 
+    distance_and_number = extract_distance_and_number(text)
+    if distance_and_number:
+        res.update(distance_and_number)
+
     res["跨越档小号侧塔位中心桩至跨越点的水平距离"] = res["跨越档起始桩号距离高速边缘距离"]
     # 单位归一
     return remove_units_except_special_shapes(res)
 
+
+def extract_distance_and_number(text: object) -> dict[str, str] | None:
+    patterns = [
+        # 模式1：标准格式
+        r'跨越高速起始桩边导线距离\s*([^，米]+)[米]?[，,]\s*跨越高速终止桩边导线距离\s*([^，米]+)[米]?[，,]\s*接地线编号分别为\s*([^和]+)\s*和\s*([^。]+)',
+        # 模式2：字段名可能简化的格式
+        r'起始桩距离\s*([^，米]+)[米]?[，,]\s*终止桩距离\s*([^，米]+)[米]?[，,]\s*接地线\s*([^和]+)\s*和\s*([^。]+)',
+        # 模式3：更通用的格式
+        r'起始[桩边导线]*距离\s*([^，米]+)[米]?[，,]\s*终止[桩边导线]*距离\s*([^，米]+)[米]?[，,]\s*[接地线]*编号?\s*([^和]+)\s*和\s*([^。]+)',
+        # 模式4：使用分句分隔
+        r'起始[^，]{0,10}距离\s*([^，米]+)[米]?[。，,]\s*终止[^，]{0,10}距离\s*([^，米]+)[米]?[。，,]\s*接地线[^和]{0,10}([^和]+)\s*和\s*([^。]+)'
+    ]
+
+    for pattern in patterns:
+        try:
+            match = re.search(pattern, text)
+            if match and len(match.groups()) >= 4:
+                return {
+                    "跨越高速起始桩边导线距离": match.group(1).strip(),
+                    "跨越高速终止桩边导线距离": match.group(2).strip(),
+                    "接地线编号1": match.group(3).strip(),
+                    "接地线编号2": match.group(4).strip()
+                }
+        except (IndexError, AttributeError) as e:
+            # 静默处理，继续尝试下一个模式
+            continue
+        except Exception as e:
+            print(f"提取参数时发生错误: {e}")
+            continue
+
+    return None
 
 def main():
     doc_path = r"/Users/aid/Documents/政务云/电网/业务/跨高速/验证文件-高速/6.现场勘察记录（二广高速）.docx"

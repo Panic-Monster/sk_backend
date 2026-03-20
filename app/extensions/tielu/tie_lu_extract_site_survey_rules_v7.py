@@ -11,6 +11,7 @@ PARAMS = [
     "工程名称",
     "跨越线路起始桩号",
     "跨越线路终止桩号",
+    "被跨越高速铁路名称",
     "跨越交叉角",
     "跨越点施工位置",
     "跨越地点海拔高度",
@@ -27,7 +28,10 @@ PARAMS = [
     "跨越档终止桩号距离高铁边缘距离",
     "铁路轨顶高程",
     "铁路接触网高程",
-    "铁路轨道宽度"
+    "铁路轨道宽度",
+    # 2025-11-24 新增
+    "跨越线路起始桩边导线宽度",
+    "跨越线路终止桩边导线宽度",
 ]
 
 def norm(s: str) -> str:
@@ -107,8 +111,10 @@ RAIL_TOP_PATS = re.compile(r"(?:被跨越铁路|被跨高铁|高速铁路)?(?:�
 CATENARY_PATS = re.compile(r"(?:被跨越铁路|被跨高铁|高速铁路)?(?:接触网)?接触网(?:高度)(?:为|:|：)?\s*([\d.]+)\s*(?:米|m)?", re.I)
 
 # 被跨越高速铁路宽度
-RAIL_WIDTH_PATS = re.compile(r"(?:被跨越铁路|被跨高铁|高速铁路)?(?:铁路)?铁路(?:宽度)(?:为|:|：)?\s*([\d.]+)\s*(?:米|m)?", re.I)
-
+RAIL_WIDTH_PATS = re.compile(
+    r"(?:被跨越铁路|被跨高铁|高速铁路|铁路).*?宽度(?:\s*[:：=]\s*|\s+为\s+)?([\d.]+)\s*(?:米|m)?",
+    re.IGNORECASE
+)
 # 铁路轨道宽度
 RAIL_TRACK_PATS = re.compile(r"(?:被跨越铁路|被跨高铁|高速铁路)?(?:轨道)?轨道(?:宽度)(?:为|:|：)?\s*([\d.]+)\s*(?:米|m)?", re.I)
 
@@ -225,7 +231,7 @@ def extract(doc_path: str | Path) -> dict:
     res = {k: None for k in PARAMS}
 
     # 工程名称
-    res["工程名称"] = cell_right_value_merge_aware(tables, "工程名称")
+    res["工程名称"] = cell_right_value_merge_aware(tables, "工程名称").replace(" ","").strip()
 
     # 施工线路电压等级：从工程名称里提；800 → ±800，其余只返回数字
     res["施工线路电压等级"] = extract_voltage_from_project(res.get("工程名称"))
@@ -243,6 +249,7 @@ def extract(doc_path: str | Path) -> dict:
             # res["跨越线路终止桩号"] = _inc_tower_code(start_code)
 
     res["高速铁路名称"] = clean_crossed_name(cell_right_value_merge_aware(tables, "被跨越物名称"))
+    res["被跨越高速铁路名称"] = clean_crossed_name(cell_right_value_merge_aware(tables, "被跨越物名称"))
 
     # 被跨越线路 起/止（17#-89#）
     for ln in lines:

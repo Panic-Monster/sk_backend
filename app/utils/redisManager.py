@@ -31,3 +31,4 @@ class RedisManager:
         if task:
             task.update(kwargs)
             RedisManager.set(key, task)
+    

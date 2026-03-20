@@ -1,4 +1,4 @@
-import logging
+
 
 from app.models.message import Message
 from owl_admin.ext import db

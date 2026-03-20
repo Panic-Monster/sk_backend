@@ -3,10 +3,11 @@
 
 from io import BufferedReader, BytesIO
 import io
-import os,socket,threading,re,base64,ipaddress,math,psutil
+import logging
+from numbers import Number
+import os, socket, threading, re, base64, ipaddress, psutil
 from pathlib import Path
 from uuid import uuid4
-from zipfile import is_zipfile
 import time
 from typing import Callable, List, Literal, Optional, Type, get_args, \
     get_origin
@@ -25,17 +26,20 @@ from logging import Logger
 from owl_common.base.snippet import classproperty
 
 from ..constant import Constants
+from configs import app_config
+from owl_common.minio_api import MinioClient
 
+logger = logging.getLogger(__name__)
 
 class UtilException(Exception):
-    
+
     def __init__(self, message, status):
         super().__init__(message)
         self.status = status
 
 
 class StringUtil:
-        
+
     @classmethod
     def to_bool(cls, value) -> bool:
         """
@@ -61,7 +65,7 @@ class StringUtil:
         else:
             raise TypeError('value must be str or bytes')
         return bool(value)
-    
+
     @classmethod
     def to_int(cls, value) -> int:
         """
@@ -78,12 +82,12 @@ class StringUtil:
             if value.isdigit():
                 return int(value)
         return int(value)
-    
+
     @classmethod
     def to_float(cls, value) -> float:
         """
         将值转换为浮点数
-        
+
         Args:
             value (str): 输入
 
@@ -95,7 +99,7 @@ class StringUtil:
             if value.replace('.', '', 1).isdigit():
                 return float(value)
         return float(value)
-    
+
     @classmethod
     def to_str(cls, value) -> str:
         """
@@ -113,11 +117,11 @@ class StringUtil:
             value = value.decode('utf-8')
             return value
         return str(value)
-    
+
     @classmethod
     def to_datetime(cls, value) -> datetime:
         """
-        将字符串转换为datetime类型  
+        将字符串转换为datetime类型
 
         Args:
             value (str): 字符类型日期字符串
@@ -134,7 +138,7 @@ class StringUtil:
         return value
 
     @classmethod
-    def ishttp(cls, val:str) -> bool:
+    def ishttp(cls, val: str) -> bool:
         """
         判断是否为http或https开头的url
 
@@ -145,9 +149,9 @@ class StringUtil:
             bool: 是否为http或https开头的url
         """
         return val.startswith('http://') or val.startswith('https://')
-    
+
     @classmethod
-    def pad_left(cls, value, length:int) -> str:
+    def pad_left(cls, value, length: int) -> str:
         """
         左填充字符串，使其长度达到指定长度
 
@@ -159,9 +163,9 @@ class StringUtil:
             str: 填充后的字符串
         """
         return str(value).zfill(length)
-    
+
     @classmethod
-    def substring_after(cls, string:str, separator:str) -> str:
+    def substring_after(cls, string: str, separator: str) -> str:
         """
         获取字符串string中第一个分隔符separator之后的字符串
 
@@ -175,18 +179,18 @@ class StringUtil:
         if separator in string:
             return string.split(separator, 1)[1]
         return ""
-    
-        
+
+
 class DictUtil:
-    
+
     @classmethod
-    def upper_key(cls,dict_obj:dict) -> dict:
+    def upper_key(cls, dict_obj: dict) -> dict:
         '''
         将配置对象中的所有键转换为大写
-        
+
         Args:
             dict_obj(dict): 字典
-        
+
         Returns:
             dict: 转换后的字典
         '''
@@ -201,15 +205,15 @@ class DictUtil:
             else:
                 new_configobj[k] = v
         return new_configobj
-    
+
     @classmethod
-    def lower_key(cls,dict_obj:dict) -> dict:
+    def lower_key(cls, dict_obj: dict) -> dict:
         '''
         将配置对象中的所有键转换为小写
-        
+
         Args:
             dict_obj(dict): 字典
-        
+
         Returns:
             dict: 转换后的字典
         '''
@@ -222,119 +226,117 @@ class DictUtil:
                 else:
                     new_configobj[k.upper()] = v
         return new_configobj
-    
+
     @classmethod
-    def flatten(cls,dict_obj) -> dict:
+    def flatten(cls, dict_obj) -> dict:
         '''
         将字典展平为一级字典
-        
+
         Args:
             dict_obj(dict): 字典
-        
+
         Returns:
             dict: 展平后的字典
         '''
         new_dict = {}
         inner_dict = {}
-        for k,v in dict_obj.items():
-            if isinstance(v,dict):
+        for k, v in dict_obj.items():
+            if isinstance(v, dict):
                 inner_dict.update(cls.flatten(v))
             else:
                 new_dict[k] = v
         new_dict.update(inner_dict)
         return new_dict
-        
+
     @classmethod
-    def format_value(cls,dict_obj) -> dict:
+    def format_value(cls, dict_obj) -> dict:
         '''
         格式化字典的值
-        
+
         Args:
             dict_obj(dict): 字典
-        
+
         Returns:
             dict: 格式化后的字典
         '''
         pattern = re.compile(r"\{(.*?)\}")
         new_dict = {}
-        for k,v in dict_obj.items():
-            if isinstance(v,str) and re.match(pattern,v):
+        for k, v in dict_obj.items():
+            if isinstance(v, str) and re.match(pattern, v):
                 v_v = v.format(**dict_obj)
                 new_dict[k] = v_v
             else:
                 new_dict[k] = v
         return new_dict
-    
+
     @classmethod
-    def recurive_key(cls,dict_obj,pre_key="") -> dict:
+    def recurive_key(cls, dict_obj, pre_key="") -> dict:
         '''
         递归处理字典中的键
-        
+
         Args:
             dict_obj(dict): 字典
             pre_key(str): 前缀
-        
+
         Returns:
             dict: 处理后的字典
         '''
         new_dict = {}
         new_key = ""
-        for k1,v1 in dict_obj.items():
-            if pre_key=="":
+        for k1, v1 in dict_obj.items():
+            if pre_key == "":
                 new_key = k1
             else:
-                new_key = "{}.{}".format(pre_key,k1)
-            if isinstance(v1,dict):
-                next_dict = cls.recurive_key(v1,new_key)
+                new_key = "{}.{}".format(pre_key, k1)
+            if isinstance(v1, dict):
+                next_dict = cls.recurive_key(v1, new_key)
                 new_dict[new_key] = next_dict
             else:
                 new_dict[new_key] = v1
         return new_dict
-    
 
-        
+
 class Base64Util:
-    
+
     @classmethod
-    def decode(cls,data:str, is_padding=True) -> str:
+    def decode(cls, data: str, is_padding=True) -> str:
         '''
         base64解码
-        
+
         Args:
             data(str): base64编码数据
             is_padding(bool): 是否需要补位
-        
+
         Returns:
             str: 解码后数据
         '''
         suplus = len(data) % 4
         if is_padding:
             missing_padding = 4 - suplus
-            data += '='* missing_padding
+            data += '=' * missing_padding
         else:
             data = data[:-suplus] if suplus else data
         return str(base64.b64decode(data))
-        
+
 
 class TokenUtil:
-    
-    default_algorithm = "HS512"    
-    
+    default_algorithm = "HS512"
+
     default_headers = {
         "typ": None,
         "alg": default_algorithm
     }
-    
+
     @classmethod
     def encode(cls, payload, secret, headers=None) -> str:
         '''
         编码生成jwt token
-        
+
         Args:
             payload(dict): 载荷
             secret(str): 密钥
             headers(dict): 头部
-        
+
         Returns:
             str: jwt token
         '''
@@ -354,18 +356,18 @@ class TokenUtil:
             headers=headers
         )
         return jwt
-    
+
     @classmethod
     def decode(cls, jwt, secret, algorithms=None, verify=True) -> dict:
         '''
         解码jwt token
-        
+
         Args:
             jwt(str): jwt token
             secret(str): 密钥
             algorithms(str): 算法
             verify(bool): 是否验证
-        
+
         Returns:
             dict: 解码后的payload
         '''
@@ -379,7 +381,7 @@ class TokenUtil:
     def get_from_request(cls) -> str:
         '''
         从请求头中获取token
-        
+
         Returns:
             str: token
         '''
@@ -387,28 +389,28 @@ class TokenUtil:
         if authorization is None:
             raise Exception('Authorization header not found')
         authorization_split = authorization.split()
-        if len(authorization_split)!= 2 or authorization_split[0].lower()!= 'bearer':
+        if len(authorization_split) != 2 or authorization_split[0].lower() != 'bearer':
             raise Exception('Invalid authorization header')
         return authorization_split[1]
-    
+
     @classmethod
     def verify_from_request(cls, key, algorithms=None):
         '''
         从请求头中获取token，并验证token
-        
+
         Args:
             key(str): 密钥
             algorithms(str): 算法
-        
+
         Raises:
             UtilException: 验证失败
         '''
         encoded_token = cls.get_token_from_request()
         cls.decode(encoded_token, key, algorithms=algorithms, verify=True)
-        
+
 
 class IpUtil:
-    
+
     @classmethod
     def get_ip(cls):
         """
@@ -438,12 +440,12 @@ class IpUtil:
             ip = "127.0.0.1"
 
         return ip
-    
+
     @classmethod
     def get_local_ips(cls) -> List[str]:
         '''
         获取本地ip
-        
+
         Returns:
             List[str]: 本地ip列表
         '''
@@ -462,16 +464,17 @@ class IpUtil:
         except ValueError:
             return False
 
+
 class AddressUtil:
-    
+
     @classmethod
     def get_address(cls, ip) -> str:
         '''
         根据ip获取地址
-        
+
         Args:
             ip(str): ip
-        
+
         Returns:
             str: 地址
         '''
@@ -481,23 +484,23 @@ class AddressUtil:
 
 
 class UserAgentUtil:
-    
+
     @classmethod
     def get_user_agent(cls) -> str:
         '''
         获取请求头中的user-agent
-        
+
         Returns:
             str: user-agent
         '''
         user_agent = request.headers.get('User-Agent', None)
         return user_agent
-    
+
     @classmethod
     def is_mobile(cls) -> bool:
         '''
         判断是否为移动端
-        
+
         Returns:
             bool: 是否为移动端
         '''
@@ -511,12 +514,12 @@ class UserAgentUtil:
             if agent in user_agent:
                 return True
         return False
-    
+
     @classmethod
     def browser(cls) -> Literal['Chrome', 'Firefox', 'Safari', 'IE', None]:
         '''
         获取浏览器类型
-        
+
         Returns:
             Literal['Chrome', 'Firefox', 'Safari', 'IE', None]: 浏览器类型
         '''
@@ -533,12 +536,12 @@ class UserAgentUtil:
             return 'IE'
         else:
             return None
-    
+
     @classmethod
     def os(cls) -> Literal['Windows', 'Mac', 'Linux', 'Unix', None]:
         '''
         获取操作系统类型
-        
+
         Returns:
             Literal['Windows', 'Mac', 'Linux', 'Unix', None]: 操作系统类型
         '''
@@ -555,12 +558,12 @@ class UserAgentUtil:
             return 'Unix'
         else:
             return None
-    
+
     @classmethod
     def is_pc(cls) -> bool:
         '''
         判断是否为PC端
-        
+
         Returns:
             bool: 是否为PC端
         '''
@@ -575,12 +578,12 @@ class UserAgentUtil:
             if agent in user_agent:
                 return True
         return False
-    
+
     @classmethod
     def is_weixin(cls) -> bool:
         '''
         判断是否为微信端
-        
+
         Returns:
             bool: 是否为微信端
         '''
@@ -592,29 +595,28 @@ class UserAgentUtil:
             'QQBrowser', 'QQMobile', 'QQScan', 'Tenvideo', 'SogouExplorer',
         ]
         pass
-    
+
 
 class MimeTypeUtil:
-    
     IMAGE_PNG = "image/png"
-    
+
     IMAGE_JPG = "image/jpg"
-    
+
     IMAGE_JPEG = "image/jpeg"
-    
+
     IMAGE_BMP = "image/bmp"
-    
+
     IMAGE_GIF = "image/gif"
-    
-    VIDEO_EXTENSION = [ "mp4", "avi", "rmvb" ]
-    
-    MEDIA_EXTENSION = [ "swf", "flv", "mp3", "wav", "wma", "wmv", "mid", "avi", "mpg",
-            "asf", "rm", "rmvb" ]
-    
-    FLASH_EXTENSION = [ "swf", "flv" ]
-    
-    IMAGE_EXTENSION = [ "bmp", "gif", "jpg", "jpeg", "png" ]
-    
+
+    VIDEO_EXTENSION = ["mp4", "avi", "rmvb"]
+
+    MEDIA_EXTENSION = ["swf", "flv", "mp3", "wav", "wma", "wmv", "mid", "avi", "mpg",
+                       "asf", "rm", "rmvb"]
+
+    FLASH_EXTENSION = ["swf", "flv"]
+
+    IMAGE_EXTENSION = ["bmp", "gif", "jpg", "jpeg", "png"]
+
     DEFAULT_ALLOWED_EXTENSION = [
         # 图片
         "bmp", "gif", "jpg", "jpeg", "png",
@@ -625,7 +627,7 @@ class MimeTypeUtil:
         # 视频格式
         "mp4", "avi", "rmvb",
         # pdf
-        "pdf" ]
+        "pdf"]
 
     DOC_EXTENSION = ["doc", "docx", "rtf", "odt", "dot", "dotx"]
     SHEET_EXTENSION = ["xls", "xlsx", "xlsm", "ods", "csv", "tsv"]
@@ -729,10 +731,9 @@ class MimeTypeUtil:
             except Exception:
                 pass
         return size
-        
-        
+
+
 class DateUtil:
-    
     YYYY = "%Y"
 
     YYYY_MM = "%Y-%m"
@@ -742,7 +743,7 @@ class DateUtil:
     YYYYMMDDHHMMSS = "%Y%m%d%H%M%S"
 
     YYYY_MM_DD_HH_MM_SS = "%Y-%m-%d %H:%M:%S"
-    
+
     @classmethod
     def get_date_now(cls) -> str:
         """
@@ -752,9 +753,9 @@ class DateUtil:
             str: 当前日期
         """
         return datetime.now().strftime(cls.YYYY_MM_DD)
-    
+
     @classmethod
-    def get_datetime_now(cls,fmt=None) -> str:
+    def get_datetime_now(cls, fmt=None) -> str:
         """
         获取当前日期 %Y%m%d%H%M%S
 
@@ -763,7 +764,7 @@ class DateUtil:
         """
         fmt = fmt or cls.YYYYMMDDHHMMSS
         return datetime.now().strftime(fmt)
-    
+
     @classmethod
     def get_time_now(cls) -> str:
         """
@@ -773,7 +774,7 @@ class DateUtil:
             str: 当前日期
         """
         return datetime.now().strftime(cls.YYYY_MM_DD_HH_MM_SS)
-    
+
     @classmethod
     def get_date_path(cls) -> str:
         """
@@ -783,7 +784,7 @@ class DateUtil:
             str: 当前日期
         """
         return datetime.now().strftime("%Y/%m/%d")
-    
+
     @classmethod
     def get_datepath(cls) -> str:
         """
@@ -800,16 +801,16 @@ class FileUploadUtil:
     DEFAULT_MAX_SIZE = 500 * 1024 * 1024
 
     DEFAULT_FILE_NAME_LENGTH = 150
-        
+
     @classmethod
-    def upload(cls, file:FileStorage, base_path:str) -> str:
+    def upload(cls, file: FileStorage, base_path: str) -> str:
         '''
         上传文件
-        
+
         Args:
             file(FileStorage): 文件对象
             base_path(str): 上传路径
-        
+
         Returns:
             str: 资源路径
         '''
@@ -845,9 +846,12 @@ class FileUploadUtil:
 
     @classmethod
     def upload_v2(cls, file: FileStorage, base_path: str,
-                  allowed_extensions: Optional[List[str]] = None) -> str:
-        if not file or not getattr(file, "filename", ""):
+                  allowed_extensions: Optional[List[str]] = None,
+                  folder_id: str = "") -> str:
+        if not file:
             raise Exception("文件为空")
+        if not getattr(file, "filename", ""):
+            raise Exception("文件名不能为空")
 
         if len(file.filename) > cls.DEFAULT_FILE_NAME_LENGTH:
             raise Exception("文件名长度超过限制")
@@ -880,10 +884,22 @@ class FileUploadUtil:
         if allow and ext.lower() not in [a.lower() for a in allow]:
             raise Exception("文件格式不支持")
 
-        # === 生成相对路径：YYYY/MM/DD/uuid.ext ===
+        # === 生成相对路径：YYYY/MM/DD/folder_id/UUID.ext ===
         rel_dir = DateUtil.get_date_path()  # 例如 "2025/09/07"
-        new_name = f"{uuid4().hex}.{ext}"
+        # 如果没有传入folder_id，生成新的
+        if not folder_id:
+            folder_id = uuid4().hex  # 生成UUID作为文件夹ID
+            # 存储folder_id到Redis
+            from app.utils.redisManager import RedisManager
+            RedisManager.set(f"folder_id:{folder_id}", {
+                "folder_id": folder_id,
+                "created_at": datetime.now().isoformat()
+            })
+        rel_dir = os.path.join(rel_dir, folder_id)
+        file_uuid = uuid4().hex
+        new_name = f"{file_uuid}.{ext}"
         rel_path = os.path.join(rel_dir, new_name)
+        resource_path = f"/{rel_path}".replace("\\", "/")
 
         # === 保存 ===
         abs_path = os.path.abspath(os.path.join(base_path, rel_path))
@@ -894,11 +910,60 @@ class FileUploadUtil:
             pass
         file.save(abs_path)
 
-        # === 返回资源路径（老风格） ===
-        # prefix = getattr(Constants, "RESOURCE_PREFIX", "").rstrip("/")
-        resource_path = f"/{rel_path}".replace("\\", "/")
-        return resource_path
+        # === 保存到数据库 ===
+        try:
+            # 获取文件大小
+            file_size = getattr(file, "content_length", None)
+            if file_size is None or file_size == 0:
+                file_size = os.path.getsize(abs_path)
+            
+            # 创建文件记录
+            from app.services.file_storage_service import FileStorageService
+            FileStorageService.create_file_record(
+                id=file_uuid,  # 使用生成的UUID作为主键
+                folder_id=folder_id,  # 使用生成的UUID作为文件夹ID
+                file_name=file.filename,  # 文件原始名
+                file_path=resource_path,  # 文件路径
+                file_size=file_size,  # 文件大小
+                file_extension=ext,  # 文件扩展名
+                transfer_status="pending"  # 远程传输状态为pending
+             )
+        except Exception as e:
+            print(f"保存文件记录失败: {e}")
+
+        logger.info(f"{file.filename}-文件存储成功:,abs_path:{abs_path},resource_path:{resource_path}")
         
+        try:
+            minio_object = MinioClient(endpoint=app_config.MINIO_ENDPOINT, access_key=app_config.MINIO_ACCESS_KEY,
+                                       secret_key=app_config.MINIO_SECRET_KEY, secure=False)
+            upload_result = minio_object.upload_file(app_config.MINIO_BUCKET_NAME, abs_path, resource_path, file_uuid)
+            if upload_result == True:
+                # 上传成功，更新数据库状态为success
+                try:
+                    from app.services.file_storage_service import FileStorageService
+                    FileStorageService.update_transfer_status(file_uuid, 'success')
+                    logger.info(f"文件传输状态已更新为success: {file_uuid}")
+                except Exception as db_error:
+                    logger.error(f"更新文件传输状态失败: {str(db_error)}")
+            else:
+                # 上传失败，更新数据库状态为failed
+                try:
+                    from app.services.file_storage_service import FileStorageService
+                    FileStorageService.update_transfer_status(file_uuid, 'failed')
+                    logger.info(f"文件传输状态已更新为failed: {file_uuid}")
+                except Exception as db_error:
+                    logger.error(f"更新文件传输状态失败: {str(db_error)}")
+        except Exception as e:
+            print(e)
+            # 上传异常，更新数据库状态为failed
+            try:
+                from app.services.file_storage_service import FileStorageService
+                FileStorageService.update_transfer_status(file_uuid, 'failed')
+                logger.info(f"文件传输状态已更新为failed: {file_uuid}")
+            except Exception as db_error:
+                logger.error(f"更新文件传输状态失败: {str(db_error)}")
+        return resource_path
+
     @classmethod
     def check_allowed(cls, file: FileStorage, allowed_extensions: list[str]):
         """
@@ -930,15 +995,15 @@ class FileUploadUtil:
                 raise Exception("仅支持 PDF")
             else:
                 raise Exception("文件格式不支持")
-            
+
     @classmethod
-    def extract_file_name(cls, file:FileStorage) -> str:
+    def extract_file_name(cls, file: FileStorage) -> str:
         '''
         提取文件名
-        
+
         Args:
             file(FileStorage): 文件对象
-        
+
         Returns:
             str: 文件名
         '''
@@ -950,13 +1015,13 @@ class FileUploadUtil:
         )
 
     @classmethod
-    def get_extension(cls, file:FileStorage) -> str:
+    def get_extension(cls, file: FileStorage) -> str:
         '''
         获取文件扩展名
-        
+
         Args:
             file(FileStorage): 文件对象
-        
+
         Returns:
             str: 文件扩展名
         '''
@@ -966,21 +1031,21 @@ class FileUploadUtil:
         return extension
 
     @classmethod
-    def get_filename(cls, filename:str) -> str:
+    def get_filename(cls, filename: str) -> str:
         '''
         获取文件名
-        
+
         Args:
             filename(str): 带路径和后缀的文件名
-        
+
         Returns:
             str: 文件名
         '''
         return os.path.basename(filename)
-    
+
 
 class AtomicInteger:
-    
+
     def __init__(self, initial=0):
         self._value = initial
         self._lock = threading.Lock()
@@ -988,7 +1053,7 @@ class AtomicInteger:
     def get(self):
         '''
         获取当前值
-        
+
         Returns:
             int: 当前值
         '''
@@ -998,7 +1063,7 @@ class AtomicInteger:
     def set(self, value):
         '''
         设置新的值
-        
+
         Args:
             value(int): 新的值
         '''
@@ -1008,7 +1073,7 @@ class AtomicInteger:
     def increment(self):
         '''
         原子增加操作
-        
+
         Returns:
             int: 新值
         '''
@@ -1019,27 +1084,26 @@ class AtomicInteger:
     def decrement(self):
         '''
         原子减少操作
-        
+
         Returns:
             int: 新值
         '''
         with self._lock:
             self._value -= 1
             return self._value
-        
+
 
 class Seq:
-    
     common_seq_type = "common"
-    
+
     upload_seq_type = "upload"
-    
+
     common_seq = AtomicInteger(1)
-    
+
     upload_seq = AtomicInteger(1)
-    
+
     matchine_code = "A"
-    
+
     @classmethod
     def get_seq_id(cls, seq_name: str = "common") -> str:
         """
@@ -1061,9 +1125,9 @@ class Seq:
 
 
 class MessageUtil:
-    
+
     @staticmethod
-    def message(code:str) -> str:
+    def message(code: str) -> str:
         """
         根据code获取消息
 
@@ -1075,17 +1139,17 @@ class MessageUtil:
         """
         # todo
         return code
-        
-    
+
+
 class FileUtil:
-    
-    def delete_file(file_path:str) -> bool:
+
+    def delete_file(file_path: str) -> bool:
         '''
         删除文件
-        
+
         Args:
             file_path(str): 文件路径
-        
+
         Returns:
             bool: 是否成功
         '''
@@ -1093,19 +1157,19 @@ class FileUtil:
         if os.path.isfile(file_path) and os.path.exists(file_path):
             os.remove(file_path)
             flag = True
-        return flag  
+        return flag
 
 
 class DescriptUtil:
-    
+
     @classmethod
-    def get_raw(cls, func:Callable) -> Callable:
+    def get_raw(cls, func: Callable) -> Callable:
         """
         获取原始函数
-        
+
         Args:
             func(Callable): 被装饰函数
-        
+
         Returns:
             Callable: 原始函数
         """
@@ -1117,53 +1181,52 @@ class DescriptUtil:
 
 
 class ExcelUtil:
-    
     default_header_fill = {
         "start_color": "FFFFFFFF",
         "end_color": "FFFFFFFF",
-        "fill_type": None, # "solid" or None
+        "fill_type": None,  # "solid" or None
     }
 
     default_row_fill = {
         "start_color": "FFFFFFFF",
         "end_color": "FFFFFFFF",
-        "fill_type": None, # "solid" or None
+        "fill_type": None,  # "solid" or None
     }
-    
-    allowed_extensions = ["xlsx","xls"]
+
+    allowed_extensions = ["xlsx", "xls"]
     allowed_content_types = [
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     ]
-    max_content_length = 6 * 1024 * 1024 # 6M
-    
-    def __init__(self, model:Type[BaseModel]):
+    max_content_length = 6 * 1024 * 1024  # 6M
+
+    def __init__(self, model: Type[BaseModel]):
         self.model = model
-    
-    def write(self, data:List[BaseModel], sheetname:str) -> BytesIO:
+
+    def write(self, data: List[BaseModel], sheetname: str) -> BytesIO:
         """
         写入Excel文件
-        
+
         Args:
             data(List[BaseModel]): 数据
             sheetname(str): 工作表名
-        
+
         Returns:
             BytesIO: 文件字节流
         """
         if len(data) == 0:
-            raise NotFound(description="无法导出excel,数据为空")  
+            raise NotFound(description="无法导出excel,数据为空")
         workbook = Workbook()
         worksheet = workbook.create_sheet(title=sheetname)
         workbook.active = worksheet
-        self.render_data(worksheet,data)
-        
+        self.render_data(worksheet, data)
+
         output = BytesIO()
         workbook.save(output)
         output.seek(0)
-        
+
         return output
-    
-    def render_header(self, sheet:Worksheet,fill:PatternFill=None):
+
+    def render_header(self, sheet: Worksheet, fill: PatternFill = None):
         """
         渲染Excel表头
 
@@ -1171,19 +1234,19 @@ class ExcelUtil:
             sheet (Worksheet): 工作表
             fill(PatternFill): 表头填充
         """
-        for col_index,access in enumerate(
-            self.model.generate_excel_schema(),
-            start=1
+        for col_index, access in enumerate(
+                self.model.generate_excel_schema(),
+                start=1
         ):
             _, access = access
-            cell = sheet.cell(row=1,column=col_index,value=access.name)
+            cell = sheet.cell(row=1, column=col_index, value=access.name)
             cell.fill = fill
             cell.font = access.header_font
-    
-    def render_row(self, sheet:Worksheet,row:BaseModel,row_index:int):
+
+    def render_row(self, sheet: Worksheet, row: BaseModel, row_index: int):
         """
         渲染Excel行数据
-                
+
         Args:
             sheet (Worksheet): 工作表
             row (BaseModel): 行数据模型
@@ -1192,14 +1255,14 @@ class ExcelUtil:
         default_row_fill = PatternFill(
             **self.default_row_fill
         )
-        for col_index,access in enumerate(row.generate_excel_data(),start=1):
-            _,access = access
-            cell = sheet.cell(row=row_index,column=col_index,value=access.val)
+        for col_index, access in enumerate(row.generate_excel_data(), start=1):
+            _, access = access
+            cell = sheet.cell(row=row_index, column=col_index, value=access.val)
             cell.alignment = access.alignment
             cell.fill = access.fill if access.fill else default_row_fill
             cell.font = access.row_font
 
-    def render_footer(self, sheet:Worksheet):
+    def render_footer(self, sheet: Worksheet):
         """
         渲染Excel表尾
 
@@ -1207,11 +1270,11 @@ class ExcelUtil:
             sheet (Worksheet): 工作表
         """
         pass
-    
-    def render_data(self, sheet:Worksheet, data:List[BaseModel],header_fill:PatternFill=None):
+
+    def render_data(self, sheet: Worksheet, data: List[BaseModel], header_fill: PatternFill = None):
         """
         渲染Excel数据
-        
+
         Args:
             sheet (Worksheet): 工作表
             data(List[BaseModel]): 数据模型列表
@@ -1220,24 +1283,24 @@ class ExcelUtil:
             header_fill = PatternFill(
                 **self.default_header_fill
             )
-        
-        self.render_header(sheet,header_fill)
-        for row_index,row in enumerate(data,start=2):
-            self.render_row(sheet,row,row_index)
+
+        self.render_header(sheet, header_fill)
+        for row_index, row in enumerate(data, start=2):
+            self.render_row(sheet, row, row_index)
         self.render_footer(sheet)
-        
-    def export_response(self, data:List[BaseModel], sheetname:str) -> Response:
+
+    def export_response(self, data: List[BaseModel], sheetname: str) -> Response:
         """
         响应Excel文件
-        
+
         Args:
             data(List[BaseModel]): 数据
             sheetname(str): 工作表名
-        
+
         Returns:
             Response: 文件流响应
         """
-        output:BytesIO = self.write(data,sheetname)
+        output: BytesIO = self.write(data, sheetname)
         response = Response(
             response=output.getvalue(),
             status=200,
@@ -1246,17 +1309,17 @@ class ExcelUtil:
         )
         return response
 
-    def import_template_response(self, sheetname:str) -> Response:
+    def import_template_response(self, sheetname: str) -> Response:
         """
         响应导入模板
-        
+
         Args:
             sheetname(str): 工作表名
-        
+
         Returns:
             Response: 文件流响应
         """
-        output:BytesIO = self.write_template(sheetname)
+        output: BytesIO = self.write_template(sheetname)
         response = Response(
             response=output.getvalue(),
             status=200,
@@ -1264,49 +1327,49 @@ class ExcelUtil:
             headers={"Content-Disposition": f"attachment; filename={self.model.__name__}_import_template.xlsx"}
         )
         return response
-    
-    def write_template(self,sheetname:str) -> BytesIO:
+
+    def write_template(self, sheetname: str) -> BytesIO:
         """
         写入导入模板
-        
+
         Args:
             sheetname(str): 工作表名
-        
+
         Returns:
             BytesIO: 文件字节流
         """
         workbook = Workbook()
         worksheet = workbook.create_sheet(title=sheetname)
         workbook.active = worksheet
-        
+
         self.render_template(worksheet)
-        
+
         output = BytesIO()
         workbook.save(output)
         output.seek(0)
-        
+
         return output
-    
-    def render_template(self, sheet:Worksheet):
+
+    def render_template(self, sheet: Worksheet):
         """
         渲染导入模板
-        
+
         Args:
             sheet (Worksheet): 工作表
         """
         header_fill = PatternFill(
             **self.default_header_fill
         )
-        self.render_header(sheet,header_fill)
-    
-    def import_file(self, file:FileStorage, sheetname:str) -> List[BaseModel]:
+        self.render_header(sheet, header_fill)
+
+    def import_file(self, file: FileStorage, sheetname: str) -> List[BaseModel]:
         """
         导入数据
-        
+
         Args:
             file(FileStorage): 导入文件
             sheetname(str): 工作表名
-        
+
         Returns:
             List[BaseModel]: 导入数据模型列表
         """
@@ -1314,8 +1377,8 @@ class ExcelUtil:
         buffer = io.BufferedReader(file.stream)
         data = self.read_buffer(buffer, sheetname)
         return data
-        
-    def check_file(self, file:FileStorage):
+
+    def check_file(self, file: FileStorage):
         '''
         检查文件是否合法
         '''
@@ -1328,23 +1391,23 @@ class ExcelUtil:
         if file.content_type not in self.allowed_content_types:
             raise Exception("文件类型不正确")
         # 文件大小
-        file.seek(0,os.SEEK_END)
+        file.seek(0, os.SEEK_END)
         if file.tell() > self.max_content_length:
             raise Exception("文件大小超过限制")
-    
-    def read_buffer(self, buffer:BufferedReader,sheetname:str) -> List[BaseModel]:
+
+    def read_buffer(self, buffer: BufferedReader, sheetname: str) -> List[BaseModel]:
         """
         读取文件流
-        
+
         Args:
             buffer(BufferedReader): 导入文件流
             sheetname(str): 工作表名
-        
+
         Returns:
             List[BaseModel]: 导入数据模型列表
         """
         try:
-            workbook = load_workbook(buffer,read_only=True,data_only=True)
+            workbook = load_workbook(buffer, read_only=True, data_only=True)
         except Exception as e:
             raise Exception("文件格式不正确")
         if sheetname not in workbook.sheetnames:
@@ -1354,7 +1417,7 @@ class ExcelUtil:
         data = []
         for row in worksheet.iter_rows(min_row=2):
             row_data = {}
-            for header, cell in zip(headers,row):
+            for header, cell in zip(headers, row):
                 row_data[header.value] = cell.value
             new_row = self.model.rebuild_excel_schema(row_data)
             data.append(self.model(**new_row))

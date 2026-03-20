@@ -12,7 +12,7 @@ from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
-from flask import Blueprint, request, jsonify
+from flask import Blueprint, request, jsonify, session
 from flask import current_app
 
 from app.extensions.compat_pool import get_pool
@@ -148,7 +148,9 @@ def tongyi_tiqu_v7():
                                                 metadata=metadata, scheme_type=scheme_type)
                 RedisManager.set(filename, {'status': 'pending','progress':TIQU_MAX_PROCESS, 'message':'生成文件中...'})
                 upload_json2xlsx(filename, all_data)
+                
                 RedisManager.set(filename, {'status': 'done','progress':100, 'message':'提取完成'})
+
             except Exception as e:
                 logging.error(f"参数提取发生错误: {str(e)}" )
                 logging.error(f"完整的堆栈跟踪:\n{traceback.format_exc()}", )
@@ -379,6 +381,14 @@ def proxy_request1(subpath):
         if 'application/json' in content_type:
             json_data = request.get_json(silent=True) or {}
             stream = json_data.get('stream')
+            # 存储 session_id 到 Session 中（如果请求中已包含）
+            session_id = json_data.get('sessionId')
+            if session_id:
+                session['lmp_cloud_ias_session_id'] = session_id
+            # 确保 folder_id 存在
+            if 'folder_id' not in session:
+                folder_id = uuid.uuid4().hex
+                session['folder_id'] = folder_id
             resp = balance_proxy_request(user_id, request=request, stream=stream, subpath=subpath, on_parsed=on_parsed, success=success, on_url=on_url, timeout=3)
             return resp
             # return Response(
@@ -391,6 +401,13 @@ def proxy_request1(subpath):
             raise Exception('[proxy_request] 不支持的请求类型 = %s' % content_type)
     else:
         resp = balance_proxy_request(user_id, request=request, subpath=subpath, on_url=on_url, timeout=3)
+        # 存储 session_id 到 Session 中
+        session_id = resp.json.get('data').get('sessionId')
+        if session_id:
+            session['lmp_cloud_ias_session_id'] = session_id
+        folder_id = uuid.uuid4().hex
+        # 存储 folder_id 到 Session 中
+        session['folder_id'] = folder_id
         return resp
 
 # 人工智能平台千问接口代理

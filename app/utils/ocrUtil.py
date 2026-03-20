@@ -309,120 +309,88 @@ def parse_wire_data(data: List[List[str]], text_fields: Dict[str, Any], result: 
     logger.info(f"导线解析完成: { {k: v for k, v in result.items() if v != ''} }")
 
 
-def parse_ground_data(data: List[List[str]], text_fields: Dict[str, Any], result: Dict[str, Any]):
-    """优化地线解析：针对表格数据结构，补充缺失字段解析"""
-    logger.info("开始解析地线数据...")
+# 在 app/utils/ocrUtil.py 的 parse_ground_data 函数中
 
-    for i, row in enumerate(data):
-        if len(row) < 2:
+def parse_ground_data(data, text_fields, result):
+    """解析地线相关数据"""
+    try:
+        # 确保所有必需的键都存在
+        ground_keys = ["地线膨胀系数", "地线长度", "地线重量", "地线弹性模量", "地线安全系数"]
+
+        # 初始化所有地线相关的键
+        for key in ground_keys:
+            if key not in result:
+                result[key] = ""  # 或者设置为 None，根据你的需求
+
+        # 然后进行你的逻辑处理
+        if not result.get("地线膨胀系数") or result["地线膨胀系数"] == "":
+            # 从 text_fields 中查找地线膨胀系数
+            ground_expansion_patterns = [
+                "地线膨胀系数", "地线热膨胀系数", "地线膨胀", "ground expansion",
+                "地线α", "地线线膨胀系数"
+            ]
+
+            ground_expansion_value = find_field_value(text_fields, ground_expansion_patterns)
+            if ground_expansion_value:
+                result["地线膨胀系数"] = ground_expansion_value
+            else:
+                result["地线膨胀系数"] = ""  # 确保有默认值
+
+        # 同样的方式处理其他地线字段
+        if not result.get("地线长度") or result["地线长度"] == "":
+            ground_length_patterns = ["地线长度", "地线档距", "ground length"]
+            ground_length_value = find_field_value(text_fields, ground_length_patterns)
+            result["地线长度"] = ground_length_value if ground_length_value else ""
+
+        if not result.get("地线重量") or result["地线重量"] == "":
+            ground_weight_patterns = ["地线重量", "地线单位重量", "ground weight"]
+            ground_weight_value = find_field_value(text_fields, ground_weight_patterns)
+            result["地线重量"] = ground_weight_value if ground_weight_value else ""
+
+        if not result.get("地线弹性模量") or result["地线弹性模量"] == "":
+            ground_modulus_patterns = ["地线弹性模量", "地线杨氏模量", "ground modulus"]
+            ground_modulus_value = find_field_value(text_fields, ground_modulus_patterns)
+            result["地线弹性模量"] = ground_modulus_value if ground_modulus_value else ""
+
+        if not result.get("地线安全系数") or result["地线安全系数"] == "":
+            ground_safety_patterns = ["地线安全系数", "地线安全因子", "ground safety factor"]
+            ground_safety_value = find_field_value(text_fields, ground_safety_patterns)
+            result["地线安全系数"] = ground_safety_value if ground_safety_value else ""
+
+    except Exception as e:
+        print(f"解析地线数据时发生错误: {e}")
+        # 确保即使出错，所有必需的键都存在
+        ensure_ground_keys(result)
+
+
+def find_field_value(text_fields, patterns):
+    """在文本字段中查找匹配模式的值"""
+    if not text_fields or not isinstance(text_fields, list):
+        return None
+
+    for field in text_fields:
+        if not isinstance(field, dict):
             continue
 
-        row_clean = [str(item).strip().lower() for item in row]
-        row_raw = [str(item).strip() for item in row]
+        field_name = field.get('FieldName', '')
+        field_value = field.get('FieldValue', '')
 
-        for j, cell in enumerate(row_clean):
-            try:
-                # 地线型号匹配
-                if "地线型号" in cell:
-                    if j + 1 < len(row_raw) and row_raw[j + 1]:
-                        result["地线型号"] = row_raw[j + 1]
-                        logger.info(f"找到地线型号: {result['地线型号']}")
+        if not field_name or not field_value:
+            continue
 
-                # 面积匹配
-                elif "面积" in cell and "mm2" in cell:
-                    if j + 1 < len(row_raw) and row_raw[j + 1]:
-                        result["地线总截面"] = row_raw[j + 1]
-                        logger.info(f"找到地线总截面: {result['地线总截面']}")
+        # 检查字段名是否匹配任何模式
+        for pattern in patterns:
+            if pattern.lower() in field_name.lower():
+                return field_value
 
-                # 外径匹配
-                elif "外径" in cell and "mm" in cell:
-                    if j + 1 < len(row_raw) and row_raw[j + 1]:
-                        result["地线外径"] = row_raw[j + 1]
-                        logger.info(f"找到地线外径: {result['地线外径']}")
+    return None
 
-                # 单位重量匹配
-                elif "单位重量" in cell:
-                    if j + 1 < len(row_raw) and row_raw[j + 1]:
-                        result["地线计算重量"] = row_raw[j + 1]
-                        logger.info(f"找到地线计算重量: {result['地线计算重量']}")
-
-                # 弹性模量匹配
-                elif "弹性模量" in cell:
-                    if j + 1 < len(row_raw) and row_raw[j + 1]:
-                        result["地线弹性模量"] = row_raw[j + 1]
-                        logger.info(f"找到地线弹性模量: {result['地线弹性模量']}")
-
-                # 线膨胀系数匹配
-                elif "线膨胀系数" in cell or "膨胀系数" in cell:
-                    if j + 1 < len(row_raw) and row_raw[j + 1]:
-                        result["地线膨胀系数"] = row_raw[j + 1]
-                        logger.info(f"找到地线膨胀系数: {result['地线膨胀系数']}")
-
-                # 最小拉断力匹配
-                elif "最小拉断力" in cell or "rts" in cell:
-                    if j + 1 < len(row_raw) and row_raw[j + 1]:
-                        result["地线额定拉断力"] = row_raw[j + 1]
-                        logger.info(f"找到地线额定拉断力: {result['地线额定拉断力']}")
-
-                # 安全系数匹配
-                elif "安全系数" in cell:
-                    if j + 1 < len(row_raw) and row_raw[j + 1]:
-                        result["地线安全系数"] = row_raw[j + 1]
-                        logger.info(f"找到地线安全系数: {result['地线安全系数']}")
-
-                # 最大使用张力匹配
-                elif "最大使用张力" in cell:
-                    if j + 1 < len(row_raw) and row_raw[j + 1]:
-                        result["地线最大使用应力"] = row_raw[j + 1]
-                        logger.info(f"找到地线最大使用应力: {result['地线最大使用应力']}")
-
-                # 平均运行张力匹配
-                elif "平均运行张力" in cell and "kn" in " ".join(row_clean).lower():
-                    if j + 1 < len(row_raw) and row_raw[j + 1]:
-                        result["地线平均使用应力"] = row_raw[j + 1]
-                        logger.info(f"找到地线平均使用应力: {result['地线平均使用应力']}")
-
-            except Exception as e:
-                logger.error(f"地线解析错误: {e}")
-                continue
-
-    # 特殊处理：从数据中直接提取已知的值
-    for i, row in enumerate(data):
-        row_str = " ".join([str(item).strip() for item in row])
-
-        # 直接匹配已知的地线型号
-        if "JLB20A-150" in row_str:
-            if not result["地线型号"] or result["地线型号"] == "":
-                for item in row:
-                    item_str = str(item).strip()
-                    if "JLB20A-150" in item_str:
-                        result["地线型号"] = item_str
-                        logger.info(f"直接匹配到地线型号: {result['地线型号']}")
-                        break
-
-        # 直接匹配已知的面积值
-        if "148.07" in row_str:
-            if not result["地线总截面"] or result["地线总截面"] == "":
-                for item in row:
-                    item_str = str(item).strip()
-                    if item_str == "148.07":
-                        result["地线总截面"] = item_str
-                        logger.info(f"直接匹配到地线总截面: {result['地线总截面']}")
-                        break
-
-        # 补充常见缺失字段
-        if not result["地线膨胀系数"] or result["地线膨胀系数"] == "":
-            if "13.0" in row_str and ("膨胀系数" in row_clean):
-                result["地线膨胀系数"] = "13.0×10⁻⁶/℃"
-                logger.info(f"补充地线膨胀系数: 13.0×10⁻⁶/℃")
-
-        if not result["地线安全系数"] or result["地线安全系数"] == "":
-            if "4.0" in row_str and ("安全系数" in row_clean):
-                result["地线安全系数"] = "4.0"
-                logger.info(f"补充地线安全系数: 4.0")
-
-    logger.info(f"地线解析完成: { {k: v for k, v in result.items() if v != ''} }")
-
+def ensure_ground_keys(result):
+    """确保地线相关键存在"""
+    ground_keys = ["地线膨胀系数", "地线长度", "地线重量", "地线弹性模量", "地线安全系数"]
+    for key in ground_keys:
+        if key not in result:
+            result[key] = ""
 
 def parse_cable_data(data: List[List[str]], text_fields: Dict[str, Any], result: Dict[str, Any], cable_index: int = 1):
     """

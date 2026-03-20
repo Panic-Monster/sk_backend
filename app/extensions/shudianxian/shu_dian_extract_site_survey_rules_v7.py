@@ -44,6 +44,12 @@ PARAMS = [
     "放线段终止桩号",
     "放线段总长度",
     "跨越地点覆冰厚度",
+
+    # 2025-11-24 新增
+    "跨越线路起始桩边导线距离",
+    "跨越线路终止桩边导线距离",
+    "接地线编号1",
+    "接地线编号2",
 ]
 
 
@@ -101,7 +107,7 @@ def cell_right_value_merge_aware(tables: List[List[List[str]]], label: str) -> s
 # ========= 既有模式 =========
 ALPHA_NUM_RANGE = re.compile(r"([A-Za-z]+\s*\d+)\s*[至到\-－~—]+\s*([A-Za-z]+\s*\d+)", re.I)
 RANGE_HASH = re.compile(r"(\d+\s*#)\s*[至到\-－~—]+\s*(\d+\s*#)", re.I)
-KV_NUMBER_ONLY = re.compile(r"([±+\-]?\s*\d+)\s*(?:kV|千伏)?", re.I)
+KV_NUMBER_ONLY = re.compile(r"([±+\-]?)\s*(\d+)\s*(?:kV|千伏)", re.I)
 NUM_M = r"(\d+(?:\.\d+)?)\s*(?:m|米)\b"
 
 # ========= 新增/增强模式 =========
@@ -295,11 +301,17 @@ def extract(doc_path: str | Path) -> dict:
     proj = cell_right_value_merge_aware(tables, "作业项目") or ""
     m = KV_NUMBER_ONLY.search(proj)
     if not m:
+        # 遍历行，优先匹配包含作业/跨越/线路关键词的行
         for ln in lines:
             if re.search(r"(作业项目|被跨越|跨|线路)", ln):
                 m = KV_NUMBER_ONLY.search(ln)
-                if m and m.group(1): break
-    res["被跨越线路电压等级"] = re.sub(r"\s+", "", m.group(1)) if m else None
+                if m and m.group(2):  # 改为取第二个分组（纯数字）
+                    break
+    if m:
+        # 拼接符号（如有）+ 纯数字，去除所有空格
+        sign_part = re.sub(r"\s+", "", m.group(1)) if m.group(1) else ""
+        num_part = re.sub(r"\s+", "", m.group(2))
+    res["被跨越线路电压等级"] = sign_part + num_part
 
     # 跨越点施工位置：表格优先，兜底“跨越点位于/位置为/在 …”
     res["跨越点施工位置"] = cell_right_value_merge_aware(tables, "跨越点施工位置")
@@ -307,6 +319,8 @@ def extract(doc_path: str | Path) -> dict:
         mpos = re.search(r"跨越点(?:位于|位置为|在)\s*([^\n。；;]+)", text)
         if mpos:
             res["跨越点施工位置"] = mpos.group(1).strip()
+        else:
+            res["跨越点施工位置"] = cell_right_value_merge_aware(tables, "作业地点")
 
     # 地貌类型
     land = None
@@ -426,6 +440,10 @@ def extract(doc_path: str | Path) -> dict:
     hd = RE_ICE_PAT.search(text)
     res["跨越地点覆冰厚度"] = (hd.group(1) + "mm") if hd else None
 
+    distance_and_number = extract_distance_and_number(text)
+    if distance_and_number:
+        res.update(distance_and_number)
+
     # 未明确给规则的字段保持 None
     # res["跨越线路与被跨越线路交叉点垂直距离"] = None
     # res["被跨越物至邻近杆塔距离"] = None
@@ -445,6 +463,38 @@ def extract(doc_path: str | Path) -> dict:
     
     # 单位归一
     return remove_units_except_special_shapes(res)
+
+
+def extract_distance_and_number(text: object) -> dict[str, str] | None:
+    patterns = [
+        # 模式1：标准格式
+        r'跨越线路起始桩边导线距离\s*([^，米]+)[米]?[，,]\s*跨越线路终止桩边导线距离\s*([^，米]+)[米]?[，,]\s*接地线编号分别为\s*([^和]+)\s*和\s*([^。]+)',
+        # 模式2：字段名可能简化的格式
+        r'起始桩距离\s*([^，米]+)[米]?[，,]\s*终止桩距离\s*([^，米]+)[米]?[，,]\s*接地线\s*([^和]+)\s*和\s*([^。]+)',
+        # 模式3：更通用的格式
+        r'起始[桩边导线]*距离\s*([^，米]+)[米]?[，,]\s*终止[桩边导线]*距离\s*([^，米]+)[米]?[，,]\s*[接地线]*编号?\s*([^和]+)\s*和\s*([^。]+)',
+        # 模式4：使用分句分隔
+        r'起始[^，]{0,10}距离\s*([^，米]+)[米]?[。，,]\s*终止[^，]{0,10}距离\s*([^，米]+)[米]?[。，,]\s*接地线[^和]{0,10}([^和]+)\s*和\s*([^。]+)'
+    ]
+
+    for pattern in patterns:
+        try:
+            match = re.search(pattern, text)
+            if match and len(match.groups()) >= 4:
+                return {
+                    "跨越线路起始桩边导线距离": match.group(1).strip(),
+                    "跨越线路终止桩边导线距离": match.group(2).strip(),
+                    "接地线编号1": match.group(3).strip(),
+                    "接地线编号2": match.group(4).strip()
+                }
+        except (IndexError, AttributeError) as e:
+            # 静默处理，继续尝试下一个模式
+            continue
+        except Exception as e:
+            print(f"提取参数时发生错误: {e}")
+            continue
+
+    return None
 
 
 def extract_section_info(text):
