@@ -25,6 +25,7 @@ import platform
 from configs import app_config
 from owl_common.minio_api import MinioClient
 
+
 # 全局变量用于存储特殊表格信息
 risk_tables_info = []
 construction_tables_info = []
@@ -116,7 +117,7 @@ def insert_image_to_paragraph(paragraph, img_path, max_width, is_first_image=Fal
         return False
 
 
-def html_to_word(out_path, file_content, img_dict,docx_name):
+def html_to_word(out_path, file_content, img_dict, docx_name, session_id=None):
     """将HTML内容转换为Word文档（图片上下环绕+首行缩进28磅）"""
     global risk_tables_info, construction_tables_info, tension_tables_info, calculation_tables_info
     risk_tables_info = []  # 重置全局变量
@@ -2174,9 +2175,12 @@ def html_to_word(out_path, file_content, img_dict,docx_name):
                 from flask import session
                 folder_id = session.get('folder_id', '')
                 if not folder_id:
-                    folder_id = "html2word"
-            except Exception:
-                folder_id = "html2word"
+                    # 如果session中没有folder_id，使用默认值
+                    folder_id = "default"
+            except Exception as e:
+                # 异常情况下使用默认值，并记录日志
+                print(f"从session获取folder_id失败: {e}")
+                folder_id = "default"
             rel_dir = os.path.join(rel_dir, folder_id)
             new_name = f"{file_uuid}.{file_extension}"
             rel_path = os.path.join(rel_dir, new_name)
@@ -2200,7 +2204,14 @@ def html_to_word(out_path, file_content, img_dict,docx_name):
         minio_object = MinioClient(endpoint=app_config.MINIO_ENDPOINT, access_key=app_config.MINIO_ACCESS_KEY,
                                    secret_key=app_config.MINIO_SECRET_KEY, secure=False)
         print(out_path, docx_name)
-        upload_result = minio_object.upload_file(app_config.MINIO_BUCKET_NAME, str(out_path), docx_name, file_uuid)
+        # 获取session_id
+        session_id = None
+        try:
+            from flask import session
+            session_id = session.get('lmp_cloud_ias_session_id', None)
+        except Exception as e:
+            print(f"从session获取session_id失败: {e}")
+        upload_result = minio_object.upload_file(app_config.MINIO_BUCKET_NAME, str(out_path), docx_name, file_uuid, session_id)
         print(out_path, docx_name)
         if upload_result == True:
             # 上传成功，更新数据库状态为success

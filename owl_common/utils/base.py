@@ -886,15 +886,18 @@ class FileUploadUtil:
 
         # === 生成相对路径：YYYY/MM/DD/folder_id/UUID.ext ===
         rel_dir = DateUtil.get_date_path()  # 例如 "2025/09/07"
-        # 如果没有传入folder_id，生成新的
+        # 从session获取folder_id
         if not folder_id:
-            folder_id = uuid4().hex  # 生成UUID作为文件夹ID
-            # 存储folder_id到Redis
-            from app.utils.redisManager import RedisManager
-            RedisManager.set(f"folder_id:{folder_id}", {
-                "folder_id": folder_id,
-                "created_at": datetime.now().isoformat()
-            })
+            try:
+                from flask import session
+                folder_id = session.get('folder_id', '')
+                if not folder_id:
+                    # 如果session中没有folder_id，使用默认值
+                    folder_id = "default"
+            except Exception as e:
+                # 异常情况下使用默认值，并记录日志
+                print(f"从session获取folder_id失败: {e}")
+                folder_id = "default"
         rel_dir = os.path.join(rel_dir, folder_id)
         file_uuid = uuid4().hex
         new_name = f"{file_uuid}.{ext}"
@@ -933,10 +936,18 @@ class FileUploadUtil:
 
         logger.info(f"{file.filename}-文件存储成功:,abs_path:{abs_path},resource_path:{resource_path}")
         
+        # 获取session_id
+        session_id = None
+        try:
+            from flask import session
+            session_id = session.get('lmp_cloud_ias_session_id', None)
+        except Exception as e:
+            print(f"从session获取session_id失败: {e}")
+        
         try:
             minio_object = MinioClient(endpoint=app_config.MINIO_ENDPOINT, access_key=app_config.MINIO_ACCESS_KEY,
                                        secret_key=app_config.MINIO_SECRET_KEY, secure=False)
-            upload_result = minio_object.upload_file(app_config.MINIO_BUCKET_NAME, abs_path, resource_path, file_uuid)
+            upload_result = minio_object.upload_file(app_config.MINIO_BUCKET_NAME, abs_path, resource_path, file_uuid, session_id)
             if upload_result == True:
                 # 上传成功，更新数据库状态为success
                 try:

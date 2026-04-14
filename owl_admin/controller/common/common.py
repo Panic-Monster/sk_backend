@@ -17,6 +17,7 @@ from owl_common.utils import FileUploadUtil
 from app.utils.redisManager import RedisManager
 from .docx_converter import process_upload_file
 from ... import reg
+from configs import app_config
 
 
 # 附件下载和上传方法
@@ -64,8 +65,14 @@ def common_uploads(file: List[FileStorage]):
     if not file:
         return AjaxResponse.from_error("未找到文件（期望 form-data: file 或 files[])")
 
-    # 从Flask session中获取folder_id
-    folder_id = session.get('folder_id', '')
+    # 从Redis中获取folder_id
+    folder_id = ''
+    try:
+        # 从Redis中获取folder_id
+        folder_id = RedisManager.get(f"folder_id") or ''
+    except Exception as e:
+        print(f"从Redis获取folder_id失败: {e}")
+    
     if not folder_id:
         return AjaxResponse.from_error("会话ID过期,请刷新获取会话ID")
 

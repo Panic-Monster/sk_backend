@@ -75,7 +75,18 @@ def app_download():
         "img": ""
     }
 
-    html_to_word(docx_path, html_data, img_dict)
+    # 获取session_id
+    session_id = None
+    try:
+        # 从cookie中获取用户ID
+        user_id = request.cookies.get(current_app.config.get('LMP_CLOUD_IAS_SERVER_USER_ID_KEY'))
+        if user_id:
+            # 从Redis中获取session_id
+            session_id = RedisManager.get(f"user:{user_id}:lmp_cloud_ias_session_id")
+    except Exception as e:
+        print(f"从Redis获取session_id失败: {e}")
+
+    html_to_word(docx_path, html_data, img_dict, docx_name, session_id)
     return f'/static/{docx_name}'
 
 @bp.route('/v7/yitu', methods=['POST'])
@@ -111,8 +122,23 @@ def v7_yitu():
 def tongyi_tiqu_v7():
     files, intention_data, scheme_type,metadata = get_request_data_v8(request)
     filename = f'%s参数_提取_%s_%s.xlsx' % (scheme_type, datetime.datetime.now().strftime('%Y-%m-%d_%H-%M-%S'), str(uuid.uuid4()))
+    # 获取folder_id和session_id
+    try:
+        # 从cookie中获取用户ID
+        user_id = request.cookies.get(current_app.config.get('LMP_CLOUD_IAS_SERVER_USER_ID_KEY'))
+        if user_id:
+            # 从Redis中获取folder_id和session_id
+            folder_id = RedisManager.get(f"user:{user_id}:folder_id") or 'default'
+            session_id = RedisManager.get(f"user:{user_id}:lmp_cloud_ias_session_id")
+        else:
+            folder_id = 'default'
+            session_id = None
+    except Exception as e:
+        print(f"从Redis获取数据失败: {e}")
+        folder_id = 'default'
+        session_id = None
     app = current_app._get_current_object()
-    def background_task():
+    def background_task(folder_id, session_id):
         with app.app_context():
             try:
                 opts = {
@@ -147,7 +173,7 @@ def tongyi_tiqu_v7():
                                                 taskId=filename,
                                                 metadata=metadata, scheme_type=scheme_type)
                 RedisManager.set(filename, {'status': 'pending','progress':TIQU_MAX_PROCESS, 'message':'生成文件中...'})
-                upload_json2xlsx(filename, all_data)
+                upload_json2xlsx(filename, all_data, folder_id, session_id)
                 
                 RedisManager.set(filename, {'status': 'done','progress':100, 'message':'提取完成'})
 
@@ -157,7 +183,7 @@ def tongyi_tiqu_v7():
                 RedisManager.update(filename, status='error', message=str(e), trace=traceback.format_exc())
     RedisManager.set(filename, {'status': 'pending','progress':0, 'message':'文件读取中...'})
 
-    executor.submit(background_task)
+    executor.submit(background_task, folder_id, session_id)
     return jsonify({'output': filename})
 
 # 这个方法是本地测试方法
@@ -165,6 +191,21 @@ def tongyi_tiqu_v7():
 def tongyi_tiqu_v8():
     files, intention_data, scheme_type,metadata = get_request_data_v8(request)
     filename = f'%s参数_提取_%s_%s.xlsx' % (scheme_type, datetime.datetime.now().strftime('%Y-%m-%d_%H-%M-%S'), str(uuid.uuid4()))
+    # 获取folder_id和session_id
+    try:
+        # 从cookie中获取用户ID
+        user_id = request.cookies.get(current_app.config.get('LMP_CLOUD_IAS_SERVER_USER_ID_KEY'))
+        if user_id:
+            # 从Redis中获取folder_id和session_id
+            folder_id = RedisManager.get(f"user:{user_id}:folder_id") or 'default'
+            session_id = RedisManager.get(f"user:{user_id}:lmp_cloud_ias_session_id")
+        else:
+            folder_id = 'default'
+            session_id = None
+    except Exception as e:
+        print(f"从Redis获取数据失败: {e}")
+        folder_id = 'default'
+        session_id = None
     # 设置参数
     opts = {
         "scheme_type": scheme_type,  # "跨输电线"/"跨高速"/"跨铁路"
@@ -196,7 +237,7 @@ def tongyi_tiqu_v8():
                                     metadata = metadata,scheme_type= scheme_type)
     RedisManager.set(filename,
                      {'status': 'pending', 'progress': TIQU_MAX_PROCESS, 'message': '生成文件中...'})
-    upload_json2xlsx(filename, all_data)
+    upload_json2xlsx(filename, all_data, folder_id, session_id)
     RedisManager.set(filename, {'status': 'done', 'progress': 100, 'message': '提取完成'})
     # except Exception as e:
     #     logger.error(f"参数提取异常：{e}")
@@ -209,13 +250,28 @@ def tongyi_tiqu_v8():
 def tongyi_tuili_v7():
     files, intention_data, scheme_type,metadata = get_request_data_v8(request)
     filename = f'%s参数_推理_%s_%s.xlsx' % (scheme_type, datetime.datetime.now().strftime('%Y-%m-%d_%H-%M-%S'), str(uuid.uuid4()))
+    # 获取folder_id和session_id
+    try:
+        # 从cookie中获取用户ID
+        user_id = request.cookies.get(current_app.config.get('LMP_CLOUD_IAS_SERVER_USER_ID_KEY'))
+        if user_id:
+            # 从Redis中获取folder_id和session_id
+            folder_id = RedisManager.get(f"user:{user_id}:folder_id") or 'default'
+            session_id = RedisManager.get(f"user:{user_id}:lmp_cloud_ias_session_id")
+        else:
+            folder_id = 'default'
+            session_id = None
+    except Exception as e:
+        print(f"从Redis获取数据失败: {e}")
+        folder_id = 'default'
+        session_id = None
     app = current_app._get_current_object()
     opts = {
         'scheme_type': scheme_type
     }
     data = read_param_kv_xlsx(files)
 
-    def background_task():
+    def background_task(folder_id, session_id):
         # data, file_infos = read_files_v7(files, progress_callback=lambda progress: RedisManager.set(filename, {'status': 'pending', 'progress': math.floor(progress * TUILI_MIN_PROGRESS/ 100), 'message': '文件读取中...'}))
         RedisManager.set(filename, {'status': 'pending', 'progress': TUILI_MIN_PROGRESS, 'message': '参数推理中...'})
         with app.app_context():
@@ -235,7 +291,7 @@ def tongyi_tuili_v7():
                 )
 
                 RedisManager.set(filename, {'status': 'pending', 'progress': 90, 'message': '生成文件中...'})
-                file_path = upload_json2xlsx(filename, all_data)
+                file_path = upload_json2xlsx(filename, all_data, folder_id, session_id)
                 RedisManager.set(filename, {'status': 'done', 'progress': 100, 'message': '参数推理完成...'})
 
             except Exception as e:
@@ -243,7 +299,7 @@ def tongyi_tuili_v7():
                 logging.error("完整的堆栈跟踪:\n%s", traceback.format_exc())
                 RedisManager.update(filename, status='error', message=str(e), trace=traceback.format_exc())
     RedisManager.set(filename, {'status': 'pending', 'progress': 0, 'message': '文件读取中...'})
-    executor.submit(background_task)
+    executor.submit(background_task, folder_id, session_id)
     return jsonify({'output': filename})
 
 # 这是本地测试方法
@@ -251,6 +307,21 @@ def tongyi_tuili_v7():
 def tongyi_tuili_v8():
     files, intention_data, scheme_type,metadata = get_request_data_v8(request)
     filename = f'%s参数_推理_%s_%s.xlsx' % (scheme_type, datetime.datetime.now().strftime('%Y-%m-%d_%H-%M-%S'), str(uuid.uuid4()))
+    # 获取folder_id和session_id
+    try:
+        # 从cookie中获取用户ID
+        user_id = request.cookies.get(current_app.config.get('LMP_CLOUD_IAS_SERVER_USER_ID_KEY'))
+        if user_id:
+            # 从Redis中获取folder_id和session_id
+            folder_id = RedisManager.get(f"user:{user_id}:folder_id") or 'default'
+            session_id = RedisManager.get(f"user:{user_id}:lmp_cloud_ias_session_id")
+        else:
+            folder_id = 'default'
+            session_id = None
+    except Exception as e:
+        print(f"从Redis获取数据失败: {e}")
+        folder_id = 'default'
+        session_id = None
     app = current_app._get_current_object()
     opts = {
         'scheme_type': scheme_type
@@ -279,7 +350,7 @@ def tongyi_tuili_v8():
             )
 
             RedisManager.set(filename, {'status': 'pending', 'progress': 90, 'message': '生成文件中...'})
-            file_path = upload_json2xlsx(filename, all_data)
+            file_path = upload_json2xlsx(filename, all_data, folder_id, session_id)
             RedisManager.set(filename, {'status': 'done', 'progress': 100, 'message': '参数推理完成...'})
 
         except Exception as e:
@@ -307,6 +378,17 @@ def xlsx2markdown_v7():
     files, intention_data, scheme_type, metadata = get_request_data_v8(request)
     data = read_param_kv_xlsx(files)
 
+    # 获取session_id
+    session_id = None
+    try:
+        # 从cookie中获取用户ID
+        user_id = request.cookies.get(current_app.config.get('LMP_CLOUD_IAS_SERVER_USER_ID_KEY'))
+        if user_id:
+            # 从Redis中获取session_id
+            session_id = RedisManager.get(f"user:{user_id}:lmp_cloud_ias_session_id")
+    except Exception as e:
+        print(f"从Redis获取session_id失败: {e}")
+
     tpl_filename = f'{scheme_type}.html'
     tpl_path = Path(f'app/static/{tpl_filename}').resolve()
 
@@ -319,7 +401,7 @@ def xlsx2markdown_v7():
             for origin_key in origin_keys:
                 tpl_content = tpl_content.replace(origin_key, str(v))
         filename = f'%s施工方案_推理_%s_%s.md' % (scheme_type, datetime.datetime.now().strftime('%Y-%m-%d_%H-%M-%S'), str(uuid.uuid4()))
-        res = upload_markdown(filename, tpl_content)
+        res = upload_markdown(filename, tpl_content, session_id)
     return jsonify({ 'output': res })
 
 
@@ -381,14 +463,6 @@ def proxy_request1(subpath):
         if 'application/json' in content_type:
             json_data = request.get_json(silent=True) or {}
             stream = json_data.get('stream')
-            # 存储 session_id 到 Session 中（如果请求中已包含）
-            session_id = json_data.get('sessionId')
-            if session_id:
-                session['lmp_cloud_ias_session_id'] = session_id
-            # 确保 folder_id 存在
-            if 'folder_id' not in session:
-                folder_id = uuid.uuid4().hex
-                session['folder_id'] = folder_id
             resp = balance_proxy_request(user_id, request=request, stream=stream, subpath=subpath, on_parsed=on_parsed, success=success, on_url=on_url, timeout=3)
             return resp
             # return Response(
@@ -401,13 +475,22 @@ def proxy_request1(subpath):
             raise Exception('[proxy_request] 不支持的请求类型 = %s' % content_type)
     else:
         resp = balance_proxy_request(user_id, request=request, subpath=subpath, on_url=on_url, timeout=3)
-        # 存储 session_id 到 Session 中
-        session_id = resp.json.get('data').get('sessionId')
-        if session_id:
-            session['lmp_cloud_ias_session_id'] = session_id
-        folder_id = uuid.uuid4().hex
-        # 存储 folder_id 到 Session 中
-        session['folder_id'] = folder_id
+        # 存储 session_id 到 Redis 中
+        if subpath == current_app.config.get('LMP_CLOUD_IAS_CREATE_SUBPATH'):
+            session_id = resp.json.get('data').get('sessionId')
+            logger.info(f"创建会话接口返回的session_id为:{session_id}")
+            if session_id:
+                # 从cookie中获取用户ID
+                # user_id = request.cookies.get(current_app.config.get('LMP_CLOUD_IAS_SERVER_USER_ID_KEY'))
+                if user_id:
+                    # 每次创建新的会话就重新创建文件夹id
+                    folder_id = uuid.uuid4().hex
+                    # 存储到Redis
+                    RedisManager.set(f"user:{user_id}:lmp_cloud_ias_session_id", session_id)
+                    RedisManager.set(f"user:{user_id}:folder_id", folder_id)
+                    logger.info(f"Redis存储的session_id为:{session_id}")
+                    logger.info(f"Redis存储的folder_id为:{folder_id}")
+                    logger.info(f"用户ID:{user_id}")
         return resp
 
 # 人工智能平台千问接口代理

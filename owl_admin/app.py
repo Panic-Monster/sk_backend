@@ -17,10 +17,18 @@ def create_app() -> Flask:
     """
     from owl_admin.ext import db,fredis,lm,cors,owl
     from owl_common.base.signal import app_completed
+    from app.utils.redis_session import RedisSessionInterface
 
     app = Flask(__name__,static_folder=None)
+    
+    # 配置session存储为Redis
+    app.config['SECRET_KEY'] = os.urandom(24)
+    app.config['PERMANENT_SESSION_LIFETIME'] = 3600
+    app.session_interface = RedisSessionInterface()
+    
     db.init_app(app)
     lm.init_app(app)
+    fredis.init_app(app)
 
     app_completed.send(app)
     return app
